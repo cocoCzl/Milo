@@ -4,6 +4,7 @@ import { EditorView, type NodeViewConstructor } from '@milkdown/prose/view'
 import { Schema } from '@milkdown/prose/model'
 import {
   editorResourceCounts,
+  editorReclamationCounts,
   editorResourcePlugins,
   profileNodeView,
   trackEditorResource,
@@ -14,16 +15,19 @@ afterEach(() => vi.unstubAllEnvs())
 it('adds no plugins, wrappers or counters in ordinary builds', () => {
   vi.stubEnv('VITE_MILO_PROFILE', '')
   const before = editorResourceCounts()
+  const beforeReclamation = editorReclamationCounts()
   const create: NodeViewConstructor = () => ({ dom: document.createElement('span') })
   expect(profileNodeView('imageViews', create)).toBe(create)
   expect(editorResourcePlugins()).toEqual([])
   trackEditorResource('editorViews')()
   expect(editorResourceCounts()).toEqual(before)
+  expect(editorReclamationCounts()).toEqual(beforeReclamation)
 })
 
 it('counts actual ProseMirror view and NodeView destruction, independently of probe removal', () => {
   vi.stubEnv('VITE_MILO_PROFILE', '1')
   const before = editorResourceCounts()
+  const beforeReclamation = editorReclamationCounts()
   const schema = new Schema({
     nodes: { doc: { content: 'image*' }, image: { atom: true }, text: {} },
   })
@@ -49,6 +53,12 @@ it('counts actual ProseMirror view and NodeView destruction, independently of pr
     expect(editorResourceCounts().editorViews?.destroyed).toBe(before.editorViews?.destroyed ?? 0)
     expect(editorResourceCounts().editorViews?.live).toBe((before.editorViews?.live ?? 0) + 1)
     expect(editorResourceCounts().imageViews?.live).toBe((before.imageViews?.live ?? 0) + 1)
+    // Reconfiguration must not register the same view again. Delivery of a
+    // finalizer is deliberately not asserted: GC scheduling is engine-owned.
+    for (const kind of ['editorViews', 'editorDOM', 'nodeViews'] as const)
+      expect(editorReclamationCounts()[kind]?.registered).toBe(
+        (beforeReclamation[kind]?.registered ?? 0) + 1,
+      )
   } finally {
     view.destroy()
     host.remove()

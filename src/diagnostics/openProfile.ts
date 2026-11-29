@@ -2,7 +2,7 @@
 import { recordProfile } from './profileClock'
 import type { Node } from '@milkdown/prose/model'
 import { watchResourceCounts } from '../file-system/nativeFileWatcher'
-import { editorResourceCounts } from './editorResources'
+import { editorReclamationCounts, editorResourceCounts } from './editorResources'
 
 const profileEnabled = () => import.meta.env.VITE_MILO_PROFILE === '1'
 type Entry = { stage: string; ms: number; endMs: number }
@@ -116,6 +116,7 @@ export async function emitRuntimeSnapshot(reason: string) {
     build: import.meta.env.VITE_MILO_PROFILE_COMMIT ?? 'unspecified',
     counts: {
       resources: editorResourceCounts(),
+      reclamation: editorReclamationCounts(),
       watches: watchResourceCounts(),
       tabs: count('.document-tab'),
       views: count('.ProseMirror'),

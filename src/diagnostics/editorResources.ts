@@ -6,6 +6,25 @@ type Resource = 'editorViews' | 'imageViews' | 'codeViews' | 'tableViews'
 type Counts = { created: number; destroyed: number; live: number }
 const resources: Partial<Record<Resource, Counts>> = {}
 const observedViews = new WeakSet<EditorView>()
+type Reclaimable = 'editorViews' | 'editorDOM' | 'nodeViews'
+const reclamation: Partial<Record<Reclaimable, { registered: number; collected: number }>> = {}
+let registry: FinalizationRegistry<Reclaimable> | undefined
+
+// Auxiliary diagnostics only: no strong targets, no forced collection, and no
+// inference that an unobserved finalizer means a leak. Ordinary Release skips
+// registration entirely. Count only finalizers actually delivered by the engine.
+function trackReclamation(target: object, kind: Reclaimable) {
+  if (!profilingEnabled() || typeof FinalizationRegistry === 'undefined') return
+  registry ??= new FinalizationRegistry((key) => {
+    reclamation[key]!.collected++
+  })
+  const count = (reclamation[kind] ??= { registered: 0, collected: 0 })
+  count.registered++
+  registry.register(target, kind)
+}
+export function editorReclamationCounts() {
+  return structuredClone(reclamation)
+}
 
 // Only numbers are retained, never views, nodes, states, listeners or histories.
 export function trackEditorResource(kind: Resource) {
@@ -35,6 +54,8 @@ export function editorResourcePlugins() {
         // EditorView instance and its destroy method, not plugin teardown.
         if (!observedViews.has(view)) {
           observedViews.add(view)
+          trackReclamation(view, 'editorViews')
+          trackReclamation(view.dom, 'editorDOM')
           const release = trackEditorResource('editorViews')
           const destroy = view.destroy
           view.destroy = () => {
@@ -58,6 +79,7 @@ export function profileNodeView(
   if (!profilingEnabled()) return create
   return ((...args) => {
     const nodeView = create(...args)
+    trackReclamation(nodeView, 'nodeViews')
     const release = trackEditorResource(kind)
     const destroy = nodeView.destroy
     nodeView.destroy = () => {
