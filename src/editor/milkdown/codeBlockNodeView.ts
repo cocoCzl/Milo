@@ -64,6 +64,10 @@ export function createCodeBlockNodeView(
 
     card.className = 'code-block-card'
     header.className = 'code-block-card__header'
+    // This sibling of contentDOM is ignored by ProseMirror's DOM observer.
+    // Letting it inherit contenteditable permits native navigation/typing to
+    // change labels without a document transaction or dirty/save notification.
+    header.setAttribute('contenteditable', 'false')
     label.className = 'code-block-card__label'
     languageTrigger.className = 'code-block-card__language-trigger'
     languageTrigger.type = 'button'

@@ -140,6 +140,34 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
     }
   }, [])
 
+  const restoreLoadsRef = useRef(
+    new Map<number, { load: () => Promise<void>; pending?: Promise<void> }>(),
+  )
+  const loadRestoredTab = useCallback(
+    (id: number) => {
+      const job = restoreLoadsRef.current.get(id)
+      if (!job) return Promise.resolve()
+      if (!job.pending) {
+        replaceTab(id, (tab) => ({ ...tab, activity: 'opening' }))
+        job.pending = job.load().finally(() => restoreLoadsRef.current.delete(id))
+      }
+      return job.pending
+    },
+    [replaceTab],
+  )
+  useEffect(() => {
+    if (activeTabId !== null) void loadRestoredTab(activeTabId)
+    for (const id of restoreLoadsRef.current.keys()) {
+      if (!getTab(id)) restoreLoadsRef.current.delete(id)
+    }
+  }, [activeTabId, tabs, getTab, loadRestoredTab])
+  useEffect(() => {
+    const jobs = restoreLoadsRef.current
+    return () => {
+      jobs.clear()
+    }
+  }, [])
+
   const selectTab = useCallback(
     (id: number) => {
       if (getTab(id)) {
@@ -348,7 +376,8 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
       if (existingTab) {
         activeTabIdRef.current = existingTab.id
         setActiveTabId(existingTab.id)
-        return true
+        await loadRestoredTab(existingTab.id)
+        return Boolean(getTab(existingTab.id))
       }
 
       try {
@@ -381,6 +410,7 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
           isDirty: false,
           protectionReason: inspected.protectionReason,
           persistedMarkdown: file.markdown,
+          persistedDiskMarkdown: file.markdown,
           editorVersion: 0,
           revision: 0,
         })
@@ -391,7 +421,7 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
         return false
       }
     },
-    [appendTab],
+    [appendTab, getTab, loadRestoredTab],
   )
 
   const openDocument = useCallback(async () => {
@@ -411,7 +441,7 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
           documentId++
           return {
             ...createTab({ ...createDocumentState(documentId), path, title: titleFromPath(path) }),
-            activity: 'opening' as const,
+            activity: 'unloaded' as const,
           }
         })
       const hadUserTabs = tabsRef.current.length > 0
@@ -441,11 +471,13 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
           const inspected = await profileAsync(profile, 'safety-parse', () =>
             inspectMarkdownDocument(file.markdown),
           )
+          if (getTab(placeholder.id)?.activity !== 'opening') return
           stageOpenProfile(file.path, profile, file.markdown)
           const duplicate = tabsRef.current.find(
             (tab) =>
               tab.id !== placeholder.id &&
               tab.activity !== 'opening' &&
+              tab.activity !== 'unloaded' &&
               tab.document.path === file.path,
           )
           if (duplicate) {
@@ -457,6 +489,13 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
             }
             return
           }
+          // A canonical read also resolves an unvisited spelling of this path.
+          tabsRef.current = tabsRef.current.filter(
+            (tab) =>
+              tab.id === placeholder.id ||
+              tab.activity !== 'unloaded' ||
+              tab.document.path !== file.path,
+          )
           replaceTab(placeholder.id, (tab) => ({
             ...tab,
             activity: 'idle',
@@ -469,6 +508,7 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
               hasBom: file.hasBom,
               frontMatter: inspected.frontMatter,
               persistedMarkdown: file.markdown,
+              persistedDiskMarkdown: file.markdown,
               protectionReason: inspected.protectionReason,
             },
           }))
@@ -487,22 +527,15 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
             setOpenError(`${path}: ${readableError(reason, 'Could not open this Markdown file.')}`)
         }
       }
-      const prioritized = [...placeholders].sort(
-        (a, b) => Number(b.document.path === activePath) - Number(a.document.path === activePath),
-      )
-      // Publish the activity-priority document before reading background files.
-      if (prioritized[0]) await load(prioritized.shift()!)
-      const worker = async () => {
-        while (prioritized.length) {
-          const next = prioritized.shift()!
-          await new Promise<void>((resolve) => window.setTimeout(resolve, 0))
-          if (getTab(next.id)) await load(next)
-        }
-      }
-      await Promise.all([worker(), worker()])
+      for (const placeholder of placeholders)
+        restoreLoadsRef.current.set(placeholder.id, { load: () => load(placeholder) })
+      // Metadata is enough for unvisited tabs. Reading their contents and safety
+      // parsing wait for activation, including recovery and canonical identity.
+      if (!hadUserTabs && activeTabIdRef.current !== null)
+        await loadRestoredTab(activeTabIdRef.current)
       return tabsRef.current.length > 0
     },
-    [getTab, replaceTab],
+    [getTab, replaceTab, loadRestoredTab],
   )
 
   const clearRecoveryCopy = useCallback(
@@ -540,6 +573,8 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
       const savedTab = getOriginTab(origin)
       if (
         !savedTab ||
+        savedTab.activity === 'unloaded' ||
+        savedTab.activity === 'opening' ||
         savedTab.isComposing ||
         (savedTab.document.protectionReason && !savedTab.document.sourceMode) ||
         (expectedRevision !== undefined &&
@@ -584,7 +619,7 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
           ? null
           : {
               path,
-              markdown: savedSnapshot.persistedMarkdown,
+              markdown: savedSnapshot.persistedDiskMarkdown ?? savedSnapshot.persistedMarkdown,
               lineEnding: savedSnapshot.lineEnding,
               hasBom: savedSnapshot.hasBom,
             }
@@ -597,7 +632,12 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
         if (savedSnapshot.path === path && savedSnapshot.persistedMarkdown !== null) {
           try {
             const onDisk = await recoverAndReadMarkdownFile(path)
-            if (onDisk.markdown !== savedSnapshot.persistedMarkdown) {
+            if (
+              onDisk.markdown !==
+                (savedSnapshot.persistedDiskMarkdown ?? savedSnapshot.persistedMarkdown) ||
+              onDisk.hasBom !== savedSnapshot.hasBom ||
+              onDisk.lineEnding !== savedSnapshot.lineEnding
+            ) {
               if (getOriginTab(origin))
                 replaceTab(origin.tabId, (tab) => ({
                   ...tab,
@@ -678,9 +718,14 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
         if (!latestTab) {
           return false
         }
+        // Match Rust encode_markdown: the IPC response contains the input, not
+        // the line endings actually written to disk. Keep both baselines.
+        const logicalMarkdown = serializedMarkdown.replace(/\r\n|\r/g, '\n')
+        const diskMarkdown =
+          savedFile.lineEnding === 'crlf' ? logicalMarkdown.replace(/\n/g, '\r\n') : logicalMarkdown
         selfWritesRef.current.set(origin.tabId, {
           path: savedFile.path,
-          markdown: serializedMarkdown,
+          markdown: diskMarkdown,
         })
         replaceTab(origin.tabId, (tab) => {
           const isDirty =
@@ -698,6 +743,7 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
               hasBom: savedFile.hasBom,
               isDirty,
               persistedMarkdown: serializedMarkdown,
+              persistedDiskMarkdown: diskMarkdown,
             },
             externalChange: null,
             notice: null,
@@ -805,11 +851,20 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
       tab = getOriginTab(origin)
       if (!tab?.document.path) return null
 
+      const path = tab.document.path
       try {
-        const asset = await writeImageAsset(tab.document.path, image)
+        const asset = await writeImageAsset(path, image)
+        const current = getOriginTab(origin)
+        if (
+          !current ||
+          current.document.path !== path ||
+          current.document.sourceMode ||
+          current.externalChange
+        )
+          return null
         return asset.relativePath
       } catch (reason) {
-        if (getOriginTab(origin))
+        if (getOriginTab(origin)?.document.path === path)
           replaceTab(origin.tabId, (current) => ({
             ...current,
             error: readableError(reason, 'Could not paste this image asset.'),
@@ -848,6 +903,7 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
             isDirty: false,
             protectionReason: inspected.protectionReason,
             persistedMarkdown: file.markdown,
+            persistedDiskMarkdown: file.markdown,
             editorVersion: tab.document.editorVersion + 1,
             revision: tab.document.revision + 1,
           },
@@ -897,11 +953,21 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
         const latestTab = getTab(id)
         if (!latestTab || latestTab.document.path !== file.path) return
         const selfWrite = selfWritesRef.current.get(id)
-        if (selfWrite?.path === file.path && selfWrite.markdown === file.markdown) {
+        if (
+          selfWrite?.path === file.path &&
+          selfWrite.markdown === file.markdown &&
+          file.hasBom === latestTab.document.hasBom &&
+          file.lineEnding === latestTab.document.lineEnding
+        ) {
           selfWritesRef.current.delete(id)
           return
         }
-        if (file.markdown === latestTab.document.persistedMarkdown) {
+        if (
+          file.markdown ===
+            (latestTab.document.persistedDiskMarkdown ?? latestTab.document.persistedMarkdown) &&
+          file.hasBom === latestTab.document.hasBom &&
+          file.lineEnding === latestTab.document.lineEnding
+        ) {
           replaceTab(id, (tab) => ({ ...tab, watchError: null }))
           return
         }
@@ -944,6 +1010,7 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
             isDirty: false,
             protectionReason: inspected.protectionReason,
             persistedMarkdown: file.markdown,
+            persistedDiskMarkdown: file.markdown,
             editorVersion: tab.document.editorVersion + 1,
             revision: tab.document.revision + 1,
           },
@@ -966,7 +1033,10 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
   const watchSignature =
     watchRetry +
     tabs
-      .map((tab) => `${tab.id}:${tab.document.path ?? ''}:${tab.activity === 'opening'}`)
+      .map(
+        (tab) =>
+          `${tab.id}:${tab.document.path ?? ''}:${tab.activity === 'opening' || tab.activity === 'unloaded'}`,
+      )
       .join('|')
   const autoSaveSignature = tabs
     .map((tab) =>
@@ -999,7 +1069,13 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
     }
     for (const tab of tabsRef.current) {
       const path = tab.document.path
-      if (!path || tab.activity === 'opening' || watchers.has(tab.id)) continue
+      if (
+        !path ||
+        tab.activity === 'opening' ||
+        tab.activity === 'unloaded' ||
+        watchers.has(tab.id)
+      )
+        continue
       const watcher: { path: string; stopped: boolean; stop?: () => Promise<void> } = {
         path,
         stopped: false,

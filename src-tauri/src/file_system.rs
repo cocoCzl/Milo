@@ -961,6 +961,56 @@ mod tests {
 
     #[cfg(target_os = "macos")]
     #[test]
+    fn crlf_bom_consecutive_safe_saves_reopen_and_external_conflict() {
+        use super::{
+            read_markdown_document_impl, write_markdown_document_safe_v2_impl,
+            SafeMarkdownWriteRequest,
+        };
+        use std::os::unix::fs::MetadataExt;
+        let directory = std::env::temp_dir().join(format!(
+            "milo-crlf-save-{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir(&directory).unwrap();
+        let destination = directory.join("note.md");
+        fs::write(&destination, b"\xef\xbb\xbf# Before\r\n").unwrap();
+        let inode = fs::metadata(&destination).unwrap().ino();
+        let request = |text: &str, expected: &str| SafeMarkdownWriteRequest {
+            path: destination.to_string_lossy().into_owned(),
+            markdown: text.into(),
+            line_ending: LineEnding::Crlf,
+            has_bom: true,
+            expected_markdown: Some(expected.into()),
+            expected_line_ending: Some(LineEnding::Crlf),
+            expected_has_bom: Some(true),
+            failure_point: None,
+        };
+        write_markdown_document_safe_v2_impl(request("# First\n", "# Before\r\n")).unwrap();
+        write_markdown_document_safe_v2_impl(request("# Second\n", "# First\r\n")).unwrap();
+        let reopened = read_markdown_document_impl(destination.clone()).unwrap();
+        assert_eq!(reopened.markdown, "# Second\r\n");
+        assert!(reopened.has_bom);
+        assert!(matches!(reopened.line_ending, LineEnding::Crlf));
+        assert_eq!(fs::read(&destination).unwrap(), b"\xef\xbb\xbf# Second\r\n");
+        assert_eq!(fs::metadata(&destination).unwrap().ino(), inode);
+        fs::write(&destination, b"\xef\xbb\xbf# External\r\n").unwrap();
+        assert!(
+            write_markdown_document_safe_v2_impl(request("# Local\n", "# Second\r\n"))
+                .unwrap_err()
+                .contains("external change conflict")
+        );
+        assert_eq!(
+            fs::read(&destination).unwrap(),
+            b"\xef\xbb\xbf# External\r\n"
+        );
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
     fn ordered_alias_writes_keep_inode_and_reject_a_stale_expected_revision() {
         use super::{write_markdown_document_safe_v2_impl, SafeMarkdownWriteRequest};
         use crate::disk_job::{run, Lane};

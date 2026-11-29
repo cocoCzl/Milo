@@ -49,10 +49,18 @@ export type EditorCommandRunner = {
   readState: () => EditorState | null
 }
 
-function isInsideNode(state: EditorState | null, name: string) {
+function isInsideNode(
+  state: EditorState | null,
+  name: string,
+  selection?: EditorSelectionSnapshot,
+) {
   if (!state) return false
-  for (let depth = state.selection.$from.depth; depth > 0; depth -= 1) {
-    if (state.selection.$from.node(depth).type.name === name) return true
+  const $from =
+    selection && isValidEditorSelectionSnapshot(state, selection)
+      ? state.doc.resolve(selection.from)
+      : state.selection.$from
+  for (let depth = $from.depth; depth > 0; depth -= 1) {
+    if ($from.node(depth).type.name === name) return true
   }
   return false
 }
@@ -88,11 +96,34 @@ export const splitTopLevelParagraphAtStart: Command = (state, dispatch) => {
 export function createEditorCommands(runner: EditorCommandRunner) {
   const setBlockKind = (kind: EditorBlockKind, selection?: EditorSelectionSnapshot) => {
     const state = runner.readState()
-    if (kind === 'blockquote' && isInsideNode(state, 'blockquote')) {
+    if (kind === 'blockquote' && isInsideNode(state, 'blockquote', selection)) {
       return runner.runProse(lift, selection)
     }
-    if (kind !== 'blockquote' && isInsideNode(state, 'blockquote')) {
-      runner.runProse(lift, selection)
+    if (kind !== 'blockquote' && isInsideNode(state, 'blockquote', selection)) {
+      return runner.runProse((current, dispatch) => {
+        let transaction: EditorState['tr'] | undefined
+        if (
+          !lift(current, (tr) => {
+            transaction = tr
+          })
+        )
+          return false
+        if (!transaction) return false
+        const type = kind.startsWith('heading-')
+          ? current.schema.nodes.heading
+          : kind === 'code-block'
+            ? current.schema.nodes.code_block
+            : current.schema.nodes.paragraph
+        if (!type) return false
+        const attrs = kind.startsWith('heading-') ? { level: Number(kind.slice(-1)) } : undefined
+        // Transform the mapped range on the same transaction. Applying a
+        // speculative EditorState would also run Milkdown's context tracker.
+        // Even if every block already has this type, the lift must dispatch.
+        const combined = transaction
+        combined.setBlockType(combined.selection.from, combined.selection.to, type, attrs)
+        dispatch?.(combined.scrollIntoView())
+        return true
+      }, selection)
     }
 
     switch (kind) {

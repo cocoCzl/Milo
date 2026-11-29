@@ -960,7 +960,7 @@ describe('App', () => {
     expect(screen.getByRole('menuitem', { name: 'Save As…' })).toBeEnabled()
   })
 
-  it('temporarily hides sidebar affordances at narrow widths without changing the persisted preference', async () => {
+  it('opens a keyboard-dismissable sidebar drawer at narrow widths without changing the wide preference', async () => {
     const originalMatchMedia = window.matchMedia
     let narrow = true
     let sidebarListener: (() => void) | undefined
@@ -985,13 +985,21 @@ describe('App', () => {
     try {
       const rendered = render(<App />)
       const toggle = screen.getByRole('button', {
-        name: 'Sidebar unavailable at this window width',
+        name: 'Show sidebar',
       })
-      expect(toggle).toBeDisabled()
+      expect(toggle).toBeEnabled()
       expect(toggle).toHaveAttribute('aria-pressed', 'false')
       expect(
         screen.queryByRole('complementary', { name: 'Current folder' }),
       ).not.toBeInTheDocument()
+      fireEvent.click(toggle)
+      await waitFor(() =>
+        expect(screen.getByRole('dialog', { name: 'Current folder' })).toBeVisible(),
+      )
+      expect(toggle).toHaveAttribute('aria-expanded', 'true')
+      fireEvent.keyDown(document, { key: 'Escape' })
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      await waitFor(() => expect(toggle).toHaveFocus())
       expect(preferenceMocks.save).not.toHaveBeenCalled()
 
       narrow = false

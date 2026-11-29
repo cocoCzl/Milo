@@ -463,21 +463,19 @@ button:focus-visible,
   flex: 0 0 auto;
   align-items: center;
   max-width: 240px;
-  height: 30px;
+  height: var(--control-height);
   color: var(--muted-ink);
   border: 1px solid transparent;
-  border-radius: 8px;
-  /* Theme changes must paint immediately: WKWebView can suspend transition
-     clocks while the interactive native page is reported hidden. */
+  border-radius: var(--control-radius);
   transition: none;
   -webkit-app-region: no-drag;
 }
 
 .document-tab--active {
   color: var(--ink);
-  background: var(--surface-raised);
-  border-color: var(--line);
-  box-shadow: 0 1px 2px rgb(31 35 40 / 5%);
+  background: var(--tab-selected);
+  border-color: var(--tab-selected-line);
+  box-shadow: inset 0 -2px 0 var(--accent);
 }
 
 .document-tab:hover:not(.document-tab--active) {
@@ -486,7 +484,7 @@ button:focus-visible,
 
 .document-tab > button {
   min-width: 0;
-  height: 28px;
+  height: 30px;
   padding: 0 6px 0 9px;
   color: inherit;
   cursor: pointer;
@@ -497,14 +495,17 @@ button:focus-visible,
 
 .document-tab > [role="tab"] {
   display: flex;
-  gap: 5px;
+  gap: 7px;
   align-items: center;
   max-width: 190px;
+  font-weight: 500;
 }
 
 .document-tab__icon {
   flex: 0 0 auto;
   color: var(--subtle-ink);
+  width: 14px;
+  height: 14px;
 }
 
 .document-tab--active .document-tab__icon {
@@ -526,7 +527,7 @@ button:focus-visible,
 
 .document-tab__close {
   display: grid;
-  width: 24px;
+  width: 26px;
   padding-right: 6px !important;
   padding-left: 4px !important;
   place-items: center;
@@ -1368,20 +1369,12 @@ body:has(.preferences-dialog__portal) .milo-tooltip {
 }
 
 @media (max-width: 900px) {
-  .application-bar__sidebar-toggle {
-    display: none;
-  }
-
   .document-tab {
     max-width: 160px;
   }
 
   .app-shell--with-sidebar .app-workspace {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .app-shell--with-sidebar .file-sidebar {
-    display: none;
   }
 
   .app-shell--with-sidebar .document-stage {
@@ -4185,9 +4178,6 @@ body:has(.preferences-dialog__portal) .milo-tooltip {
   color: var(--status-error);
   font-weight: 600;
 }
-.document-tab__close {
-  width: 28px;
-}
 .document-tab__close:hover {
   color: var(--status-error);
 }
@@ -4242,7 +4232,7 @@ body:has(.preferences-dialog__portal) .milo-tooltip {
   }
 }
 @media (max-width: 760px) {
-  .application-bar__group--layout {
+  .application-bar__group--layout > :not(:first-child) {
     display: none;
   }
   .application-bar__tabs {
@@ -4345,32 +4335,8 @@ body:has(.preferences-dialog__portal) .milo-tooltip {
   --surface-toolbar: #eee9de;
   --selection-bg: #d9e7de;
 }
-
-.document-tab {
-  height: var(--control-height);
-  border-radius: var(--control-radius);
-}
-.document-tab--active {
-  background: var(--tab-selected);
-  border-color: var(--tab-selected-line);
-  box-shadow: inset 0 -2px 0 var(--accent);
-}
-.document-tab > [role="tab"] {
-  font-weight: 500;
-  gap: 7px;
-}
 .document-tab--active > [role="tab"] {
   font-weight: 650;
-}
-.document-tab > button {
-  height: 30px;
-}
-.document-tab__close {
-  width: 26px;
-}
-.document-tab__icon {
-  width: 14px;
-  height: 14px;
 }
 
 .window-bar__actions .document-context {
@@ -4539,7 +4505,7 @@ body:has(.preferences-dialog__portal) .milo-tooltip {
   }
 }
 @media (max-width: 760px) {
-  .application-bar__group--layout {
+  .application-bar__group--layout > :not(:first-child) {
     display: none;
   }
   .window-bar__actions .document-context {
@@ -4605,4 +4571,51 @@ body:has(.preferences-dialog__portal) .milo-tooltip {
 .app-shell[data-theme="dark"] .document-error {
   color: var(--text-primary);
   background: var(--surface-raised);
+}
+
+/* Narrow windows reuse the file tree and its persisted folder state. */
+.sidebar-drawer__backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--overlay-dialog);
+  pointer-events: auto;
+  background: rgb(0 0 0 / 18%);
+}
+.sidebar-drawer {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: var(--overlay-dialog);
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  width: min(320px, 85vw);
+  color: var(--text-primary);
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--border-default);
+}
+.sidebar-drawer__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px;
+  border-bottom: 1px solid var(--border-default);
+}
+.sidebar-drawer__header h2 {
+  margin: 0;
+  font-size: var(--ui-font-lg);
+  font-weight: 600;
+}
+.sidebar-drawer .file-sidebar {
+  flex: 1;
+  width: 100% !important;
+  min-height: 0;
+}
+.sidebar-drawer .file-sidebar__resize-handle {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .application-bar__sidebar-toggle {
+    display: inline-grid;
+  }
 }

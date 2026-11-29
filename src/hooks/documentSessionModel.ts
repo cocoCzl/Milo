@@ -1,6 +1,6 @@
 import type { LineEnding } from '../file-system/nativeMarkdownFile'
 
-type DocumentActivity = 'idle' | 'opening' | 'saving'
+type DocumentActivity = 'idle' | 'unloaded' | 'opening' | 'saving'
 
 type SaveFeedback = 'idle' | 'pending' | 'saving' | 'saved'
 
@@ -51,6 +51,8 @@ export type DocumentSession = {
   frontMatter: string
   isDirty: boolean
   protectionReason: string | null
+  // Exact decoded disk text after encoding, independent of the editor LF baseline.
+  persistedDiskMarkdown?: string
   persistedMarkdown: string | null
   editorVersion: number
   revision: number

@@ -16,6 +16,54 @@ const schema = new Schema({
 afterEach(cleanup)
 
 describe('document find', () => {
+  it.each(['escape', 'button', 'tab'])(
+    'keeps case state and replacement range consistent after %s close',
+    async (method) => {
+      const props = { initialMarkdown: 'Alpha alpha' }
+      const view = render(<MilkdownEditor {...props} />)
+      await waitFor(() =>
+        expect(view.container.querySelector('.milkdown-editor')).toHaveAttribute(
+          'aria-busy',
+          'false',
+        ),
+      )
+      const open = async () => {
+        await waitFor(() => {
+          fireEvent.keyDown(window, { key: 'f', metaKey: true })
+          expect(view.getByRole('textbox', { name: 'Find in document' })).toBeInTheDocument()
+        })
+      }
+      await open()
+      fireEvent.click(view.getByRole('button', { name: 'Match case' }))
+      if (method === 'escape')
+        fireEvent.keyDown(view.getByRole('textbox', { name: 'Find in document' }), {
+          key: 'Escape',
+        })
+      else if (method === 'button')
+        fireEvent.click(view.getByRole('button', { name: 'Close find' }))
+      else {
+        view.rerender(<MilkdownEditor {...props} active={false} />)
+        view.rerender(<MilkdownEditor {...props} active />)
+      }
+      await open()
+      expect(view.getByRole('button', { name: 'Match case' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      )
+      fireEvent.change(view.getByRole('textbox', { name: 'Find in document' }), {
+        target: { value: 'alpha' },
+      })
+      await waitFor(() => expect(view.getByRole('status')).toHaveTextContent('1 / 1'))
+      fireEvent.change(view.getByRole('textbox', { name: 'Replace' }), {
+        target: { value: '中文' },
+      })
+      fireEvent.click(view.getByRole('button', { name: 'Replace all' }))
+      await waitFor(() =>
+        expect(view.container.querySelector('.ProseMirror')).toHaveTextContent('Alpha 中文'),
+      )
+    },
+  )
+
   it('matches across marks, respects model positions and caches text per immutable document', () => {
     const paragraph = schema.nodes.paragraph.create(null, [
       schema.text('中文 Hel'),

@@ -60,6 +60,7 @@ async function open({
       // Optional benchmark-only observer: distinguish candidate publications
       // from text-input rerenders and visible-list changes after ranking.
       window.__miloQuickCommits = []
+      window.__miloPanelCommits = []
       let previousCandidates
       window.__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
         supportsFiber: true,
@@ -72,6 +73,16 @@ async function open({
         onCommitFiberRoot(_id, root) {
           const visit = (fiber) => {
             if (!fiber) return
+            const name = fiber.type?.name ?? fiber.type?.type?.name
+            if (
+              name?.includes('DocumentPanel') &&
+              fiber.memoizedProps !== fiber.alternate?.memoizedProps
+            ) {
+              window.__miloPanelCommits.push({
+                id: fiber.memoizedProps.tab.id,
+                at: performance.now(),
+              })
+            }
             if (fiber.type?.name === 'QuickOpen') {
               const candidates = fiber.memoizedState?.next?.memoizedState
               if (candidates?.length && candidates !== previousCandidates) {
@@ -235,7 +246,8 @@ async function open({
           if (
             cmd === 'plugin:event|unlisten' ||
             cmd === 'plugin:resources|close' ||
-            cmd === 'recover_markdown_document_safe_v2'
+            cmd === 'recover_markdown_document_safe_v2' ||
+            cmd === 'update_native_menu'
           )
             return null
           if (cmd === 'plugin:fs|watch') return ++id

@@ -1,4 +1,4 @@
-//! Route Save/Quit before WKWebView's text input context sees the command key.
+//! Route Save/Quit/Find before WKWebView's text input context sees the command key.
 //! Forward every other event to Tao's original sendEvent: implementation.
 use std::{
     ffi::{c_char, c_void},
@@ -21,6 +21,7 @@ fn command(character: u16, modifiers: usize) -> Option<&'static str> {
     match character {
         0x73 | 0x53 => Some("save-document"),
         0x71 | 0x51 => Some("quit"),
+        0x66 | 0x46 => Some("find-document"),
         _ => None,
     }
 }
@@ -134,8 +135,9 @@ unsafe extern "C" fn send_event(
                                 }
                             }
                         }
-                        // Consumed once. Never also forward s/q to the IME or
-                        // dispatch the same command through the native menu.
+                        // Consumed once, even when frontend Find is blocked by
+                        // composition. A disabled menu accelerator must not
+                        // fall through as literal s/q/f into the IME.
                         return;
                     }
                 }
@@ -183,6 +185,19 @@ pub fn install(app: &AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn consumes_find_command_before_the_text_input_context() {
+        assert_eq!(command('f' as u16, COMMAND), Some("find-document"));
+        assert_eq!(
+            command('F' as u16, COMMAND | (1 << 16)),
+            Some("find-document")
+        );
+        assert_eq!(command('f' as u16, 0), None);
+        for modifier in [1 << 17, 1 << 18, 1 << 19] {
+            assert_eq!(command('f' as u16, COMMAND | modifier), None);
+        }
+    }
 
     #[cfg(feature = "diagnostics")]
     #[test]
@@ -254,7 +269,7 @@ mod tests {
     }
 
     #[test]
-    fn routes_only_save_and_quit_with_command() {
+    fn routes_save_and_quit_with_command_without_intercepting_plain_text() {
         assert_eq!(command('s' as u16, COMMAND), Some("save-document"));
         assert_eq!(command('q' as u16, COMMAND), Some("quit"));
         assert_eq!(

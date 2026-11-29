@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Schema } from '@milkdown/prose/model'
-import { EditorState, TextSelection, type Command } from '@milkdown/prose/state'
+import { EditorState, Plugin, TextSelection, type Command } from '@milkdown/prose/state'
+import { history, undo, redo } from '@milkdown/prose/history'
 import { wrapInHeadingCommand } from '@milkdown/preset-commonmark'
 import {
   createEditorCommands,
@@ -8,6 +9,70 @@ import {
   splitTopLevelParagraphAtStart,
 } from './editorCommands'
 import type { BlockTarget } from './blockControls'
+
+it.each(['same-heading', 'mixed-paragraph', 'plugin-projection'] as const)(
+  'converts quoted blocks atomically without applying speculative plugin states: %s',
+  (scenario) => {
+    const schema = new Schema({
+      nodes: {
+        doc: { content: 'block+' },
+        blockquote: { content: 'block+', group: 'block' },
+        paragraph: { content: 'text*', group: 'block' },
+        heading: { content: 'text*', group: 'block', attrs: { level: { default: 1 } } },
+        text: {},
+      },
+    })
+    const block = (type: string, text: string) => schema.node(type, null, schema.text(text))
+    const children =
+      scenario === 'same-heading'
+        ? [block('heading', 'Quoted')]
+        : scenario === 'mixed-paragraph'
+          ? [block('paragraph', 'First'), block('heading', 'Second')]
+          : [block('paragraph', 'Quoted')]
+    const doc = schema.node('doc', null, [schema.node('blockquote', null, children)])
+    const apply = vi.fn(() => null)
+    let state = EditorState.create({
+      doc,
+      selection: TextSelection.create(doc, 2, doc.content.size - 2),
+      plugins: [history(), new Plugin({ state: { init: () => null, apply } })],
+    })
+    const before = state
+    const selection = {
+      doc,
+      from: state.selection.from,
+      to: state.selection.to,
+      text: doc.textBetween(state.selection.from, state.selection.to, '\n', '\n'),
+    }
+    const commands = createEditorCommands({
+      readState: () => state,
+      runMilkdown: () => false,
+      runProse: (command, snapshot) => {
+        if (snapshot && !isValidEditorSelectionSnapshot(state, snapshot)) return false
+        return command(state, (tr) => {
+          state = state.apply(tr)
+        })
+      },
+    })
+    expect(
+      scenario === 'mixed-paragraph'
+        ? commands.setParagraph(selection)
+        : commands.setHeading1(selection),
+    ).toBe(true)
+    expect(state.doc.childCount).toBe(children.length)
+    state.doc.forEach((node) =>
+      expect(node.type.name).toBe(scenario === 'mixed-paragraph' ? 'paragraph' : 'heading'),
+    )
+    expect(state.selection.from).toBe(before.selection.from - 1)
+    expect(state.selection.to).toBe(before.selection.to - 1)
+    expect(apply).toHaveBeenCalledTimes(1)
+    const converted = state.doc
+    expect(undo(state, (tr) => (state = state.apply(tr)))).toBe(true)
+    expect(state.doc.eq(before.doc)).toBe(true)
+    expect(state.selection.eq(before.selection)).toBe(true)
+    expect(redo(state, (tr) => (state = state.apply(tr)))).toBe(true)
+    expect(state.doc.eq(converted)).toBe(true)
+  },
+)
 
 function runner() {
   return {

@@ -81,6 +81,7 @@ export function SourceEditor({
       return
     }
     const find = (event: Event) => {
+      if (composing.current || pending.current) return
       event.preventDefault()
       setQuery('')
     }

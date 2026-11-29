@@ -13,11 +13,13 @@ export function DocumentFindBar({
   onClose,
   onReplace,
   onMatchCase,
+  matchCase = false,
 }: {
   copy: EditorCopy
   query: string
   count: number
   current: number
+  matchCase?: boolean
   busy?: boolean
   onQuery: (query: string) => void
   onMove: (direction: number) => void
@@ -28,7 +30,6 @@ export function DocumentFindBar({
   const inputRef = useRef<HTMLInputElement>(null)
   const composing = useRef(false)
   const [replacement, setReplacement] = useState('')
-  const [matchCase, setMatchCase] = useState(false)
   useEffect(() => {
     inputRef.current?.focus()
     inputRef.current?.select()
@@ -77,7 +78,6 @@ export function DocumentFindBar({
           aria-pressed={matchCase}
           onClick={() => {
             if (!composing.current) {
-              setMatchCase(!matchCase)
               onMatchCase(!matchCase)
             }
           }}

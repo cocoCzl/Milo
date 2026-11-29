@@ -8,15 +8,13 @@ mod macos_commands;
 mod macos_safe_save;
 #[cfg(target_os = "macos")]
 mod macos_termination;
+mod native_menu;
 #[cfg(feature = "native-test")]
 mod native_test;
 mod open_profile;
 mod settings;
 
-use tauri::{
-    menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder},
-    Emitter, Manager,
-};
+use tauri::{Emitter, Manager};
 
 #[derive(Default)]
 struct CloseCoordinator(std::sync::Mutex<CloseState>);
@@ -175,84 +173,8 @@ pub fn run() {
             macos_termination::install(app.handle()).map_err(std::io::Error::other)?;
             #[cfg(target_os = "macos")]
             macos_commands::install(app.handle()).map_err(std::io::Error::other)?;
-            let file = SubmenuBuilder::new(app, "File")
-                .item(&menu_item(
-                    app,
-                    "new-document",
-                    "New Document",
-                    "CmdOrCtrl+N",
-                )?)
-                .item(&menu_item(app, "open-document", "Open…", "CmdOrCtrl+O")?)
-                .item(&menu_item(app, "quick-open", "Quick Open…", "CmdOrCtrl+P")?)
-                .item(&menu_item(app, "save-document", "Save", "CmdOrCtrl+S")?)
-                .item(&menu_item(app, "save-as", "Save As…", "CmdOrCtrl+Shift+S")?)
-                .item(&PredefinedMenuItem::close_window(
-                    app,
-                    Some("Close Window"),
-                )?)
-                .separator()
-                .item(&menu_item(
-                    app,
-                    "open-folder",
-                    "Open Folder…",
-                    "CmdOrCtrl+Shift+O",
-                )?)
-                .build()?;
-            let edit = SubmenuBuilder::new(app, "Edit")
-                .item(&menu_item(
-                    app,
-                    "find-document",
-                    "Find in Document…",
-                    "CmdOrCtrl+F",
-                )?)
-                .separator()
-                .item(&PredefinedMenuItem::undo(app, None)?)
-                .item(&PredefinedMenuItem::redo(app, None)?)
-                .separator()
-                .item(&PredefinedMenuItem::cut(app, None)?)
-                .item(&PredefinedMenuItem::copy(app, None)?)
-                .item(&PredefinedMenuItem::paste(app, None)?)
-                .item(&PredefinedMenuItem::select_all(app, None)?)
-                .build()?;
-            let view = SubmenuBuilder::new(app, "View")
-                .item(&menu_item(
-                    app,
-                    "toggle-sidebar",
-                    "Toggle Sidebar",
-                    "CmdOrCtrl+\\",
-                )?)
-                .item(&menu_item(
-                    app,
-                    "toggle-focus-mode",
-                    "Focus Mode",
-                    "CmdOrCtrl+Shift+F",
-                )?)
-                .separator()
-                .item(&menu_item(app, "zoom-in", "Zoom In", "CmdOrCtrl++")?)
-                .item(&menu_item(app, "zoom-out", "Zoom Out", "CmdOrCtrl+-")?)
-                .item(&menu_item(app, "zoom-reset", "Actual Size", "CmdOrCtrl+0")?)
-                .build()?;
-            let format = SubmenuBuilder::new(app, "Format")
-                .item(&menu_item(app, "format-bold", "Bold", "CmdOrCtrl+B")?)
-                .item(&menu_item(app, "format-italic", "Italic", "CmdOrCtrl+I")?)
-                .build()?;
-            let help = SubmenuBuilder::new(app, "Help")
-                .item(&PredefinedMenuItem::about(app, Some("About Milo"), None)?)
-                .build()?;
-            let application = SubmenuBuilder::new(app, "Milo")
-                .item(&PredefinedMenuItem::about(app, Some("About Milo"), None)?)
-                .separator()
-                .item(&PredefinedMenuItem::quit(app, Some("Quit Milo"))?)
-                .build()?;
-            let menu = MenuBuilder::new(app)
-                .item(&application)
-                .item(&file)
-                .item(&edit)
-                .item(&view)
-                .item(&format)
-                .item(&help)
-                .build()?;
-            app.set_menu(menu)?;
+            native_menu::install(app.handle(), "en")?;
+            app.manage(native_menu::NativeMenuLocale::default());
             app.on_menu_event(|app, event| {
                 let _ = app.emit("milo://command", event.id().0.clone());
             });
@@ -276,6 +198,7 @@ pub fn run() {
             file_system::validate_markdown_directory,
             file_system::write_image_asset,
             file_system::write_image_asset_binary,
+            native_menu::update_native_menu,
             settings::load_application_settings,
             settings::save_application_settings,
             initial_launch_markdown_file
@@ -356,17 +279,6 @@ fn markdown_path_from_file_url(url: &tauri::Url) -> Option<String> {
         });
 
     is_markdown.then(|| path.to_string_lossy().into_owned())
-}
-
-fn menu_item<R: tauri::Runtime, M: Manager<R>>(
-    app: &M,
-    id: &str,
-    text: &str,
-    accelerator: &str,
-) -> tauri::Result<tauri::menu::MenuItem<R>> {
-    MenuItemBuilder::with_id(id, text)
-        .accelerator(accelerator)
-        .build(app)
 }
 
 #[cfg(test)]

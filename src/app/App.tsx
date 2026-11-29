@@ -1,3 +1,4 @@
+import { invoke, isTauri } from '@tauri-apps/api/core'
 import { SaveErrorMessage } from './SaveErrorMessage'
 import { revealItemInDir } from '@tauri-apps/plugin-opener'
 import { QuickOpen } from '../components/QuickOpen'
@@ -31,6 +32,7 @@ import {
 
 import { ApplicationMoreMenu } from '../components/ApplicationMoreMenu'
 import { directoryBrowseError } from '../file-system/directoryBrowseError'
+import { SidebarDrawer } from '../components/SidebarDrawer'
 import { FileSidebar } from '../components/FileSidebar'
 import { SidebarStateStore, directoryRootPreview } from '../components/sidebarState'
 import { IconButton } from '../components/IconButton'
@@ -269,8 +271,56 @@ export function App() {
       : (presentationModes[activeTabId] ?? 'edit')
   const activeDocumentIsProtected =
     session.document.protectionReason !== null && !session.document.sourceMode
-  const sidebarAvailable = !sidebarResponsiveHidden
-  const sidebarVisible = settings.sidebarVisible && sidebarAvailable
+  const [sidebarDrawerOpen, setSidebarDrawerOpen] = useState(false)
+  const sidebarVisible = sidebarResponsiveHidden ? sidebarDrawerOpen : settings.sidebarVisible
+  const toggleSidebar = useCallback(() => {
+    if (sidebarResponsiveHidden) setSidebarDrawerOpen((open) => !open)
+    else updateWorkspaceSettings((current) => ({ sidebarVisible: !current.sidebarVisible }))
+  }, [sidebarResponsiveHidden, updateWorkspaceSettings])
+  const [nativeTextControlFocused, setNativeTextControlFocused] = useState(false)
+  useEffect(() => {
+    const update = () =>
+      setNativeTextControlFocused(
+        Boolean(
+          document.activeElement instanceof Element &&
+          document.activeElement.closest('input, textarea, [role="dialog"]'),
+        ),
+      )
+    update()
+    document.addEventListener('focusin', update)
+    document.addEventListener('focusout', update)
+    return () => {
+      document.removeEventListener('focusin', update)
+      document.removeEventListener('focusout', update)
+    }
+  }, [])
+  const commandModalOpen =
+    preferencesOpen ||
+    quickOpen ||
+    closeBlocksWorkspace ||
+    (sidebarResponsiveHidden && sidebarDrawerOpen)
+  const canFormat = Boolean(
+    !commandModalOpen &&
+    !nativeTextControlFocused &&
+    activeTab &&
+    activeTab.activity !== 'opening' &&
+    activeTab.activity !== 'unloaded' &&
+    activePresentationMode === 'edit' &&
+    !activeDocumentIsProtected &&
+    !activeTab.isComposing,
+  )
+  const canFind = Boolean(
+    !commandModalOpen &&
+    activeTab &&
+    activeTab.activity !== 'opening' &&
+    activeTab.activity !== 'unloaded' &&
+    !activeTab.isComposing &&
+    !activeDocumentIsProtected,
+  )
+  useEffect(() => {
+    if (isTauri())
+      void invoke('update_native_menu', { locale, canFormat, canFind }).catch(console.error)
+  }, [locale, canFormat, canFind])
   const activeOutlineOpen =
     activeTabId !== null && (outlineOpen[activeTabId] ?? (outlineLayout === 'inline' && !focusMode))
 
@@ -593,39 +643,45 @@ export function App() {
   }
 
   const openSidebarFile = async (path: string) => {
+    setSidebarDrawerOpen(false)
     if (await session.openDocumentAtPath(path)) return
     updateWorkspaceSettings((current) => ({
       recentFiles: current.recentFiles.filter((file) => file !== path),
     }))
   }
 
-  const navigateLink = useCallback(
-    async (id: number, href: string) => {
-      const tab = session.tabs.find((tab) => tab.id === id)
-      if (!tab) return
-      const link = resolveDocumentLink(href, tab.document.path)
-      if (!link) return
-      if (link.kind === 'external') {
-        await openExternalLink(link.url)
-        return
-      }
-      const location = {
-        tabId: id,
-        path: tab.document.path,
-        scrollTop: documentStageRef.current?.scrollTop ?? 0,
-      }
-      if (link.path && !(await session.openDocumentAtPath(link.path))) return
-      setNavigationHistory((history) => [...history.slice(-49), location])
-      // A canonicalized native read may change the spelling of a relative path.
-      const targetId = link.path ? session.getActiveTabId() : tab.id
-      if (targetId !== null)
-        setNavigationTarget({
-          tabId: targetId,
-          target: { token: ++navigationToken.current, anchor: link.anchor },
-        })
+  const navigateLink = useCallback(async (id: number, href: string) => {
+    const session = closeSessionRef.current
+    const tab = session.tabs.find((tab) => tab.id === id)
+    if (!tab) return
+    const link = resolveDocumentLink(href, tab.document.path)
+    if (!link) return
+    if (link.kind === 'external') {
+      await openExternalLink(link.url)
+      return
+    }
+    const location = {
+      tabId: id,
+      path: tab.document.path,
+      scrollTop: documentStageRef.current?.scrollTop ?? 0,
+    }
+    if (link.path && !(await session.openDocumentAtPath(link.path))) return
+    setNavigationHistory((history) => [...history.slice(-49), location])
+    // A canonicalized native read may change the spelling of a relative path.
+    const targetId = link.path ? session.getActiveTabId() : tab.id
+    if (targetId !== null)
+      setNavigationTarget({
+        tabId: targetId,
+        target: { token: ++navigationToken.current, anchor: link.anchor },
+      })
+  }, [])
+  const navigatePanelLink = useCallback(
+    (id: number, href: string) => {
+      void navigateLink(id, href)
     },
-    [session],
+    [navigateLink],
   )
+
   const navigateBack = async () => {
     const previous = navigationHistory.at(-1)
     if (!previous) return
@@ -708,7 +764,7 @@ export function App() {
         openFolder()
         break
       case 'toggle-sidebar':
-        updateWorkspaceSettings((current) => ({ sidebarVisible: !current.sidebarVisible }))
+        toggleSidebar()
         break
       case 'toggle-focus-mode':
         toggleFocusMode()
@@ -723,13 +779,13 @@ export function App() {
         setDocumentZoom(100)
         break
       case 'find-document':
-        window.dispatchEvent(new Event('milo:find'))
+        if (canFind) window.dispatchEvent(new Event('milo:find'))
         break
       case 'format-bold':
-        document.execCommand('bold')
+        if (canFormat) window.dispatchEvent(new CustomEvent('milo:format', { detail: 'bold' }))
         break
       case 'format-italic':
-        document.execCommand('italic')
+        if (canFormat) window.dispatchEvent(new CustomEvent('milo:format', { detail: 'italic' }))
         break
     }
   })
@@ -800,9 +856,31 @@ export function App() {
     return () => window.removeEventListener('keydown', closeOutlineOnEscape)
   }, [activeTabId, focusMode, outlineLayout, outlineOpen, preferencesOpen])
 
+  const sidebarContent = (
+    <FileSidebar
+      stateStore={sidebarStateStore}
+      copy={copy.sidebar}
+      folder={settings.currentFolder}
+      activeFile={session.document.path}
+      tree={folderTree}
+      folderError={folderError}
+      width={settings.sidebarWidth}
+      onChooseFolder={() => void chooseCurrentFolder()}
+      onRetryFolder={() => setFolderReload((version) => version + 1)}
+      onClearRecent={clearRecent}
+      onOpenFile={(path) => void openSidebarFile(path)}
+      onOpenFolder={setCurrentFolder}
+      onRemoveRecentFile={removeRecentFile}
+      onRemoveRecentFolder={removeRecentFolder}
+      onWidthChange={(sidebarWidth) => updateWorkspaceSettings({ sidebarWidth })}
+      recentFiles={settings.recentFiles}
+      recentFolders={settings.recentFolders}
+    />
+  )
+
   return (
     <main
-      className={`app-shell${sidebarVisible && !focusMode ? ' app-shell--with-sidebar' : ''}${focusMode ? ' app-shell--focus-mode' : ''}${outlineLayout === 'inline' && activeOutlineOpen ? ' app-shell--inline-outline' : ''}${preferencesOpen ? ' app-shell--dialog-open' : ''}`}
+      className={`app-shell${sidebarVisible && !sidebarResponsiveHidden && !focusMode ? ' app-shell--with-sidebar' : ''}${focusMode ? ' app-shell--focus-mode' : ''}${outlineLayout === 'inline' && activeOutlineOpen ? ' app-shell--inline-outline' : ''}${preferencesOpen ? ' app-shell--dialog-open' : ''}`}
       aria-label={copy.appLabel}
       data-appearance={settings.appearance}
       data-theme={colorScheme}
@@ -1019,19 +1097,10 @@ export function App() {
             <IconButton
               className="application-bar__sidebar-toggle"
               aria-pressed={sidebarVisible}
-              disabled={!sidebarAvailable}
-              label={
-                !sidebarAvailable
-                  ? copy.sidebarUnavailable
-                  : settings.sidebarVisible
-                    ? copy.hideSidebar
-                    : copy.showSidebar
-              }
-              onClick={() =>
-                updateWorkspaceSettings((current) => ({
-                  sidebarVisible: !current.sidebarVisible,
-                }))
-              }
+              aria-expanded={sidebarResponsiveHidden ? sidebarDrawerOpen : undefined}
+              aria-haspopup={sidebarResponsiveHidden ? 'dialog' : undefined}
+              label={sidebarVisible ? copy.hideSidebar : copy.showSidebar}
+              onClick={toggleSidebar}
             >
               {sidebarVisible ? (
                 <PanelLeftClose aria-hidden="true" size={16} strokeWidth={1.7} />
@@ -1097,11 +1166,8 @@ export function App() {
                     ]
                   : []),
                 {
-                  label: settings.sidebarVisible ? copy.hideSidebar : copy.showSidebar,
-                  onSelect: () =>
-                    updateWorkspaceSettings((current) => ({
-                      sidebarVisible: !current.sidebarVisible,
-                    })),
+                  label: sidebarVisible ? copy.hideSidebar : copy.showSidebar,
+                  onSelect: toggleSidebar,
                 },
                 ...(activeTabId !== null && !activeDocumentIsProtected
                   ? [
@@ -1145,27 +1211,16 @@ export function App() {
         </div>
       </header>
       <section inert={closeBlocksWorkspace} className="app-workspace">
-        {sidebarVisible ? (
-          <FileSidebar
-            stateStore={sidebarStateStore}
-            copy={copy.sidebar}
-            folder={settings.currentFolder}
-            activeFile={session.document.path}
-            tree={folderTree}
-            folderError={folderError}
-            width={settings.sidebarWidth}
-            onChooseFolder={() => void chooseCurrentFolder()}
-            onRetryFolder={() => setFolderReload((version) => version + 1)}
-            onClearRecent={clearRecent}
-            onOpenFile={(path) => void openSidebarFile(path)}
-            onOpenFolder={setCurrentFolder}
-            onRemoveRecentFile={removeRecentFile}
-            onRemoveRecentFolder={removeRecentFolder}
-            onWidthChange={(sidebarWidth) => updateWorkspaceSettings({ sidebarWidth })}
-            recentFiles={settings.recentFiles}
-            recentFolders={settings.recentFolders}
-          />
-        ) : null}
+        {sidebarVisible && !sidebarResponsiveHidden ? sidebarContent : null}
+        <SidebarDrawer
+          open={sidebarResponsiveHidden && sidebarDrawerOpen && !focusMode && !closeBlocksWorkspace}
+          onOpenChange={setSidebarDrawerOpen}
+          label={copy.sidebar.currentFolder}
+          closeLabel={copy.hideSidebar}
+          container={preferencesDialogMount}
+        >
+          {sidebarContent}
+        </SidebarDrawer>
         {folderError && !sidebarVisible ? (
           <div className="folder-error" role="status">
             {directoryBrowseError(folderError, copy.sidebar)}
@@ -1237,7 +1292,7 @@ export function App() {
             ) : null}
             {session.tabs.map((tab) => (
               <DocumentPanel
-                onNavigateLink={(id, href) => void navigateLink(id, href)}
+                onNavigateLink={navigatePanelLink}
                 navigationTarget={
                   navigationTarget?.tabId === tab.id ? navigationTarget.target : undefined
                 }

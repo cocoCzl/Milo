@@ -5,6 +5,37 @@ afterEach(() => {
   cleanup()
   vi.useRealTimers()
 })
+it('defers native Find until source composition has settled', async () => {
+  vi.useFakeTimers()
+  const view = render(
+    <SourceEditor
+      active
+      text="Original"
+      label="Source"
+      findLabel="Find"
+      onChange={vi.fn()}
+      onComposition={vi.fn()}
+      onRegisterFlush={vi.fn()}
+    />,
+  )
+  const field = view.getByRole('textbox', { name: 'Source' })
+  fireEvent.compositionStart(field)
+  act(() => {
+    window.dispatchEvent(new Event('milo:find'))
+  })
+  expect(view.queryByRole('textbox', { name: 'Find' })).not.toBeInTheDocument()
+  fireEvent.compositionEnd(field)
+  act(() => {
+    window.dispatchEvent(new Event('milo:find'))
+  })
+  expect(view.queryByRole('textbox', { name: 'Find' })).not.toBeInTheDocument()
+  await act(async () => vi.advanceTimersByTimeAsync(100))
+  act(() => {
+    window.dispatchEvent(new Event('milo:find'))
+  })
+  expect(view.getByRole('textbox', { name: 'Find' })).toHaveFocus()
+  expect(field).toHaveValue('Original')
+})
 it('recovers a missed source compositionend only on explicit non-composition input', async () => {
   vi.useFakeTimers()
   const change = vi.fn(),

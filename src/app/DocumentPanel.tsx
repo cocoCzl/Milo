@@ -172,7 +172,7 @@ export const DocumentPanel = memo(function DocumentPanel({
       aria-label={title}
       hidden={!active}
     >
-      {tab.activity === 'opening' ? (
+      {tab.activity === 'opening' || tab.activity === 'unloaded' ? (
         <div role="status">{copy.loadingDocument}</div>
       ) : !visitedRef.current ? null : (
         <>

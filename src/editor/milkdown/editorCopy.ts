@@ -18,6 +18,7 @@ export type EditorCopy = BlockMenuCopy &
     anchorNotFound: string
     find: string
     findBusy: string
+    pasteImageFailed: string
     replaceFailed: string
     findPrevious: string
     findNext: string
@@ -61,6 +62,7 @@ export const defaultEditorCopy: EditorCopy = {
   anchorNotFound: 'Heading not found in this document.',
   find: 'Find in document',
   findBusy: 'Processing find…',
+  pasteImageFailed: 'Could not read the pasted image. Try again.',
   replaceFailed: 'Could not replace text. Your document is retained. Try again.',
   findPrevious: 'Previous match',
   findNext: 'Next match',

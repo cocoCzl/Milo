@@ -253,7 +253,7 @@ export function MilkdownEditor({
   const [creationError, setCreationError] = useState(false)
   const [creationAttempt, setCreationAttempt] = useState(0)
   const [findQuery, setFindQueryState] = useState('')
-  const findCaseRef = useRef(false)
+  const [findCase, setFindCase] = useState(false)
   const [findResult, setFindResult] = useState<
     Pick<FindState, 'matches' | 'current' | 'busy' | 'replacing'>
   >({
@@ -404,6 +404,8 @@ export function MilkdownEditor({
                     setContextMenu(null)
                   })
                 }
+                if (previous.doc !== view.state.doc || !previous.selection.eq(view.state.selection))
+                  pasteEpochRef.current++
                 if (disposed || !originalDoc || previous.doc === view.state.doc) return
                 onContentChangeRef.current?.()
                 window.clearTimeout(publishTimer)
@@ -714,7 +716,11 @@ export function MilkdownEditor({
       }
     }
     const openFromMenu = () => {
-      if (isReady) setFindOpen(true)
+      if (
+        isReady &&
+        !editorRef.current?.action((ctx) => hasPendingComposition(ctx.get(editorViewCtx)))
+      )
+        setFindOpen(true)
     }
     window.addEventListener('milo:find', openFromMenu)
     window.addEventListener('keydown', open)
@@ -729,39 +735,77 @@ export function MilkdownEditor({
       editorRef.current?.action((ctx) => moveFindMatch(ctx.get(editorViewCtx), 0))
   }, [active, findOpen, findResult.matches])
 
-  const insertImage = useCallback((src: string) => {
-    editorRef.current?.action((ctx) => {
-      const editorView = ctx.get(editorViewCtx)
-      const image = editorView.state.schema.nodes.image
-      if (!image) return
-      editorView.dispatch(
-        editorView.state.tr.replaceSelectionWith(image.create({ src, alt: '' })).scrollIntoView(),
-      )
-    })
-  }, [])
-
-  const pasteImage = useCallback(
-    (event: React.ClipboardEvent<HTMLDivElement>) => {
-      if (presentationModeRef.current !== 'edit') return
-      const image = Array.from(event.clipboardData.files ?? []).find((file) =>
-        file.type.startsWith('image/'),
-      )
-      if (!image || !onPasteImageRef.current) return
-      event.preventDefault()
-      void image
-        .arrayBuffer()
-        .then((buffer) =>
-          onPasteImageRef.current?.({
-            bytes: new Uint8Array(buffer),
-            mimeType: image.type,
-          }),
-        )
-        .then((relativePath) => {
-          if (relativePath) insertImage(relativePath)
+  // A paste belongs to this editor generation, path and exact model selection.
+  // Moving the caret, editing, leaving Edit/the tab, Save As or rebuilding cancels
+  // insertion. The explicit first save requested by an unsaved paste may finish
+  // at its original selection; the session revalidates the asset destination.
+  // An asset already written is retained (other documents may use it).
+  const pasteEpochRef = useRef(0)
+  const pastePathEpochRef = useRef(0)
+  useLayoutEffect(() => {
+    pastePathEpochRef.current++
+  }, [documentPath])
+  useLayoutEffect(() => {
+    const epoch = pasteEpochRef
+    epoch.current++
+    return () => {
+      epoch.current++
+    }
+  }, [active, presentationMode])
+  const pasteImage = useCallback((event: React.ClipboardEvent<HTMLDivElement>) => {
+    const editor = editorRef.current
+    const writeAsset = onPasteImageRef.current
+    if (!editor || !activeRef.current || presentationModeRef.current !== 'edit' || !writeAsset)
+      return
+    const image = Array.from(event.clipboardData.files ?? []).find((file) =>
+      file.type.startsWith('image/'),
+    )
+    if (!image) return
+    const view = editor.action((ctx) => ctx.get(editorViewCtx))
+    if (hasPendingComposition(view)) return
+    const { doc, selection } = view.state
+    const epoch = pasteEpochRef.current
+    const path = documentPathRef.current
+    const pathEpoch = pastePathEpochRef.current
+    const valid = (allowFirstSave = false) =>
+      editorRef.current === editor &&
+      !view.isDestroyed &&
+      pasteEpochRef.current === epoch &&
+      activeRef.current &&
+      presentationModeRef.current === 'edit' &&
+      ((documentPathRef.current === path && pastePathEpochRef.current === pathEpoch) ||
+        (allowFirstSave &&
+          path === null &&
+          documentPathRef.current !== null &&
+          pastePathEpochRef.current === pathEpoch + 1)) &&
+      view.editable &&
+      !hasPendingComposition(view) &&
+      view.state.doc === doc &&
+      view.state.selection.eq(selection)
+    event.preventDefault()
+    void image
+      .arrayBuffer()
+      .then(async (buffer) => {
+        if (!valid()) return
+        const relativePath = await writeAsset({
+          bytes: new Uint8Array(buffer),
+          mimeType: image.type,
         })
-    },
-    [insertImage],
-  )
+        if (!relativePath || !valid(true)) return
+        const imageType = view.state.schema.nodes.image
+        if (imageType)
+          view.dispatch(
+            view.state.tr
+              .replaceSelectionWith(imageType.create({ src: relativePath, alt: '' }))
+              .scrollIntoView(),
+          )
+      })
+      .catch(() => {
+        // Native asset errors are reported by the owning session. Blob reads
+        // can fail independently; never leave an unhandled async rejection.
+        if (valid()) setInteractionError(copyRef.current.pasteImageFailed)
+      })
+  }, [])
 
   const linkNavigationTarget = useCallback(
     (event: React.MouseEvent<HTMLDivElement> | React.PointerEvent<HTMLDivElement>) => {
@@ -1019,7 +1063,13 @@ export function MilkdownEditor({
   const runEditorCommand = useCallback(
     <T,>(command: CmdKey<T>, payload?: T, selection?: EditorSelectionSnapshot) => {
       const editor = editorRef.current
-      if (!editor) return false
+      if (
+        !editor ||
+        !activeRef.current ||
+        presentationModeRef.current !== 'edit' ||
+        editor.action((ctx) => hasPendingComposition(ctx.get(editorViewCtx)))
+      )
+        return false
       let accepted = true
       if (selection) {
         accepted = editor.action((ctx) => restoreSelection(ctx.get(editorViewCtx), selection))
@@ -1038,7 +1088,13 @@ export function MilkdownEditor({
   const runProseCommand = useCallback(
     (command: Command, selection?: EditorSelectionSnapshot) => {
       const editor = editorRef.current
-      if (!editor) return false
+      if (
+        !editor ||
+        !activeRef.current ||
+        presentationModeRef.current !== 'edit' ||
+        editor.action((ctx) => hasPendingComposition(ctx.get(editorViewCtx)))
+      )
+        return false
       const applied = editor.action((ctx) => {
         const editorView = ctx.get(editorViewCtx)
         if (!restoreSelection(editorView, selection)) return false
@@ -1061,6 +1117,25 @@ export function MilkdownEditor({
       }),
     [runEditorCommand, runProseCommand],
   )
+
+  useEffect(() => {
+    if (!active || !isReady || presentationMode !== 'edit') return
+    const format = (event: Event) => {
+      // Native menu actions must not format the document behind a text field
+      // or a modal. Contextual controls still use their validated snapshots.
+      if (
+        document.activeElement instanceof Element &&
+        document.activeElement.closest('input, textarea, [role="dialog"]')
+      )
+        return
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
+      const command = (event as CustomEvent<unknown>).detail
+      if (command === 'bold') editorCommands.toggleBold()
+      if (command === 'italic') editorCommands.toggleItalic()
+    }
+    window.addEventListener('milo:format', format)
+    return () => window.removeEventListener('milo:format', format)
+  }, [active, isReady, presentationMode, editorCommands])
 
   const pasteLink = useCallback(
     (event: React.ClipboardEvent<HTMLDivElement>) => {
@@ -1478,8 +1553,9 @@ export function MilkdownEditor({
           count={findResult.matches.length}
           current={findResult.current}
           busy={findResult.busy || findResult.replacing}
+          matchCase={findCase}
           onMatchCase={(value) => {
-            findCaseRef.current = value
+            setFindCase(value)
             editorRef.current?.action((ctx) =>
               setFindQuery(ctx.get(editorViewCtx), findQuery, value),
             )
@@ -1498,7 +1574,7 @@ export function MilkdownEditor({
           onQuery={(query) => {
             setFindQueryState(query)
             editorRef.current?.action((ctx) =>
-              setFindQuery(ctx.get(editorViewCtx), query, findCaseRef.current),
+              setFindQuery(ctx.get(editorViewCtx), query, findCase),
             )
           }}
           onMove={(direction) =>

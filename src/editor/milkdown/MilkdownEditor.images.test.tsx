@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -8,6 +8,7 @@ import { MilkdownEditor } from './MilkdownEditor'
 
 import {
   proseMirrorDocJSON,
+  setDOMTextSelection,
   localImageNodeViewTestHarness,
   imageSelectionTestView,
 } from './editorTestFixtures'
@@ -15,6 +16,131 @@ import {
 afterEach(cleanup)
 
 describe('MilkdownEditor images', () => {
+  it.each(['read', 'inactive', 'path', 'unmount', 'source', 'return-edit', 'caret'])(
+    'cancels a late image paste after %s',
+    async (change) => {
+      let finish!: (path: string) => void
+      const onPasteImage = vi.fn(
+        () =>
+          new Promise<string>((resolve) => {
+            finish = resolve
+          }),
+      )
+      const props = { initialMarkdown: 'Original', documentPath: '/test/original.md', onPasteImage }
+      const view = render(<MilkdownEditor {...props} />)
+      await waitFor(() =>
+        expect(view.container.querySelector('.milkdown-editor')).toHaveAttribute(
+          'aria-busy',
+          'false',
+        ),
+      )
+      const editor = view.container.querySelector<HTMLElement>('.ProseMirror')!
+      const before = proseMirrorDocJSON(editor)
+      fireEvent.paste(editor, {
+        clipboardData: {
+          files: [{ type: 'image/png', arrayBuffer: async () => new ArrayBuffer(1) }],
+          getData: () => '',
+        },
+      })
+      await waitFor(() => expect(onPasteImage).toHaveBeenCalledOnce())
+      if (change === 'read') view.rerender(<MilkdownEditor {...props} presentationMode="read" />)
+      if (change === 'inactive') view.rerender(<MilkdownEditor {...props} active={false} />)
+      if (change === 'path')
+        view.rerender(<MilkdownEditor {...props} documentPath="/other/copied.md" />)
+      if (change === 'source')
+        view.rerender(<MilkdownEditor {...props} presentationMode="source" active={false} />)
+      if (change === 'return-edit') {
+        view.rerender(<MilkdownEditor {...props} presentationMode="read" />)
+        view.rerender(<MilkdownEditor {...props} />)
+      }
+      if (change === 'caret') {
+        const text = editor.querySelector('p')!.firstChild as Text
+        setDOMTextSelection(text, 4, 4)
+        fireEvent.mouseUp(editor)
+        setDOMTextSelection(text, 0, 0)
+        fireEvent.mouseUp(editor)
+      }
+      if (change === 'unmount') view.unmount()
+      await act(async () => {
+        finish('assets/image.png')
+      })
+      if (change === 'unmount') expect(editor.isConnected).toBe(false)
+      else expect(proseMirrorDocJSON(editor)).toEqual(before)
+    },
+  )
+
+  it('inserts an accepted paste at the original selection and ignores a late blob read after navigation', async () => {
+    const onPasteImage = vi.fn(async () => 'assets/image.png')
+    const props = { initialMarkdown: 'Original', documentPath: '/test/original.md', onPasteImage }
+    const view = render(<MilkdownEditor {...props} />)
+    await waitFor(() =>
+      expect(view.container.querySelector('.milkdown-editor')).toHaveAttribute(
+        'aria-busy',
+        'false',
+      ),
+    )
+    const editor = view.container.querySelector<HTMLElement>('.ProseMirror')!
+    fireEvent.paste(editor, {
+      clipboardData: {
+        files: [{ type: 'image/png', arrayBuffer: async () => new ArrayBuffer(1) }],
+        getData: () => '',
+      },
+    })
+    await waitFor(() => expect(editor.querySelector('.local-image-view')).toBeInTheDocument())
+    expect(editor.textContent).toContain('Original')
+    let finish!: (value: ArrayBuffer) => void
+    fireEvent.paste(editor, {
+      clipboardData: {
+        files: [
+          {
+            type: 'image/png',
+            arrayBuffer: () =>
+              new Promise<ArrayBuffer>((resolve) => {
+                finish = resolve
+              }),
+          },
+        ],
+        getData: () => '',
+      },
+    })
+    view.rerender(<MilkdownEditor {...props} documentPath="/test/other.md" />)
+    await act(async () => {
+      finish(new ArrayBuffer(1))
+    })
+    expect(onPasteImage).toHaveBeenCalledOnce()
+  })
+
+  it('allows the first save initiated by an unsaved paste at the unchanged selection', async () => {
+    let finish!: (path: string) => void
+    const onPasteImage = vi.fn(
+      () =>
+        new Promise<string>((resolve) => {
+          finish = resolve
+        }),
+    )
+    const props = { initialMarkdown: 'Original', onPasteImage }
+    const view = render(<MilkdownEditor {...props} documentPath={null} />)
+    await waitFor(() =>
+      expect(view.container.querySelector('.milkdown-editor')).toHaveAttribute(
+        'aria-busy',
+        'false',
+      ),
+    )
+    const editor = view.container.querySelector<HTMLElement>('.ProseMirror')!
+    fireEvent.paste(editor, {
+      clipboardData: {
+        files: [{ type: 'image/png', arrayBuffer: async () => new ArrayBuffer(1) }],
+        getData: () => '',
+      },
+    })
+    await waitFor(() => expect(onPasteImage).toHaveBeenCalledOnce())
+    view.rerender(<MilkdownEditor {...props} documentPath="/test/first-save.md" />)
+    await act(async () => {
+      finish('assets/image.png')
+    })
+    expect(editor.querySelector('.local-image-view')).toBeInTheDocument()
+  })
+
   it('releases local image requests and runtime handlers when its view is destroyed', () => {
     const { view } = localImageNodeViewTestHarness('diagram.png')
     const root = view.dom as HTMLElement

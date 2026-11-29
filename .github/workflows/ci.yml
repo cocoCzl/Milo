@@ -52,6 +52,8 @@ jobs:
           node scripts/test-ui-polish-browser.mjs
           node scripts/test-sidebar-toolbar-browser.mjs
           node scripts/test-tab-input-browser.mjs
+          node scripts/test-code-header-browser.mjs
+          node scripts/test-audit-browser.mjs
       - name: WebKit core interaction regressions
         env:
           MILO_BROWSER: webkit
@@ -65,6 +67,8 @@ jobs:
           node scripts/test-tab-input-browser.mjs
           node scripts/test-quick-open-browser.mjs
           node scripts/test-sidebar-toolbar-browser.mjs
+          node scripts/test-code-header-browser.mjs
+          node scripts/test-audit-browser.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

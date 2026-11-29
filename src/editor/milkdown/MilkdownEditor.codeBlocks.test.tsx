@@ -29,6 +29,12 @@ describe('MilkdownEditor codeBlocks', () => {
 
     expect(content.tagName).toBe('PRE')
     expect(content.querySelector('code')).not.toBeInTheDocument()
+    // Chrome lies outside contentDOM, so ProseMirror intentionally ignores its
+    // mutations. It must never inherit the authored surface's editable state.
+    expect(container.querySelector('.code-block-card__header')).toHaveAttribute(
+      'contenteditable',
+      'false',
+    )
   })
 
   it('edits code-block languages from the embedded header without changing its code', async () => {

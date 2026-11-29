@@ -97,6 +97,88 @@ describe('useDocumentSession', () => {
     return session
   }
 
+  it.each([false, true])(
+    'saves CRLF with BOM twice, ignores watcher echoes and detects real changes (safe=%s)',
+    async (safe) => {
+      mocks.usesMacOSSafeSaveV2.mockReturnValue(safe)
+      fileOnDisk = '# Before\r\n'
+      mocks.readMarkdownFile.mockImplementation(async () => ({
+        path,
+        markdown: fileOnDisk,
+        lineEnding: 'crlf',
+        hasBom: true,
+      }))
+      const write = async (document: { markdown: string }) => {
+        fileOnDisk = document.markdown.replace(/\r\n|\r|\n/g, '\r\n')
+        return { ...document }
+      }
+      mocks.writeMarkdownFile.mockImplementation(write)
+      mocks.writeMarkdownFileSafely.mockImplementation(write)
+      let session = await openSavedDocument()
+      act(() => updateActive(session, '# First\n'))
+      await act(async () => {
+        expect(await session.result.current.saveDocument()).toBe(true)
+      })
+      act(() => updateActive(session, '# Second\n'))
+      await act(async () => {
+        notifyChange?.()
+      })
+      expect(session.result.current.externalChange).toBeNull()
+      await act(async () => {
+        expect(await session.result.current.saveDocument()).toBe(true)
+      })
+      expect(fileOnDisk).toBe('# Second\r\n')
+      expect(session.result.current.document.hasBom).toBe(true)
+      await act(async () => {
+        notifyChange?.()
+      })
+      expect(session.result.current.document.isDirty).toBe(false)
+      vi.useFakeTimers()
+      act(() => updateActive(session, '# Auto\n'))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000)
+      })
+      expect(fileOnDisk).toBe('# Auto\r\n')
+      expect(session.result.current.externalChange).toBeNull()
+      session.unmount()
+      vi.useRealTimers()
+      session = await openSavedDocument()
+      expect(session.result.current.document.markdown).toBe('# Auto\r\n')
+      expect(session.result.current.document.hasBom).toBe(true)
+      act(() => updateActive(session, '# Third\n'))
+      fileOnDisk = '# External\r\n'
+      await act(async () => {
+        expect(await session.result.current.saveDocument()).toBe(false)
+      })
+      expect(session.result.current.externalChange).toBe('pending')
+      expect(fileOnDisk).toBe('# External\r\n')
+      session.unmount()
+    },
+  )
+
+  it.each([false, true])(
+    'treats a BOM-only external edit as a conflict (watch=%s)',
+    async (watch) => {
+      const session = await openSavedDocument()
+      act(() => updateActive(session, '# Local\n'))
+      mocks.readMarkdownFile.mockImplementation(async () => ({
+        path,
+        markdown: fileOnDisk,
+        lineEnding: 'lf',
+        hasBom: true,
+      }))
+      if (watch) {
+        await act(async () => notifyChange?.())
+        await waitFor(() => expect(session.result.current.externalChange).toBe('pending'))
+      }
+      await act(async () => {
+        expect(await session.result.current.saveDocument()).toBe(false)
+      })
+      expect(session.result.current.externalChange).toBe('pending')
+      expect(mocks.writeMarkdownFile).not.toHaveBeenCalled()
+    },
+  )
+
   it('cancels Quick Open A without surfacing its late failure', async () => {
     const session = renderHook(() => useDocumentSession())
     const controller = new AbortController()
@@ -1630,6 +1712,11 @@ describe('useDocumentSession', () => {
       })
     })
     await waitFor(() => expect(session.result.current.document.markdown).toBe('# Active'))
+    expect(finish).toBeUndefined()
+    const toVisit = session.result.current.tabs.find(
+      (tab) => tab.document.path === '/tmp/background.md',
+    )!
+    act(() => session.result.current.selectTab(toVisit.id))
     await waitFor(() => expect(finish).toBeTypeOf('function'))
     const background = session.result.current.tabs.find(
       (tab) => tab.document.path === '/tmp/background.md',
@@ -1648,6 +1735,34 @@ describe('useDocumentSession', () => {
     })
     expect(session.result.current.activeTabId).toBe(userTab)
     expect(session.result.current.tabs.some((tab) => tab.id === background.id)).toBe(false)
+  })
+
+  it('restores twenty paths with one content read and no background watchers, reading the latest content on first visit', async () => {
+    const paths = Array.from({ length: 20 }, (_, index) => `/test/${index}.md`)
+    mocks.readMarkdownFile.mockImplementation(async (path) => ({
+      path,
+      markdown: fileOnDisk,
+      lineEnding: 'lf',
+      hasBom: false,
+    }))
+    const session = renderHook(() => useDocumentSession())
+    await act(async () => {
+      await session.result.current.restoreStartupSession({
+        activeDocumentPath: paths[10],
+        openDocumentPaths: paths,
+      })
+    })
+    expect(mocks.readMarkdownFile).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(mocks.watchMarkdownFile).toHaveBeenCalledTimes(1))
+    expect(session.result.current.tabs.filter((tab) => tab.activity === 'unloaded')).toHaveLength(
+      19,
+    )
+    fileOnDisk = '# External since startup'
+    const next = session.result.current.tabs[0]
+    act(() => session.result.current.selectTab(next.id))
+    await waitFor(() => expect(session.result.current.document.markdown).toBe(fileOnDisk))
+    expect(mocks.readMarkdownFile).toHaveBeenCalledTimes(2)
+    expect(session.result.current.document.isDirty).toBe(false)
   })
 
   it('keeps existing watcher registrations when another tab opens or closes', async () => {
@@ -1700,7 +1815,13 @@ describe('useDocumentSession', () => {
       })
     })
 
-    expect(session.result.current.tabs).toHaveLength(1)
+    expect(session.result.current.tabs).toHaveLength(2)
+    const missing = session.result.current.tabs.find(
+      (tab) => tab.document.path === '/tmp/missing.md',
+    )!
+    expect(missing.activity).toBe('unloaded')
+    act(() => session.result.current.selectTab(missing.id))
+    await waitFor(() => expect(session.result.current.tabs).toHaveLength(1))
     expect(session.result.current.document.path).toBe(availablePath)
     expect(session.result.current.document.markdown).toBe('# Restored')
   })

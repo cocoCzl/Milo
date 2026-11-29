@@ -1,0 +1,43 @@
+import * as Dialog from '@radix-ui/react-dialog'
+import { X } from 'lucide-react'
+import type { ReactNode } from 'react'
+
+export function SidebarDrawer({
+  open,
+  onOpenChange,
+  label,
+  closeLabel,
+  container,
+  children,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  label: string
+  closeLabel: string
+  container: HTMLElement | null
+  children: ReactNode
+}) {
+  return (
+    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+      <Dialog.Portal container={container ?? undefined}>
+        <Dialog.Overlay className="sidebar-drawer__backdrop" />
+        <Dialog.Content
+          className="sidebar-drawer"
+          aria-describedby={undefined}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            document.querySelector<HTMLButtonElement>('.application-bar__sidebar-toggle')?.focus()
+          }}
+        >
+          <div className="sidebar-drawer__header">
+            <Dialog.Title>{label}</Dialog.Title>
+            <Dialog.Close className="icon-button" aria-label={closeLabel}>
+              <X size={16} />
+            </Dialog.Close>
+          </div>
+          {children}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  )
+}

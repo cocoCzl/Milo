@@ -1,4 +1,4 @@
-import { profileDocument } from '../../diagnostics/openProfile'
+import { measureRuntime, profileDocument } from '../../diagnostics/openProfile'
 import { prismConfig } from '@milkdown/plugin-prism'
 import { findChildren } from '@milkdown/prose'
 import { Plugin, PluginKey, type EditorState } from '@milkdown/prose/state'
@@ -30,13 +30,33 @@ function flattenHighlightedNodes(
   )
 }
 
+// Bound synchronous tokenization and decoration DOM. Large blocks remain fully
+// editable plain code, with language metadata and content DOM unchanged.
+export const MAX_HIGHLIGHT_CODE_UNITS = 16_384
+// Refractor's JS/TS patterns can backtrack quadratically on a long unbroken
+// identifier even below the total-block budget. Check lines before tokenizing.
+export const MAX_HIGHLIGHT_LINE_CODE_UNITS = 1_000
+
+export function withinHighlightBudget(node: Node) {
+  if (node.content.size > MAX_HIGHLIGHT_CODE_UNITS) return false
+  const text = node.textContent
+  let lineStart = 0
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) === 10 || text.charCodeAt(i) === 13) lineStart = i + 1
+    else if (i - lineStart + 1 > MAX_HIGHLIGHT_LINE_CODE_UNITS) return false
+  }
+  return true
+}
+
 function blockDecorations(node: Node, position: number, instance: Refractor) {
+  if (!withinHighlightBudget(node)) return []
   const language = node.attrs.language ?? ''
   if (!language || !instance.listLanguages().includes(language)) return []
 
   let from = position + 1
   return flattenHighlightedNodes(
-    instance.highlight(node.textContent, language).children as HighlightNode[],
+    measureRuntime('code-highlight', () => instance.highlight(node.textContent, language))
+      .children as HighlightNode[],
   ).flatMap(({ text, className }) => {
     const to = from + text.length
     from = to

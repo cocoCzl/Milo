@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -12,6 +12,127 @@ import { proseMirrorDocJSON, setDOMTextSelection, openBlockMenu } from './editor
 afterEach(cleanup)
 
 describe('MilkdownEditor workspace', () => {
+  it('ignores native Find while the document has pending composition', async () => {
+    const view = render(<MilkdownEditor initialMarkdown="Original" />)
+    await waitFor(() =>
+      expect(view.container.querySelector('.milkdown-editor')).toHaveAttribute(
+        'aria-busy',
+        'false',
+      ),
+    )
+    const editor = view.container.querySelector<HTMLElement>('.ProseMirror')!
+    act(() => editor.focus())
+    fireEvent.compositionStart(editor)
+    act(() => {
+      window.dispatchEvent(new Event('milo:find'))
+    })
+    expect(view.queryByRole('textbox', { name: 'Find in document' })).not.toBeInTheDocument()
+    expect(editor).toHaveFocus()
+  })
+
+  it('routes native formatting through model history and leaves focused find fields and Read untouched', async () => {
+    const props = { initialMarkdown: 'Alpha alpha' }
+    const view = render(<MilkdownEditor {...props} />)
+    await waitFor(() =>
+      expect(view.container.querySelector('.milkdown-editor')).toHaveAttribute(
+        'aria-busy',
+        'false',
+      ),
+    )
+    const editor = view.container.querySelector<HTMLElement>('.ProseMirror')!
+    const text = editor.querySelector('p')!.firstChild as Text
+    act(() => {
+      editor.focus()
+      setDOMTextSelection(text, 0, 5)
+      fireEvent.mouseUp(editor)
+    })
+    act(() => {
+      window.dispatchEvent(new CustomEvent('milo:format', { detail: 'bold' }))
+    })
+    expect(editor.querySelector('strong')).toHaveTextContent('Alpha')
+    fireEvent.keyDown(editor, { key: 'z', ctrlKey: true })
+    expect(editor.querySelector('strong')).toBeNull()
+    const before = proseMirrorDocJSON(editor)
+    await waitFor(() => {
+      fireEvent.keyDown(window, { key: 'f', metaKey: true })
+      expect(view.getByRole('textbox', { name: 'Find in document' })).toHaveFocus()
+    })
+    act(() => {
+      window.dispatchEvent(new CustomEvent('milo:format', { detail: 'bold' }))
+    })
+    expect(proseMirrorDocJSON(editor)).toEqual(before)
+    view.rerender(<MilkdownEditor {...props} presentationMode="read" />)
+    act(() => {
+      window.dispatchEvent(new CustomEvent('milo:format', { detail: 'italic' }))
+    })
+    expect(proseMirrorDocJSON(editor)).toEqual(before)
+  })
+
+  it.each([
+    ['Heading 1', 'H1', '> Quoted text'],
+    ['Heading 1', 'H1', '> # Quoted text'],
+    ['Body text', 'P', '> Quoted text'],
+    ['Code block', 'SECTION', '> Quoted text'],
+  ])('converts a frozen quote to %s in one undo step (%s)', async (label, tag, markdown) => {
+    const overlayMount = document.body.appendChild(document.createElement('aside'))
+    try {
+      const { container } = render(
+        <MilkdownEditor
+          initialMarkdown={markdown + '\n\nNeighbor'}
+          contextualOverlayMount={overlayMount}
+        />,
+      )
+      const menu = await openBlockMenu(overlayMount)
+      const editor = container.querySelector<HTMLElement>('.ProseMirror')!
+      const before = proseMirrorDocJSON(editor)
+      fireEvent.click(menu.getByRole('menuitemradio', { name: label }))
+      await waitFor(() => expect(editor.firstElementChild?.tagName).toBe(tag))
+      expect(editor.querySelector('blockquote')).toBeNull()
+      expect(editor.textContent).toContain('Quoted text')
+      fireEvent.keyDown(editor, { key: 'z', ctrlKey: true })
+      await waitFor(() => expect(proseMirrorDocJSON(editor)).toEqual(before))
+    } finally {
+      overlayMount.remove()
+    }
+  })
+
+  it.each([
+    ['Paragraph', 'Quoted text', 'Body text', 'P'],
+    ['Heading', '# Quoted text', 'Heading 1', 'H1'],
+    ['Code', '```ts\nQuoted text\n```', 'Code block', 'SECTION'],
+  ])(
+    'converts %s to quote and back with one undo boundary per action',
+    async (_name, markdown, label, tag) => {
+      const overlayMount = document.body.appendChild(document.createElement('aside'))
+      try {
+        const view = render(
+          <MilkdownEditor
+            initialMarkdown={markdown + '\n\nNeighbor'}
+            contextualOverlayMount={overlayMount}
+          />,
+        )
+        const menu = await openBlockMenu(overlayMount)
+        const editor = view.container.querySelector<HTMLElement>('.ProseMirror')!
+        const original = proseMirrorDocJSON(editor)
+        fireEvent.click(menu.getByRole('menuitemradio', { name: 'Quote' }))
+        await waitFor(() =>
+          expect(editor.querySelector('blockquote')).toHaveTextContent('Quoted text'),
+        )
+        fireEvent.keyDown(editor, { key: 'z', ctrlKey: true })
+        await waitFor(() => expect(proseMirrorDocJSON(editor)).toEqual(original))
+        fireEvent.keyDown(editor, { key: 'z', ctrlKey: true, shiftKey: true })
+        const quoted = proseMirrorDocJSON(editor)
+        const convert = await openBlockMenu(overlayMount)
+        fireEvent.click(convert.getByRole('menuitemradio', { name: label }))
+        await waitFor(() => expect(editor.firstElementChild?.tagName).toBe(tag))
+        fireEvent.keyDown(editor, { key: 'z', ctrlKey: true })
+        await waitFor(() => expect(proseMirrorDocJSON(editor)).toEqual(quoted))
+      } finally {
+        overlayMount.remove()
+      }
+    },
+  )
+
   it.each([4, 5, 6])(
     'converts only the frozen first block to H%i, with history and Markdown round-trip',
     async (level) => {

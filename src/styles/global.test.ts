@@ -214,7 +214,11 @@ describe('application shell foundation', () => {
       overflow: 'hidden',
     })
     declarations('.tab-strip', { flex: '1 1 auto', 'min-width': '0', 'overflow-x': 'auto' })
-    declarations('.application-bar__sidebar-toggle', { display: 'none' }, '(max-width: 900px)')
+    declarations(
+      '.application-bar__sidebar-toggle',
+      { display: 'inline-grid' },
+      '(max-width: 900px)',
+    )
     declarations('.application-bar__focus-toggle', { display: 'none' }, '(max-width: 720px)')
   })
 

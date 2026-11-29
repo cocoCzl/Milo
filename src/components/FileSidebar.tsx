@@ -1,3 +1,4 @@
+import { FileEntryButton, WindowedFileList } from './WindowedFileList'
 import { ChevronRight, Eraser, FileText, Folder, FolderOpen, RefreshCw, X } from 'lucide-react'
 import {
   useId,
@@ -573,19 +574,29 @@ function DirectoryListing({
   }
   return (
     <div className="file-sidebar__listing" aria-busy={loading}>
-      {page.children.map((child) => (
-        <TreeBranch
-          copy={copy}
-          key={child.path}
-          node={child}
+      {page.children.length > 400 && page.children.every((node) => !node.isDirectory) ? (
+        <WindowedFileList
+          nodes={page.children}
           activeFile={activeFile}
           depth={depth}
           onOpenFile={onOpenFile}
-          showExcluded={showExcluded}
-          stateStore={stateStore}
-          viewState={viewState}
         />
-      ))}
+      ) : (
+        page.children.map((child) => (
+          <TreeBranch
+            copy={copy}
+            key={child.path}
+            node={child}
+            activeFile={activeFile}
+            depth={depth}
+            onOpenFile={onOpenFile}
+            showExcluded={showExcluded}
+            stateStore={stateStore}
+            viewState={viewState}
+          />
+        ))
+      )}
+
       {loading ? (
         <p className="file-sidebar__empty-note" role="status">
           {copy.loadingFolder}
@@ -656,18 +667,9 @@ function TreeBranch({
   }, [activeFile, node.path, stateStore, viewState])
   if (!node.isDirectory)
     return (
-      <button
-        aria-current={node.path === activeFile ? 'page' : undefined}
-        className="file-sidebar__file"
-        title={node.path}
-        type="button"
-        style={{ paddingLeft: 25 + depth * 16 }}
-        onClick={() => onOpenFile(node.path)}
-      >
-        <FileText aria-hidden="true" size={15} strokeWidth={1.6} />
-        <span>{node.name}</span>
-      </button>
+      <FileEntryButton node={node} activeFile={activeFile} depth={depth} onOpenFile={onOpenFile} />
     )
+
   return (
     <div className="file-sidebar__directory">
       <div className="file-sidebar__directory-row">
