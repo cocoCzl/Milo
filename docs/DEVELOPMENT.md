@@ -49,8 +49,8 @@ MILO_OUTLINE_ARTIFACTS=/private/tmp/milo-browser-check-webkit MILO_BROWSER=webki
 
 ## 编辑与交互约束
 
-- 每个编辑回调、保存、监测事件及延迟任务都绑定原文档和版本；切标签不得改变旧任务目标。内容、修改状态、选区、滚动及浮层按标签隔离。当前已访问视图保留撤销和插件状态，不能用丢弃未保存内容、清空撤销或破坏选区来换取内存数字。
-- Read 复用编辑视图并禁用修改；模式、主题和布局调整不得无故重建编辑器或写入 Markdown。无文档首页不创建假标签、编辑器、监测器或自动保存任务。
+- 每个编辑回调、保存、监测事件及延迟任务都绑定原文档和版本；切标签不得改变旧任务目标。内容、修改状态、选区、滚动及浮层按标签隔离。启动只读取活动标签的正文，未访问标签延迟恢复、检查和监听；当前已访问视图保留撤销和插件状态，不能用丢弃未保存内容、清空撤销或破坏选区来换取内存数字。
+- 图片异步插入在模式、路径、代次、选区或正文变化后取消；写出的孤立资源遵循现有不自动删除策略。Read 复用编辑视图并禁用修改；模式、主题和布局调整不得无故重建编辑器或写入 Markdown。无文档首页不创建假标签、编辑器、监测器或自动保存任务。
 - 保存快照必须属于目标文档的稳定版本；退出等待组合输入、最新发布及写入完成，失败留在应用，取消可继续编辑。真实退出选择不能被后台保存代替；旧异步操作不能批准新请求。恢复副本不包含活跃组合输入，也不等于最终文件。
 - 组合稳定要求在定时器采样机会中确认两次 DOM 与不可变编辑器状态稳定且 IME 不活跃，不能单靠原生 `hasMarkedText`、动画帧或经过固定时间放行。代码块保留稳定的内容 DOM；不得过滤命令字母、猜测汉字或自动替用户选择候选。临时组合 `<br>` 的处理不能删除真实硬换行；空单元格规范化仅作用于表格，默认表格对齐只居中呈现，不写入显式 center，与明确指定的左/中/右对齐保留区别。
 - 标签激活恢复其模型选区和输入焦点，后台挂载不得抢焦点。浮层关闭先解除焦点陷阱，再恢复触发处选区；迟到回调不能覆盖新操作。输入法组合中的 Enter 不执行搜索打开或查找导航。上下文菜单固定操作目标，浮层 Esc 按层级处理。
@@ -78,3 +78,19 @@ node scripts/sample-native-memory.mjs sample /private/tmp/milo-memory-baseline.j
 截图、日志、原始采样、补丁、临时应用、内部报告和真实用户文件放在仓库外；现有 `.tmp/` 仅作为被忽略的临时输出。有效脚本、合成 fixture、产品资产与许可证保持在仓库中；忽略规则不能自动移除已跟踪内容。
 
 正式打包、签名和发布授权见[发布指南](RELEASE.md)。
+
+## 本次审查测量入口
+
+本阶段已收口：内存矩阵、AX、图片对照及内存策略变更均暂停，下列脚本仅供显式手动复现，不是待继续队列或普通发布入口。当前交付状态、场景收益和未验证项见[审查摘要](REVIEW_SUMMARY.md)。普通构建不启用 `VITE_MILO_PROFILE`、`VITE_MILO_TECH_PROFILE`、`VITE_MILO_OPEN_PROBE`、`VITE_MILO_INPUT_TRACE`，Rust 默认 features 为空；`diagnostics` 和 `native-test` 仅供明确选择的隔离构建。浏览器回归通过测试 harness 显式注入 IPC，不在应用构建中导入该 harness 或原生采样脚本。
+
+`measure-audit-browser.mjs` 用普通生产前端比较 1/5/20 标签、1 MB 普通与结构密集文档及超长代码块，记录读取数、DOM、JS 堆和输入到连续帧的耗时。输入必须命中正文字符，并由保存后的 Markdown 核验已进入模型；点到编辑器外层的 DOM 输入不是有效样本。通过 `MILO_TEST_URL` 指定普通生产预览地址；JS 堆不是原生 physical footprint。`measure-sidebar-renders-browser.mjs` 是开发版组件更新和大目录诊断。超过 400 行且全为文件的同级列表窗口化，混合目录树维持原递归布局；分页失败、快照过期和缓存预算仍由原目录逻辑处理。原生内存以独立进程的已采样快照为准，未连续采样时不得把所见最大值写成真实峰值；关闭标签后的回收需单独记录。`measure-editor-phases-browser.mjs` 只用于显式 `VITE_MILO_PROFILE=1` 的辅助诊断，分开观察高亮和全文序列化。`test-audit-browser.mjs` 覆盖三主题窄窗抽屉、标签、查找替换与撤销；原有浏览器回归仍需运行。这些脚本支持已有的 `MILO_OUTLINE_ARTIFACTS`，原始输出放在仓库外。
+
+当前机器的 Rust 1.94.1 与 macOS 链接工具在剥离过程宏符号时曾生成 dyld 拒绝加载的 LINKEDIT。若遇到 `can't find crate` 且直接加载对应 dylib 报 `mis-aligned LINKEDIT string pool`，本地验证可显式设 `CARGO_PROFILE_RELEASE_STRIP=none`（测试／开发配置对应 `CARGO_PROFILE_DEV_STRIP=none CARGO_PROFILE_TEST_STRIP=none`），使用临时 `CARGO_TARGET_DIR`。这是测量环境记录，不修改项目发布配置，也不豁免任何质量门禁。
+
+### 已访问视图与关闭回收
+
+Milkdown 7.22.1 的 `MILKDOWN_STATE_TRACKER` 插件闭包更新原始上下文；内部 editor-view 清理闭包销毁最初创建的 EditorView。仅保存 EditorState 后直接移植到另一个视图，会使上下文仍指向旧视图，且 Milkdown 销毁不能释放新视图。`tests/probes/viewLifecycle.ownership.test.ts` 保留这两个生命周期约束。安全的后续方案需要先建立同一会话内可替换的视图所有者，统一上下文、销毁、NodeView 工厂、插件视图及 DOM 容器，再验证同一 EditorState 的历史、选区、滚动、异步任务和组合输入；不能直接增加卸载数量限制。
+
+`scripts/prepare-native-memory-run.mjs REVIEW_DIRECTORY BUILD-SCENARIO-COUNT-rN` 只准备独立的 `io.github.milo.audit.stage2` 设置和临时合成文件，拒绝覆盖已有试次；运行前关闭上一个测试进程。`native-memory-runner.mjs TEMP_APP.app RUN_DIRECTORY` 记录四类进程的 physical footprint，每个样本保留实际间隔和采样开销。默认目标间隔为 1 秒，包含采样耗时；最大值仅为采样最大值。`native-memory-matrix.mjs REVIEW_DIRECTORY` 顺序准备与启动 1/5/20 标签、四场景、三重复的普通构建，实际操作仍须通过原生界面完成并独立保存动作记录。关闭后的设置变化可启动 121 秒观察，但必须另外核验无文档界面，不能把进程终止当成保存或关闭验收。`summarize-memory-runs.mjs REVIEW_DIRECTORY` 从原始数据整理采样最大值及关闭后 30/60/120 秒快照；缺失、失败及部分核验试次须单独报告。
+
+`test-reclamation-browser.mjs` 必须使用显式 `VITE_MILO_PROFILE=1` 前端。它在模拟 IPC 下重复访问、编辑、关闭，核对资源销毁与监听，并观察自然 FinalizationRegistry 回调；不请求 GC。已销毁不等于已回收，未收到 finalizer 不等于泄漏；浏览器 JS 对象回收也不能解释原生 WebKit/GPU 缓存。普通 Release 不注册这些回收探针。

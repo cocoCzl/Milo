@@ -17,11 +17,11 @@ The single directory whose Markdown file tree is displayed in the sidebar of the
 _Avoid_: workspace, vault, project
 
 **Command Surface**:
-The native application menu, standard keyboard shortcuts, contextual controls, and compact persistent formatting toolbar through which Milo's file and formatting commands are available. The toolbar exposes common WYSIWYG actions without requiring Markdown syntax knowledge while keeping Markdown as the portable document format.
+The native application menu, standard keyboard shortcuts, block menu and floating selection toolbar through which Milo's file and formatting commands are available. There is no persistent formatting toolbar. Native Bold/Italic use the same guarded model commands as contextual controls; formatting is unavailable outside Edit or during unsettled composition. Native menu labels follow the resolved interface locale.
 _Avoid_: ribbon, dashboard toolbar
 
 **Image Asset**:
-An image pasted into a saved document, stored under `assets/` beside that document and referenced with a collision-safe relative Markdown path. A document must have a file path before it can receive pasted images.
+An image pasted into a saved document, stored under `assets/` beside that document and referenced with a collision-safe relative Markdown path. In-flight insertion is cancelled if the document path, editor generation, mode, activity, content or model selection changes, including moving away and returning. The explicit first save initiated by a paste into an Unsaved Document may complete at the unchanged original selection; a further path transition cancels it. An asset already written is retained under the ordinary orphan policy. A document must have a file path before it can receive pasted images.
 _Avoid_: attachment blob, embedded image store
 
 **Focus Mode**:
@@ -33,7 +33,7 @@ A public GitHub project distributed under GPL-3.0, so redistributed derivative v
 _Avoid_: proprietary freeware, permissive-license project
 
 **File Tree**:
-The sidebar representation of the Current Folder that shows only directories and Markdown documents with `.md` or `.markdown` extensions. Other local resources remain available through document-relative references but are not tree entries.
+The sidebar representation of the Current Folder that shows only directories and Markdown documents with `.md` or `.markdown` extensions. Other local resources remain available through document-relative references but are not tree entries. Pure-file sibling listings above 400 loaded entries render a viewport window with bounded overscan and a pinned focused row; mixed directory trees retain recursive rendering. Arrow keys, Home/End and Page Up/Down traverse loaded virtual rows without replacing pagination, snapshot validation or retry state.
 _Avoid_: file browser, asset browser
 
 **Semantic Paste**:
@@ -91,7 +91,7 @@ Milo registers as an optional macOS editor for `.md` and `.markdown` files so Fi
 _Avoid_: default-app takeover, exclusive file ownership
 
 **Code Block Language**:
-The optional language identifier on a fenced Markdown code block. Milo preserves it and offers a lightweight in-place selector. The editor uses `miloPrism` with Refractor for syntax decorations; Shiki remains deferred. The authored code stays in a stable `<pre>` content DOM for Safari/WKWebView composition.
+The optional language identifier on a fenced Markdown code block. Milo preserves it and offers a lightweight in-place selector. The editor uses `miloPrism` with Refractor for syntax decorations. Blocks exceeding 16,384 UTF-16 code units, or containing a line exceeding 1,000 units, use plain code without token decorations to bound synchronous highlighting and DOM size; their content and language remain intact, and coloring resumes within both budgets. Shiki remains deferred. The authored code stays in a stable `<pre>` content DOM for Safari/WKWebView composition.
 _Avoid_: syntax-highlighting theme, executable code
 
 **Editable Table**:
@@ -99,7 +99,7 @@ A Markdown table edited visually with cell navigation and contextual row or colu
 _Avoid_: spreadsheet, layout table
 
 **Safe Save**:
-On macOS, writing an existing document through the inode-preserving Safe Save V2 path, with recovery metadata established before in-place content replacement and checked before the next read. External changes and unsafe symlink or hard-link states stop the write; failure never silently falls back to replacing an existing file.
+On macOS, writing an existing document through the inode-preserving Safe Save V2 path, with recovery metadata established before in-place content replacement and checked before the next read. Logical saved text and exact decoded disk text have separate baselines, so LF serialization of CRLF documents cannot create a false external conflict. BOM and line-ending metadata changes remain external changes. External changes and unsafe symlink or hard-link states stop the write; failure never silently falls back to replacing an existing file.
 _Avoid_: atomic rename fallback, direct unchecked overwrite, best-effort save
 
 **Background Networking**:
@@ -127,7 +127,7 @@ The first release requires keyboard-reachable commands, labelled icon controls, 
 _Avoid_: mouse-only editor, visual-only controls
 
 **Performance Budget**:
-On a 16 GB Apple Silicon Mac, the MVP reaches an editable empty document within 1.5 seconds median, opens a roughly 1 MB Markdown file within one second, uses at most 200 MB while idle, and ships as a universal `.dmg` no larger than 100 MB. Deferred rendering extensions stay out of the startup path.
+The MVP targets an editable empty document within 1.5 seconds median, opening a roughly 1 MB Markdown file within one second, at most 200 MB while idle on a 16 GB Apple Silicon Mac, and a universal `.dmg` no larger than 100 MB. These are acceptance targets, not guarantees for the current development version. The general memory target has not been met; actual-access and editing runs do not establish stable memory improvement. Deferred rendering extensions stay out of the startup path. See [Known issues](docs/KNOWN_ISSUES.md) and the [review summary](docs/REVIEW_SUMMARY.md) for evidence limits.
 _Avoid_: subjective lightweight claim, eager extension loading
 
 **Save Feedback**:
@@ -135,11 +135,11 @@ A quiet, transient indicator near a document-tab title for a pending or in-progr
 _Avoid_: always-visible save status, silent write failure
 
 **Sidebar Layout**:
-The adjustable File Tree sidebar, initially about 240 px wide, remains separate from the writing workspace. On wide windows, the writing workspace balances a narrow formatting rail to the left of the centered reading column with a generated Document Outline to the right; these auxiliary rails collapse responsively and disappear in Focus Mode.
+The adjustable File Tree sidebar, initially about 240 px wide, remains separate from the writing workspace. On wide windows, the centered reading column has contextual block controls and a generated Document Outline to the right. At 900 px and below the sidebar toggle opens a modal file drawer with Escape dismissal and focus restoration, independently of the saved wide-window sidebar preference. Auxiliary rails collapse responsively and disappear in Focus Mode.
 _Avoid_: fixed-width navigator, permanent inspector, cramped three-column layout
 
 **Document Outline**:
-A read-only navigation rail generated from the current document's Markdown headings, with section folding, a persisted maximum depth (initially 3), and an independently hideable inline rail. It updates as headings change and moves the editing selection to a heading when chosen, without storing private navigation metadata in the document.
+A read-only navigation rail generated from the current document's Markdown headings, with section folding, a persisted maximum depth (initially 3), and an independently hideable inline rail. It updates as headings change. Choosing a heading scrolls the document without moving its editing selection; the chosen section stays active near the document bottom until deliberate scrolling or editing navigation. It stores no private navigation metadata in the document.
 _Avoid_: manually maintained table of contents, document database
 
 **MVP Command Access**:
@@ -159,7 +159,7 @@ An image remaining in an `assets/` directory after its Markdown reference is rem
 _Avoid_: automatically cleaned attachment, deleted paste image
 
 **Startup Session**:
-The available document tabs, active tab, and Current Folder restored after a normal exit. Metadata appears first; the active document is read first, with at most two subsequent background reads. Unvisited tabs defer editor construction; visited editors stay mounted to retain undo and plugin state. Missing session paths are skipped. When no document can be restored, Milo shows the no-document surface and creates an Unsaved Document only after an explicit New Document action.
+The available document tabs, active tab, and Current Folder restored after a normal exit. Metadata appears first; only the active document is read and safety-inspected at startup. Other paths defer recovery, content reads, safety parsing, watching and editor construction until first activation. Missing paths are removed when first visited; canonical aliases are coalesced after a read. A closed loading tab cannot be resurrected by a late read. Visited editors stay mounted to retain undo, selection and plugin state. When no document can be restored, Milo shows the no-document surface and creates an Unsaved Document only after an explicit New Document action.
 _Avoid_: fake Untitled document, persistent workspace database
 
 **Unsaved Document**:
@@ -178,7 +178,7 @@ _Avoid_: arbitrary Markdown, private document format
 
 Native window close and application quit share a sequential all-tab coordinator. macOS window close hides the window after approval; quit exits the process. Repeated requests are coalesced, a cancelled request returns focus to the affected tab, and in-flight writes, failures and unsettled composition remain protected. Cocoa termination on the existing application delegate, predefined Quit and Tauri exit requests must all use this coordinator.
 
-**Document Find** searches the ProseMirror document model in Edit and Read, using decorations outside content/history. Command-F opens it, Enter/Shift-Enter navigate, and Escape restores editor focus/selection. Matching is literal and non-overlapping, Unicode simple case-insensitive (ECMAScript `/iu`), without locale tailoring, normalization or multi-character case expansion. Match offsets always refer to the original UTF-16 text. Queries are cleared on tab switch. An optional case-sensitive literal search and single/all replacement are available in Edit; replacements inherit marks at their start and each action is one undo step. Matches span inline marks but never textblock/cell/atom boundaries; newline replacement is excluded. Decoration rendering is bounded to 500 nearby matches. Source find is exact, case-sensitive, whole raw text (including Front Matter), previous/next/wrap; it does not offer replacement controls. Cross-document content search/replacement remains deferred.
+**Document Find** searches the ProseMirror document model in Edit and Read, using decorations outside content/history. Command-F opens it, Enter/Shift-Enter navigate, and Escape restores editor focus/selection. Matching is literal and non-overlapping, Unicode simple case-insensitive (ECMAScript `/iu`), without locale tailoring, normalization or multi-character case expansion. Match offsets always refer to the original UTF-16 text. Queries are cleared on tab switch. The case-sensitivity preference has one owner per visual editor and persists when the bar closes or its tab becomes inactive, while the query clears. An optional case-sensitive literal search and single/all replacement are available in Edit; replacements inherit marks at their start and each action is one undo step. Matches span inline marks but never textblock/cell/atom boundaries; newline replacement is excluded. Decoration rendering is bounded to 500 nearby matches. Source find is exact, case-sensitive, whole raw text (including Front Matter), previous/next/wrap; it does not offer replacement controls. Cross-document content search/replacement remains deferred.
 
 Untouched saves reuse the original Markdown body; edited bodies use normalized CommonMark/GFM serialization. This is semantic round-tripping, not byte-preserving full-document editing. Keep test logs, screenshots and temporary verification reports outside the repository. Native acceptance limits are summarized in [Known issues](docs/KNOWN_ISSUES.md); the original performance budgets above remain requirements, not claims of achieved results. Historical release IME acceptance and budget exceptions do not validate this branch.
 
