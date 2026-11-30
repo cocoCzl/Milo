@@ -68,6 +68,15 @@ try {
           } else {
             assert.equal(await page.getByRole('tab').count(), tabs)
             await page.getByRole('tab', { selected: true }).press('End')
+            // End can activate an unvisited tab. This layout/navigation case
+            // starts Home after its asynchronous first editor mount (and its
+            // initial focus restoration), rather than racing that mount.
+            await page
+              .locator(
+                '.document-panel:not([hidden]) .milkdown-editor[aria-busy="false"] .ProseMirror',
+              )
+              .waitFor()
+            await settle(page)
             await page.getByRole('tab', { selected: true }).press('Home')
             assert.equal(await page.getByRole('tab').first().getAttribute('aria-selected'), 'true')
           }
