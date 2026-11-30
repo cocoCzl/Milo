@@ -328,12 +328,15 @@ export function MilkdownEditor({
       view: import('@milkdown/prose/view').EditorView,
       ctx: import('@milkdown/ctx').Ctx,
     ) => {
-      if (serializedDoc !== view.state.doc) {
-        serialized = originalDoc?.eq(view.state.doc)
-          ? initialMarkdownRef.current
-          : measureRuntime('markdown-serialize', () => ctx.get(serializerCtx)(view.state.doc))
-        serializedDoc = view.state.doc
-      }
+      const doc = view.state.doc
+      // Undo/redo can rebuild an equal immutable root. Compare the full model
+      // (including marks/attributes), never just text or a session revision.
+      if (serializedDoc?.eq(doc)) return serialized
+      // Returning to the exact original preserves its authored Markdown and
+      // must not evict the single edited result that redo can reuse.
+      if (originalDoc?.eq(doc)) return initialMarkdownRef.current
+      serialized = measureRuntime('markdown-serialize', () => ctx.get(serializerCtx)(doc))
+      serializedDoc = doc
       return serialized
     }
     const publish = () => {
