@@ -89,10 +89,24 @@ try {
   await p.bringToFront()
   const restoredEditor = p.locator('.document-panel:not([hidden]) .ProseMirror')
   const originalText = await restoredEditor.textContent()
-  // Use real navigation keys so ProseMirror owns the selection before opening.
-  await p.keyboard.press('Meta+ArrowDown')
-  for (let i = 0; i < 3; i++) await p.keyboard.press('ArrowLeft')
-  for (let i = 0; i < 2; i++) await p.keyboard.press('Shift+ArrowLeft')
+  // Establish the fixture caret with a real pointer, as in the tab-input
+  // regression. WebKit can lose the first movement while reconciling focus
+  // after bringToFront. Do not assign the DOM/model selection; the subsequent
+  // Quick Open, cancellation and restored-selection checks remain keyboard-only.
+  const paragraph = restoredEditor.locator(':scope > p').last()
+  const caret = await paragraph.evaluate((element) => {
+    const range = document.createRange()
+    range.setStart(element.firstChild, 0)
+    range.setEnd(element.firstChild, 1)
+    const character = range.getBoundingClientRect()
+    const bounds = element.getBoundingClientRect()
+    return {
+      x: character.left - bounds.left + Math.min(1, character.width / 4),
+      y: character.top - bounds.top + character.height / 2,
+    }
+  })
+  await paragraph.click({ position: caret })
+  for (let i = 0; i < 2; i++) await p.keyboard.press('Shift+ArrowRight')
   assert.equal(await p.evaluate(() => getSelection().toString()), '继续')
 
   await p.keyboard.press('Meta+p')
