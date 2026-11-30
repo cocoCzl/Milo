@@ -88,6 +88,8 @@ node scripts/sample-native-memory.mjs sample /private/tmp/milo-memory-baseline.j
 
 `measure-audit-browser.mjs` 用普通生产前端比较 1/5/20 标签、1 MB 普通与结构密集文档及超长代码块，记录读取数、DOM、JS 堆和输入到连续帧的耗时。输入必须命中正文字符，并由保存后的 Markdown 核验已进入模型；点到编辑器外层的 DOM 输入不是有效样本。通过 `MILO_TEST_URL` 指定普通生产预览地址；JS 堆不是原生 physical footprint。`measure-sidebar-renders-browser.mjs` 是开发版组件更新和大目录诊断。超过 400 行且全为文件的同级列表窗口化，混合目录树维持原递归布局；分页失败、快照过期和缓存预算仍由原目录逻辑处理。原生内存以独立进程的已采样快照为准，未连续采样时不得把所见最大值写成真实峰值；关闭标签后的回收需单独记录。`measure-editor-phases-browser.mjs` 只用于显式 `VITE_MILO_PROFILE=1` 的辅助诊断，分开观察高亮和全文序列化。`test-audit-browser.mjs` 覆盖三主题窄窗抽屉、标签、查找替换与撤销；原有浏览器回归仍需运行。这些脚本支持已有的 `MILO_OUTLINE_ARTIFACTS`，原始输出放在仓库外。
 
+目录续页的路径 Set 仅在单次合并内存在：保留旧页对象和顺序，只排除旧页已有的路径，不额外删除新页内部重复项。快照校验和请求代次检查仍在合并之前执行，不以独立路径缓存绕过现有预算。`measure-directory-merge.mjs baseline|optimized OUTPUT.json` 测量 Node/V8 中原表达式／实际生产合并函数的纯计算；`MILO_TEST_URL=生产预览地址 MILO_OUTLINE_ARTIFACTS=仓库外目录 node scripts/measure-directory-navigation.mjs LABEL` 测量 1,000／10,000 纯文件、混合目录和 110 个分支展开的三轮模拟 IPC 交互，记录累计加载、DOM、五段滚动到两帧及键盘定位。可用 `MILO_DIRECTORY_SCENARIOS=files-1000,files-10000,mixed,nested` 选择既定场景。累计耗时包含自动化、React 和布局，不能当作文件系统或磁盘耗时；混合树仍未窗口化。
+
 当前机器的 Rust 1.94.1 与 macOS 链接工具在剥离过程宏符号时曾生成 dyld 拒绝加载的 LINKEDIT。若遇到 `can't find crate` 且直接加载对应 dylib 报 `mis-aligned LINKEDIT string pool`，本地验证可显式设 `CARGO_PROFILE_RELEASE_STRIP=none`（测试／开发配置对应 `CARGO_PROFILE_DEV_STRIP=none CARGO_PROFILE_TEST_STRIP=none`），使用临时 `CARGO_TARGET_DIR`。这是测量环境记录，不修改项目发布配置，也不豁免任何质量门禁。
 
 ### 已访问视图与关闭回收

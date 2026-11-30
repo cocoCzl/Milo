@@ -1,4 +1,5 @@
 import { FileEntryButton, WindowedFileList } from './WindowedFileList'
+import { appendDirectoryChildren } from './mergeDirectoryPage'
 import { ChevronRight, Eraser, FileText, Folder, FolderOpen, RefreshCw, X } from 'lucide-react'
 import {
   useId,
@@ -542,12 +543,7 @@ function DirectoryListing({
       if (generation.current.value === request) {
         const next = {
           ...result,
-          children: [
-            ...page.children,
-            ...result.children.filter(
-              (child) => !page.children.some((existing) => existing.path === child.path),
-            ),
-          ],
+          children: appendDirectoryChildren(page.children, result.children),
         }
         showPage(next)
         stateStore.remember(viewState, node.path, showExcluded, {

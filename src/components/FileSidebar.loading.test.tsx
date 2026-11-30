@@ -42,6 +42,64 @@ beforeEach(() => {
   mocks.validateMarkdownDirectory.mockResolvedValue(true)
 })
 describe('folder expansion and request lifetimes', () => {
+  it('appends a continuation in order, retains old duplicate rows and preserves expanded/current/focused nodes', async () => {
+    const selected = file('/root/sub/selected.md')
+    const original = file('/root/a.md')
+    const root = {
+      ...folder('/root', [folder('/root/sub', [selected]), original], 200),
+      snapshotId: 'stable',
+    }
+    mocks.browseMarkdownFolder.mockResolvedValueOnce({
+      ...folder('/root', [
+        { ...original, name: 'replacement.md' },
+        file('/root/c.md'),
+        file('/root/b.md'),
+      ]),
+      snapshotId: 'stable',
+    })
+    const { container, rerender } = render(
+      <FileSidebar {...props} activeFile={selected.path} folder="/root" tree={root} />,
+    )
+    const active = screen.getByRole('button', { name: 'selected.md' })
+    const row = screen.getByRole('button', { name: 'a.md' })
+    const scroller = container.querySelector('.file-sidebar__body')!
+    scroller.scrollTop = 144
+    fireEvent.scroll(scroller)
+    row.focus()
+    fireEvent.click(screen.getByRole('button', { name: 'Load more…' }))
+    await screen.findByRole('button', { name: 'b.md' })
+    expect(
+      [...container.querySelectorAll('.file-sidebar__file')].map((button) =>
+        button.getAttribute('title'),
+      ),
+    ).toEqual([selected.path, original.path, '/root/c.md', '/root/b.md'])
+    expect(screen.getByRole('button', { name: 'a.md' })).toBe(row)
+    expect(row).toHaveFocus()
+    expect(active).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('button', { name: 'sub' })).toHaveAttribute('aria-expanded', 'true')
+    expect(scroller.scrollTop).toBe(144)
+    expect(screen.queryByText('replacement.md')).not.toBeInTheDocument()
+    expect(mocks.browseMarkdownFolder).toHaveBeenCalledExactlyOnceWith(
+      '/root',
+      false,
+      200,
+      'stable',
+    )
+    const open = vi.fn()
+    rerender(
+      <FileSidebar
+        {...props}
+        onOpenFile={open}
+        activeFile="/root/c.md"
+        folder="/root"
+        tree={root}
+      />,
+    )
+    expect(active).not.toHaveAttribute('aria-current')
+    expect(screen.getByRole('button', { name: 'c.md' })).toHaveAttribute('aria-current', 'page')
+    fireEvent.click(screen.getByRole('button', { name: 'c.md' }))
+    expect(open).toHaveBeenCalledExactlyOnceWith('/root/c.md')
+  })
   it('loads only an expanded directory, retries locally and pages without replacing existing files', async () => {
     mocks.browseMarkdownFolder
       .mockRejectedValueOnce(new Error('permission denied'))

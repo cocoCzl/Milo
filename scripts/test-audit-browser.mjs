@@ -168,6 +168,124 @@ try {
       .evaluate((el) => el === document.activeElement),
   )
   await files.close()
+  const mixed = await open({
+    home: true,
+    folder: '/test',
+    sidebar: true,
+    locale: 'en',
+    uiZoom: 140,
+  })
+  await mixed.evaluate(() => {
+    const file = (path) => ({
+      path,
+      name: path.split('/').at(-1),
+      isDirectory: false,
+      children: [],
+    })
+    const rows = [
+      { ...file('/test/sub'), isDirectory: true },
+      ...Array.from({ length: 600 }, (_, i) => file(`/test/file-${String(i).padStart(5, '0')}.md`)),
+    ]
+    const test = window.__miloOutlineTest
+    test.setFile('/test/file-00000.md', '# Preserved document')
+    let held = false,
+      failed = false
+    test.browse = async ({ path, offset = 0 }) => {
+      if (path === '/test/sub')
+        return {
+          ...file(path),
+          isDirectory: true,
+          children: [file(`${path}/inside.md`)],
+          nextOffset: null,
+        }
+      const page = () => ({
+        ...file(path),
+        isDirectory: true,
+        children: [
+          ...rows.slice(offset, offset + 200),
+          ...(offset ? [file('/test/file-00000.md')] : []),
+        ],
+        snapshotId: 'mixed',
+        nextOffset: offset + 200 < rows.length ? offset + 200 : null,
+      })
+      if (offset === 200 && !held)
+        return new Promise((resolve) => {
+          test.finishDirectoryPage = () => {
+            held = true
+            resolve(page())
+          }
+        })
+      if (offset === 400 && !failed) {
+        failed = true
+        throw new Error('Synthetic continuation failure')
+      }
+      return page()
+    }
+  })
+  await mixed.getByRole('button', { name: 'Refresh folder', exact: true }).click()
+  await mixed.locator('.file-sidebar__directory-toggle[title="/test/sub"]').click()
+  await mixed.getByRole('button', { name: 'inside.md', exact: true }).waitFor()
+  const current = mixed.locator('.file-sidebar__file[title="/test/file-00000.md"]')
+  await current.click()
+  await mixed.locator('.document-panel:not([hidden]) .milkdown-editor[aria-busy="false"]').waitFor()
+  await mixed.getByRole('button', { name: 'Load more…', exact: true }).click()
+  await mixed.waitForFunction(() => !!window.__miloOutlineTest.finishDirectoryPage)
+  await current.focus()
+  const savedScroll = await mixed.evaluate(() => {
+    window.__miloDirectoryFocusedRow = document.activeElement
+    const body = document.querySelector('.file-sidebar__body')
+    body.scrollTop = 75
+    body.dispatchEvent(new Event('scroll'))
+    return body.scrollTop
+  })
+  await mixed.evaluate(() => window.__miloOutlineTest.finishDirectoryPage())
+  await mixed.locator('.file-sidebar__file[title="/test/file-00398.md"]').waitFor()
+  assert(await mixed.evaluate(() => document.activeElement === window.__miloDirectoryFocusedRow))
+  assert.equal(await current.getAttribute('aria-current'), 'page')
+  assert.equal(
+    await mixed.locator('.file-sidebar__body').evaluate((el) => el.scrollTop),
+    savedScroll,
+  )
+  await mixed.getByRole('button', { name: 'Load more…', exact: true }).click()
+  await mixed.getByRole('alert').filter({ hasText: 'Synthetic continuation failure' }).waitFor()
+  await mixed.getByRole('button', { name: 'Retry', exact: true }).click()
+  await mixed.locator('.file-sidebar__file[title="/test/file-00598.md"]').waitFor()
+  await mixed.getByRole('button', { name: 'Load more…', exact: true }).click()
+  await mixed.locator('.file-sidebar__file[title="/test/file-00599.md"]').waitFor()
+  assert.equal(await mixed.locator('.file-sidebar__file').count(), 601)
+  assert.equal(
+    await mixed
+      .locator('.file-sidebar__directory-toggle[title="/test/sub"]')
+      .getAttribute('aria-expanded'),
+    'true',
+  )
+  await mixed.evaluate(() => {
+    const body = document.querySelector('.file-sidebar__body')
+    body.scrollTop = 120
+    body.dispatchEvent(new Event('scroll'))
+  })
+  await mixed.setViewportSize({ width: 720, height: 820 })
+  await mixed.getByRole('button', { name: 'Show sidebar', exact: true }).click()
+  await mixed.getByRole('dialog', { name: 'Current folder' }).waitFor()
+  assert.equal(await current.getAttribute('aria-current'), 'page')
+  assert.equal(await mixed.locator('.file-sidebar__body').evaluate((el) => el.scrollTop), 120)
+  assert.equal(
+    await mixed
+      .locator('.file-sidebar__directory-toggle[title="/test/sub"]')
+      .getAttribute('aria-expanded'),
+    'true',
+  )
+  const last = mixed.locator('.file-sidebar__file[title="/test/file-00599.md"]')
+  await last.focus()
+  // macOS WebKit's default Tab traversal can skip buttons. Option+Tab uses
+  // full-control navigation without changing the user's system preference.
+  const tab =
+    process.platform === 'darwin' && process.env.MILO_BROWSER === 'webkit' ? 'Alt+Tab' : 'Tab'
+  await mixed.keyboard.press(tab)
+  await mixed.keyboard.press(`Shift+${tab}`)
+  assert(await last.evaluate((el) => el === document.activeElement))
+  await mixed.keyboard.press('Escape')
+  await mixed.close()
   assert.deepEqual(errors, [])
   console.log(
     'PASS: 3 themes; narrow drawer, focus, 20 tabs, case/replacement/undo; Source find refocus/query; lazy read error/retry; virtual files, page retry and keyboard at 140%',
