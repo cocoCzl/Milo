@@ -1,6 +1,19 @@
 // Real App interactions with synthetic in-memory files. Native acceptance is separate.
 import assert from 'node:assert/strict'
-import { open, browser, output, errors } from './browserHarness.mjs'
+import { open, browser, output, errors, settle } from './browserHarness.mjs'
+// A virtualized continuation is mounted only near the end of the tree.
+async function treeEnd(page) {
+  await page.locator('.file-sidebar__body').evaluate((body) => {
+    body.scrollTop = body.scrollHeight
+    body.dispatchEvent(new Event('scroll'))
+  })
+  await settle(page)
+}
+async function continuation(page, name = 'Load more…') {
+  await treeEnd(page)
+  await page.getByRole('button', { name, exact: true }).click()
+  await settle(page)
+}
 try {
   for (const theme of ['light', 'dark', 'warm']) {
     const page = await open({
@@ -142,12 +155,12 @@ try {
   })
   await files.getByRole('button', { name: 'Refresh folder', exact: true }).click()
   await files.locator('.file-sidebar__file').first().waitFor()
-  await files.getByRole('button', { name: 'Load more…', exact: true }).click()
-  await files.getByRole('button', { name: 'Load more…', exact: true }).click()
-  await files.getByRole('button', { name: 'Retry', exact: true }).click()
-  await files.locator('.file-sidebar__windowed-files').waitFor()
+  await continuation(files)
+  await continuation(files)
+  await continuation(files, 'Retry')
+  await files.locator('.file-sidebar__windowed-tree').waitFor()
   assert((await files.locator('.file-sidebar__file').count()) < 80)
-  await files.locator('.file-sidebar__windowed-files button').first().focus()
+  await files.locator('.file-sidebar__windowed-tree button').first().focus()
   await files.keyboard.press('End')
   await files.getByRole('button', { name: 'file-599.md', exact: true }).waitFor()
   assert(
@@ -228,8 +241,12 @@ try {
   const current = mixed.locator('.file-sidebar__file[title="/test/file-00000.md"]')
   await current.click()
   await mixed.locator('.document-panel:not([hidden]) .milkdown-editor[aria-busy="false"]').waitFor()
-  await mixed.getByRole('button', { name: 'Load more…', exact: true }).click()
+  await continuation(mixed)
   await mixed.waitForFunction(() => !!window.__miloOutlineTest.finishDirectoryPage)
+  await mixed.locator('.file-sidebar__body').evaluate((el) => {
+    el.scrollTop = 0
+    el.dispatchEvent(new Event('scroll'))
+  })
   await current.focus()
   const savedScroll = await mixed.evaluate(() => {
     window.__miloDirectoryFocusedRow = document.activeElement
@@ -239,20 +256,25 @@ try {
     return body.scrollTop
   })
   await mixed.evaluate(() => window.__miloOutlineTest.finishDirectoryPage())
-  await mixed.locator('.file-sidebar__file[title="/test/file-00398.md"]').waitFor()
+  await mixed.locator('[data-row-count="402"]').waitFor()
   assert(await mixed.evaluate(() => document.activeElement === window.__miloDirectoryFocusedRow))
   assert.equal(await current.getAttribute('aria-current'), 'page')
   assert.equal(
     await mixed.locator('.file-sidebar__body').evaluate((el) => el.scrollTop),
     savedScroll,
   )
-  await mixed.getByRole('button', { name: 'Load more…', exact: true }).click()
+  await continuation(mixed)
   await mixed.getByRole('alert').filter({ hasText: 'Synthetic continuation failure' }).waitFor()
-  await mixed.getByRole('button', { name: 'Retry', exact: true }).click()
-  await mixed.locator('.file-sidebar__file[title="/test/file-00598.md"]').waitFor()
-  await mixed.getByRole('button', { name: 'Load more…', exact: true }).click()
-  await mixed.locator('.file-sidebar__file[title="/test/file-00599.md"]').waitFor()
-  assert.equal(await mixed.locator('.file-sidebar__file').count(), 601)
+  await continuation(mixed, 'Retry')
+  await mixed.locator('[data-row-count="602"]').waitFor()
+  await continuation(mixed)
+  await mixed.locator('[data-row-count="602"]').waitFor()
+  assert((await mixed.locator('.file-sidebar__file').count()) < 80)
+  await mixed.locator('.file-sidebar__body').evaluate((body) => {
+    body.scrollTop = 0
+    body.dispatchEvent(new Event('scroll'))
+  })
+  await settle(mixed)
   assert.equal(
     await mixed
       .locator('.file-sidebar__directory-toggle[title="/test/sub"]')
@@ -276,7 +298,9 @@ try {
     'true',
   )
   const last = mixed.locator('.file-sidebar__file[title="/test/file-00599.md"]')
-  await last.focus()
+  await current.focus()
+  await mixed.keyboard.press('End')
+  await last.waitFor()
   // macOS WebKit's default Tab traversal can skip buttons. Option+Tab uses
   // full-control navigation without changing the user's system preference.
   const tab =

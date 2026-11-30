@@ -1,8 +1,8 @@
-import { FileEntryButton, WindowedFileList } from './WindowedFileList'
+import { DirectoryRows } from './directoryRows'
+import { WindowedDirectoryTree } from './WindowedDirectoryTree'
 import { appendDirectoryChildren } from './mergeDirectoryPage'
 import { ChevronRight, Eraser, FileText, Folder, FolderOpen, RefreshCw, X } from 'lucide-react'
 import {
-  useId,
   useCallback,
   useLayoutEffect,
   useRef,
@@ -99,6 +99,7 @@ function FileSidebarView({
   width,
 }: FileSidebarProps & { stateStore: SidebarStateStore }) {
   const [viewState] = useState(() => stateStore.folder(folder))
+  const [rows] = useState(() => new DirectoryRows(folder ?? ''))
   const [showExcluded, setShowExcluded] = useState(viewState.showExcluded)
   const [refreshVersion, setRefreshVersion] = useState(0)
   const sidebarRef = useRef<HTMLElement>(null)
@@ -242,16 +243,21 @@ function FileSidebarView({
             <div className="file-sidebar__tree">
               <DirectoryListing
                 key={folder}
-                copy={copy}
+                rows={rows}
                 node={tree}
                 activeFile={activeFile}
-                depth={0}
-                onOpenFile={onOpenFile}
                 showExcluded={showExcluded}
                 refreshVersion={refreshVersion}
                 reload={showExcluded}
                 viewState={viewState}
                 stateStore={stateStore}
+              />
+              <WindowedDirectoryTree
+                model={rows}
+                copy={copy}
+                onOpenFile={onOpenFile}
+                activeFile={activeFile}
+                initialScrollTop={viewState.scrollTop}
               />
             </div>
           ) : (
@@ -362,33 +368,18 @@ function fileName(path: string) {
 }
 
 type TreeProps = {
-  copy: Pick<
-    FileSidebarProps['copy'],
-    | 'loadMore'
-    | 'retry'
-    | 'refresh'
-    | 'refreshDirectory'
-    | 'loadingFolder'
-    | 'emptyDirectory'
-    | 'pageExpired'
-    | 'entryLimit'
-    | 'byteLimit'
-  >
+  rows: DirectoryRows
   activeFile: string | null
-  depth: number
   node: MarkdownTreeNode
-  onOpenFile: (path: string) => void
   showExcluded: boolean
   viewState: FolderViewState
   stateStore: SidebarStateStore
 }
 
 function DirectoryListing({
-  copy,
+  rows,
   node,
   activeFile,
-  depth,
-  onOpenFile,
   showExcluded,
   viewState,
   stateStore,
@@ -525,135 +516,98 @@ function DirectoryListing({
     showPage,
     verify,
   ])
-  const more = async (offset = page.nextOffset ?? 0) => {
-    if (loading) return
-    const request = ++generation.current.value
-    setLoading(true)
-    setError(null)
-    failedPage.current = null
-    try {
-      const result = await browseMarkdownFolder(
-        node.path,
-        showExcluded,
-        offset,
-        ...(page.snapshotId ? [page.snapshotId] : []),
-      )
-      if (page.snapshotId && result.snapshotId !== page.snapshotId)
-        throw new Error('DIRECTORY_SNAPSHOT_STALE: Mismatched continuation')
-      if (generation.current.value === request) {
-        const next = {
-          ...result,
-          children: appendDirectoryChildren(page.children, result.children),
+  const more = useCallback(
+    async (offset = page.nextOffset ?? 0) => {
+      if (loading) return
+      const request = ++generation.current.value
+      setLoading(true)
+      setError(null)
+      failedPage.current = null
+      try {
+        const result = await browseMarkdownFolder(
+          node.path,
+          showExcluded,
+          offset,
+          ...(page.snapshotId ? [page.snapshotId] : []),
+        )
+        if (page.snapshotId && result.snapshotId !== page.snapshotId)
+          throw new Error('DIRECTORY_SNAPSHOT_STALE: Mismatched continuation')
+        if (generation.current.value === request) {
+          const next = {
+            ...result,
+            children: appendDirectoryChildren(page.children, result.children),
+          }
+          showPage(next)
+          stateStore.remember(viewState, node.path, showExcluded, {
+            page: next,
+            error: null,
+            failedOffset: null,
+          })
         }
-        showPage(next)
-        stateStore.remember(viewState, node.path, showExcluded, {
-          page: next,
-          error: null,
-          failedOffset: null,
-        })
+      } catch (reason) {
+        if (generation.current.value === request) {
+          const stale = String(reason).includes('DIRECTORY_SNAPSHOT_STALE:')
+          failedPage.current = stale ? null : offset
+          const message = String(reason)
+          setError(message)
+          stateStore.remember(viewState, node.path, showExcluded, {
+            page,
+            error: message,
+            failedOffset: failedPage.current,
+          })
+        }
+      } finally {
+        if (generation.current.value === request) setLoading(false)
       }
-    } catch (reason) {
-      if (generation.current.value === request) {
-        const stale = String(reason).includes('DIRECTORY_SNAPSHOT_STALE:')
-        failedPage.current = stale ? null : offset
-        const message = String(reason)
-        setError(message)
-        stateStore.remember(viewState, node.path, showExcluded, {
-          page,
-          error: message,
-          failedOffset: failedPage.current,
-        })
-      }
-    } finally {
-      if (generation.current.value === request) setLoading(false)
+    },
+    [loading, node.path, showExcluded, page, showPage, stateStore, viewState],
+  )
+  const retry = useCallback(() => {
+    if (failedPage.current !== null) {
+      void more(failedPage.current)
+      return
     }
-  }
+    generation.current.value++
+    setRetryVersion((version) => version + 1)
+  }, [more])
+  // Publish only presentation state. The original controller continues owning
+  // requests, snapshots, errors and cached pages even when no row DOM is visible.
+  useLayoutEffect(
+    () => rows.listing(node.path, { page, error, loading, more: () => void more(), retry }),
+    [rows, node.path, page, error, loading, more, retry],
+  )
   return (
-    <div className="file-sidebar__listing" aria-busy={loading}>
-      {page.children.length > 400 && page.children.every((node) => !node.isDirectory) ? (
-        <WindowedFileList
-          nodes={page.children}
-          activeFile={activeFile}
-          depth={depth}
-          onOpenFile={onOpenFile}
-        />
-      ) : (
-        page.children.map((child) => (
+    <>
+      {page.children
+        .filter((child) => child.isDirectory)
+        .map((child) => (
           <TreeBranch
-            copy={copy}
+            rows={rows}
             key={child.path}
             node={child}
             activeFile={activeFile}
-            depth={depth}
-            onOpenFile={onOpenFile}
             showExcluded={showExcluded}
             stateStore={stateStore}
             viewState={viewState}
           />
-        ))
-      )}
-
-      {loading ? (
-        <p className="file-sidebar__empty-note" role="status">
-          {copy.loadingFolder}
-        </p>
-      ) : null}
-      {!loading && !error && page.children.length === 0 ? (
-        <p className="file-sidebar__empty-note">{copy.emptyDirectory}</p>
-      ) : null}
-      {error ? (
-        <div className="file-sidebar__load-error" role="alert">
-          <span>{directoryBrowseError(error, copy)}</span>
-          <button
-            className="action-button"
-            type="button"
-            onClick={() => {
-              if (failedPage.current !== null) {
-                void more(failedPage.current)
-                return
-              }
-              generation.current.value++
-              setRetryVersion((version) => version + 1)
-            }}
-          >
-            {copy.retry}
-          </button>
-        </div>
-      ) : null}
-      {page.nextOffset != null && !error ? (
-        <button
-          className="file-sidebar__load-more action-button"
-          type="button"
-          onClick={() => void more()}
-          disabled={loading}
-        >
-          {copy.loadMore}
-        </button>
-      ) : null}
-    </div>
+        ))}
+    </>
   )
 }
 
-function TreeBranch({
-  copy,
-  activeFile,
-  node,
-  depth,
-  onOpenFile,
-  showExcluded,
-  stateStore,
-  viewState,
-}: TreeProps) {
+function TreeBranch({ rows, activeFile, node, showExcluded, stateStore, viewState }: TreeProps) {
   const [expanded, setExpanded] = useState(
     viewState.expanded.get(node.path) ?? Boolean(activeFile?.startsWith(`${node.path}/`)),
   )
   const previousActive = useRef(activeFile)
-  const expand = (value: boolean) => {
-    stateStore.expand(viewState, node.path, value)
-    setExpanded(value)
-  }
+  const expand = useCallback(
+    (value: boolean) => {
+      stateStore.expand(viewState, node.path, value)
+      setExpanded(value)
+    },
+    [stateStore, viewState, node.path],
+  )
   const [refreshVersion, setRefreshVersion] = useState(0)
-  const id = useId()
   useEffect(() => {
     if (previousActive.current !== activeFile && activeFile?.startsWith(`${node.path}/`)) {
       stateStore.expand(viewState, node.path, true)
@@ -661,60 +615,28 @@ function TreeBranch({
     }
     previousActive.current = activeFile
   }, [activeFile, node.path, stateStore, viewState])
-  if (!node.isDirectory)
-    return (
-      <FileEntryButton node={node} activeFile={activeFile} depth={depth} onOpenFile={onOpenFile} />
-    )
-
-  return (
-    <div className="file-sidebar__directory">
-      <div className="file-sidebar__directory-row">
-        <button
-          className="file-sidebar__directory-toggle"
-          aria-expanded={expanded}
-          aria-controls={id}
-          title={node.path}
-          type="button"
-          style={{ paddingLeft: 7 + depth * 16 }}
-          onClick={() => expand(!expanded)}
-        >
-          <ChevronRight
-            className="file-sidebar__chevron"
-            aria-hidden="true"
-            size={13}
-            strokeWidth={1.8}
-          />
-          <Folder aria-hidden="true" size={15} strokeWidth={1.6} />
-          <span>{node.name}</span>
-        </button>
-        <IconButton
-          className="file-sidebar__directory-refresh"
-          label={copy.refreshDirectory(node.name)}
-          title={`${copy.refreshDirectory(node.name)} — ${node.path}`}
-          onClick={() => {
-            expand(true)
-            setRefreshVersion((version) => version + 1)
-          }}
-        >
-          <RefreshCw aria-hidden="true" size={14} />
-        </IconButton>
-      </div>
-      <div id={id} hidden={!expanded}>
-        {expanded ? (
-          <DirectoryListing
-            copy={copy}
-            node={node}
-            activeFile={activeFile}
-            depth={depth + 1}
-            onOpenFile={onOpenFile}
-            showExcluded={showExcluded}
-            reload={node.children.length === 0}
-            refreshVersion={refreshVersion}
-            stateStore={stateStore}
-            viewState={viewState}
-          />
-        ) : null}
-      </div>
-    </div>
+  useLayoutEffect(
+    () =>
+      rows.branch(node.path, {
+        expanded,
+        expand,
+        refresh: () => {
+          expand(true)
+          setRefreshVersion((version) => version + 1)
+        },
+      }),
+    [rows, node.path, expanded, expand],
   )
+  return expanded ? (
+    <DirectoryListing
+      rows={rows}
+      node={node}
+      activeFile={activeFile}
+      showExcluded={showExcluded}
+      reload={node.children.length === 0}
+      refreshVersion={refreshVersion}
+      stateStore={stateStore}
+      viewState={viewState}
+    />
+  ) : null
 }

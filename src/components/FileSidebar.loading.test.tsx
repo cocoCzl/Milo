@@ -36,12 +36,65 @@ const props = {
   onRemoveRecentFolder: vi.fn(),
   onWidthChange: vi.fn(),
 }
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
 beforeEach(() => {
   vi.resetAllMocks()
   mocks.validateMarkdownDirectory.mockResolvedValue(true)
 })
 describe('folder expansion and request lifetimes', () => {
+  it('keeps offscreen directory controllers, loaded pages and errors alive without rereading', async () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const scroller = this.closest<HTMLElement>('.file-sidebar__body')
+      return new DOMRect(
+        0,
+        this === scroller
+          ? 0
+          : (Number.parseFloat(this.style.top) || 0) - (scroller?.scrollTop ?? 0),
+        224,
+        this.classList.contains('file-sidebar__body') ? 320 : 33,
+      )
+    })
+    mocks.browseMarkdownFolder.mockRejectedValueOnce(new Error('temporary permission failure'))
+    const { container } = render(
+      <FileSidebar
+        {...props}
+        activeFile="/root/loaded/current.md"
+        folder="/root"
+        tree={folder('/root', [
+          folder('/root/loaded', [file('/root/loaded/current.md')]),
+          folder('/root/failed'),
+          ...Array.from({ length: 6000 }, (_, i) => file(`/root/${i}.md`)),
+        ])}
+      />,
+    )
+    const body = container.querySelector<HTMLElement>('.file-sidebar__body')!
+    Object.defineProperty(body, 'clientHeight', { value: 320 })
+    fireEvent.click(screen.getByRole('button', { name: 'failed' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('temporary permission failure')
+    act(() => {
+      body.scrollTop = 5000 * 33
+      fireEvent.scroll(body)
+    })
+    expect(screen.queryByRole('button', { name: 'current.md' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(container.querySelectorAll('.file-sidebar__file').length).toBeLessThan(80)
+    act(() => {
+      body.scrollTop = 0
+      fireEvent.scroll(body)
+    })
+    expect(screen.getByRole('button', { name: 'current.md' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+    expect(screen.getByRole('alert')).toHaveTextContent('temporary permission failure')
+    expect(screen.getByRole('button', { name: 'loaded' })).toHaveAttribute('aria-expanded', 'true')
+    expect(mocks.browseMarkdownFolder).toHaveBeenCalledExactlyOnceWith('/root/failed', false)
+  })
   it('appends a continuation in order, retains old duplicate rows and preserves expanded/current/focused nodes', async () => {
     const selected = file('/root/sub/selected.md')
     const original = file('/root/a.md')

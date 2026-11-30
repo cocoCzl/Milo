@@ -224,7 +224,7 @@ describe('sidebar folder and recent integration', () => {
     render(<App />)
     const sub = await screen.findByRole('button', { name: 'sub' })
     fireEvent.click(sub)
-    expect(sub).toHaveAttribute('aria-expanded', 'true')
+    await waitFor(() => expect(sub).toHaveAttribute('aria-expanded', 'true'))
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Settings…' }))
     fireEvent.click(screen.getByRole('button', { name: 'Increase interface size' }))

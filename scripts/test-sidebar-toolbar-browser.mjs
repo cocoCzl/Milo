@@ -2,6 +2,13 @@ import assert from 'node:assert/strict'
 import { writeFile } from 'node:fs/promises'
 import { open, browser, errors, output, core, settle } from './browserHarness.mjs'
 
+// Move within the full logical tree instead of querying an unmounted row.
+async function treeBoundary(page, key) {
+  const row = page.locator('.file-sidebar__windowed-tree [data-tree-primary][tabindex="0"]').first()
+  await row.focus()
+  await page.keyboard.press(key)
+  await settle(page)
+}
 const records = []
 const content =
   '# 把想法留在纸上\n\n清晨的街道还很安静。打开昨天的笔记，从未写完的那一句继续。\n\n## 今天的安排\n\n- 留出一段不被打扰的写作时间\n- 整理零散的想法，保留值得展开的细节\n\n> 好的工具让注意力回到文字本身。'
@@ -250,6 +257,7 @@ try {
   await statePage.getByRole('menuitemcheckbox').click()
   await statePage.getByRole('button', { name: 'node_modules', exact: true }).click()
   await statePage.getByRole('button', { name: 'inside.md', exact: true }).waitFor()
+  await treeBoundary(statePage, 'End')
   await statePage.getByRole('button', { name: '加载更多…', exact: true }).click()
   await statePage.getByRole('button', { name: 'last-page.md', exact: true }).waitFor()
   await statePage.locator('.file-sidebar__body').evaluate((el) => {
@@ -267,12 +275,14 @@ try {
     await statePage.locator('.file-sidebar__body').evaluate((el) => el.scrollTop),
     scroll,
   )
+  await treeBoundary(statePage, 'Home')
   assert.equal(
     await statePage
       .getByRole('button', { name: 'node_modules', exact: true })
       .getAttribute('aria-expanded'),
     'true',
   )
+  await treeBoundary(statePage, 'End')
   assert(await statePage.getByRole('button', { name: 'last-page.md', exact: true }).isVisible())
   assert.equal(await statePage.evaluate(() => window.__miloOutlineTest.browseCalls.length), calls)
   await statePage.getByRole('button', { name: '文件夹更多操作' }).click()
@@ -299,23 +309,26 @@ try {
   })
   await statePage.locator('.application-bar').getByRole('button', { name: '更多操作' }).click()
   await statePage.getByRole('menuitem', { name: '打开文件夹…' }).click()
-  await statePage.getByRole('button', { name: 'last-page.md', exact: true }).waitFor()
+  await statePage.locator('[data-row-count="203"]').waitFor()
+  assert.equal(
+    await statePage.locator('.file-sidebar__body').evaluate((el) => el.scrollTop),
+    scroll,
+  )
+  await treeBoundary(statePage, 'Home')
   assert.equal(
     await statePage
       .getByRole('button', { name: 'node_modules', exact: true })
       .getAttribute('aria-expanded'),
     'true',
   )
-  assert.equal(
-    await statePage.locator('.file-sidebar__body').evaluate((el) => el.scrollTop),
-    scroll,
-  )
+  await treeBoundary(statePage, 'End')
   const beforeLocale = await statePage.evaluate(() => window.__miloOutlineTest.browseCalls.length)
   await statePage.getByRole('button', { name: '更多操作', exact: true }).click()
   await statePage.getByRole('menuitem', { name: '设置…', exact: true }).click()
   await statePage.getByRole('combobox', { name: '语言', exact: true }).click()
   await statePage.getByRole('option', { name: 'English', exact: true }).click()
   await statePage.getByRole('button', { name: 'Close preferences', exact: true }).click()
+  await treeBoundary(statePage, 'End')
   assert(await statePage.getByRole('button', { name: 'last-page.md', exact: true }).isVisible())
   assert.equal(
     await statePage.evaluate(() => window.__miloOutlineTest.browseCalls.length),

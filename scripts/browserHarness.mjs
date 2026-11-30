@@ -34,6 +34,8 @@ async function open({
   tabs = 1,
   instrument = false,
   folder = null,
+  recentFiles = [],
+  recentFolders = [],
 } = {}) {
   const page = await browser.newPage({ viewport: { width, height } })
   if (instrument)
@@ -102,7 +104,19 @@ async function open({
     console.error(error.stack)
   })
   await page.addInitScript(
-    ({ content, theme, locale, uiZoom, docZoom, sidebar, home, tabs, folder }) => {
+    ({
+      content,
+      theme,
+      locale,
+      uiZoom,
+      docZoom,
+      sidebar,
+      home,
+      tabs,
+      folder,
+      recentFiles,
+      recentFolders,
+    }) => {
       const callbacks = new Map()
       const listeners = new Map()
       const files = new Map([
@@ -168,8 +182,8 @@ async function open({
               readingWidth: 'standard',
               lineHeight: 'standard',
               currentFolder: folder,
-              recentFiles: [],
-              recentFolders: [],
+              recentFiles,
+              recentFolders,
               sidebarVisible: sidebar,
               sidebarWidth: 224,
               startupSession: {
@@ -262,7 +276,19 @@ async function open({
         },
       }
     },
-    { content, theme, locale, uiZoom, docZoom, sidebar, home, tabs, folder },
+    {
+      content,
+      theme,
+      locale,
+      uiZoom,
+      docZoom,
+      sidebar,
+      home,
+      tabs,
+      folder,
+      recentFiles,
+      recentFolders,
+    },
   )
   await page.goto(url)
   try {

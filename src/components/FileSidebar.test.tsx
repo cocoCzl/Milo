@@ -219,8 +219,12 @@ describe('FileSidebar', () => {
       button.focus()
       expect(button).toHaveFocus()
     }
-    expect(container.querySelectorAll('[tabindex="-1"]')).toHaveLength(0)
-    expect(container.querySelectorAll('[tabindex]')).toHaveLength(1)
+    // Virtual tree wrappers are programmatic focus fallbacks; only the row's
+    // primary button participates in Tab navigation.
+    expect(container.querySelectorAll('[role="treeitem"][tabindex="-1"]')).toHaveLength(
+      folder ? 1 : 0,
+    )
+    expect(container.querySelectorAll('button[tabindex="-1"]')).toHaveLength(0)
     fireEvent.click(
       screen.getByRole('button', { name: folder ? copy.folderActions : 'Choose folder…' }),
     )
