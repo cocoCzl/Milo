@@ -5,6 +5,88 @@ afterEach(() => {
   cleanup()
   vi.useRealTimers()
 })
+const sourceProps = {
+  active: true,
+  text: 'Alpha alpha',
+  label: 'Source',
+  findLabel: 'Find',
+  onChange: vi.fn(),
+  onComposition: vi.fn(),
+  onRegisterFlush: vi.fn(),
+}
+it.each(['native', 'keyboard'])(
+  'refocuses and selects the existing source query via %s Find',
+  (via) => {
+    const view = render(<SourceEditor {...sourceProps} />)
+    const find = () => {
+      if (via === 'native') window.dispatchEvent(new Event('milo:find'))
+      else fireEvent.keyDown(window, { key: 'f', metaKey: true })
+    }
+    act(find)
+    const query = view.getByRole('textbox', { name: 'Find' }) as HTMLInputElement
+    expect(query).toHaveFocus()
+    fireEvent.change(query, { target: { value: 'alpha' } })
+    const source = view.getByRole('textbox', { name: 'Source' })
+    act(() => source.focus())
+    act(find)
+    expect(query).toHaveValue('alpha')
+    expect(query).toHaveFocus()
+    expect([query.selectionStart, query.selectionEnd]).toEqual([0, 5])
+    // A command with no state change still has to restore focus each time.
+    act(() => source.focus())
+    act(find)
+    expect(query).toHaveFocus()
+    expect(query).toHaveValue('alpha')
+  },
+)
+it.each(['Escape', 'button'])(
+  'reopens a closed source Find with a focused empty query after %s',
+  (via) => {
+    const view = render(<SourceEditor {...sourceProps} />)
+    act(() => {
+      window.dispatchEvent(new Event('milo:find'))
+    })
+    fireEvent.change(view.getByRole('textbox', { name: 'Find' }), { target: { value: 'alpha' } })
+    if (via === 'Escape')
+      fireEvent.keyDown(view.getByRole('textbox', { name: 'Find' }), { key: 'Escape' })
+    else fireEvent.click(view.getByRole('button', { name: 'Close find' }))
+    expect(view.queryByRole('textbox', { name: 'Find' })).not.toBeInTheDocument()
+    expect(view.getByRole('textbox', { name: 'Source' })).toHaveFocus()
+    act(() => {
+      window.dispatchEvent(new Event('milo:find'))
+    })
+    expect(view.getByRole('textbox', { name: 'Find' })).toHaveValue('')
+    expect(view.getByRole('textbox', { name: 'Find' })).toHaveFocus()
+  },
+)
+it('does not refocus or clear an open query during composition or pending settlement', async () => {
+  vi.useFakeTimers()
+  const view = render(<SourceEditor {...sourceProps} />)
+  act(() => {
+    window.dispatchEvent(new Event('milo:find'))
+  })
+  const query = view.getByRole('textbox', { name: 'Find' })
+  fireEvent.change(query, { target: { value: 'alpha' } })
+  const source = view.getByRole('textbox', { name: 'Source' })
+  act(() => source.focus())
+  fireEvent.compositionStart(source)
+  for (const phase of ['composing', 'pending']) {
+    if (phase === 'pending') fireEvent.compositionEnd(source)
+    act(() => {
+      window.dispatchEvent(new Event('milo:find'))
+    })
+    fireEvent.keyDown(source, { key: 'f', metaKey: true })
+    expect(source).toHaveFocus()
+    expect(query).toHaveValue('alpha')
+  }
+  await act(async () => vi.advanceTimersByTimeAsync(100))
+  expect(source).toHaveFocus()
+  act(() => {
+    window.dispatchEvent(new Event('milo:find'))
+  })
+  expect(query).toHaveFocus()
+  expect(query).toHaveValue('alpha')
+})
 it('defers native Find until source composition has settled', async () => {
   vi.useFakeTimers()
   const view = render(

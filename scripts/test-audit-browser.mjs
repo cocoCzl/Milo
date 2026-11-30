@@ -60,6 +60,57 @@ try {
     await page.screenshot({ path: `${output}/tabs-${theme}.png` })
     await page.close()
   }
+  const source = await open({ locale: 'en', content: 'Alpha alpha', tabs: 2 })
+  await source.getByRole('button', { name: 'Source', exact: true }).click()
+  const body = source.locator('.document-panel:not([hidden]) .source-editor textarea')
+  await body.waitFor()
+  await source.keyboard.press('Meta+f')
+  const query = source.locator('.document-panel:not([hidden]) .source-find input')
+  await query.fill('alpha')
+  await body.click()
+  await source.keyboard.press('Meta+f')
+  assert.deepEqual(
+    await query.evaluate((input) => ({
+      focused: document.activeElement === input,
+      value: input.value,
+      selection: [input.selectionStart, input.selectionEnd],
+    })),
+    { focused: true, value: 'alpha', selection: [0, 5] },
+  )
+  await source.keyboard.type('Alpha')
+  assert.equal(await query.inputValue(), 'Alpha')
+  await source.keyboard.press('Escape')
+  await source.keyboard.press('Meta+f')
+  assert.equal(await query.inputValue(), '')
+  assert(await query.evaluate((input) => document.activeElement === input))
+  await source.keyboard.press('Escape')
+  // The second restored file has not been read yet. Its failure must remain
+  // actionable without creating a writable empty editor or removing its tab.
+  await source.evaluate(() => {
+    window.__miloOutlineTest.read = () => {
+      throw new Error('Synthetic permission denied')
+    }
+  })
+  await source.getByRole('tab', { name: 'tab-2.md', exact: true }).click()
+  await source
+    .getByRole('alert')
+    .filter({ hasText: '/test/tab-2.md: Synthetic permission denied' })
+    .waitFor()
+  assert.equal(await source.getByRole('tab').count(), 2)
+  assert.equal(await source.locator('.document-panel:not([hidden]) .ProseMirror').count(), 0)
+  await source.evaluate(() => {
+    delete window.__miloOutlineTest.read
+  })
+  await source.getByRole('button', { name: 'Retry', exact: true }).click()
+  await source
+    .locator('.document-panel:not([hidden]) .milkdown-editor[aria-busy="false"]')
+    .waitFor()
+  assert.equal(
+    await source.locator('.document-panel:not([hidden]) .ProseMirror').innerText(),
+    'Alpha alpha',
+  )
+  assert.equal(await source.locator('.document-error:visible').count(), 0)
+  await source.close()
   const files = await open({
     home: true,
     sidebar: true,
@@ -119,7 +170,7 @@ try {
   await files.close()
   assert.deepEqual(errors, [])
   console.log(
-    'PASS: 3 themes; narrow drawer, focus, 20 tabs, case/replacement/undo; virtual files, page retry and keyboard at 140%',
+    'PASS: 3 themes; narrow drawer, focus, 20 tabs, case/replacement/undo; Source find refocus/query; lazy read error/retry; virtual files, page retry and keyboard at 140%',
   )
 } finally {
   await browser.close()

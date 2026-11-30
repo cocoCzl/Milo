@@ -38,6 +38,7 @@ export function SourceEditor({
 }) {
   technicalMark('source-render')
   const input = useRef<HTMLTextAreaElement>(null)
+  const findInput = useRef<HTMLInputElement>(null)
   const composing = useRef(false)
   const pending = useRef(false)
   const lastPublished = useRef<string | null>(null)
@@ -83,7 +84,11 @@ export function SourceEditor({
     const find = (event: Event) => {
       if (composing.current || pending.current) return
       event.preventDefault()
-      setQuery('')
+      setQuery((current) => current ?? '')
+      // An already mounted bar does not run autoFocus again. Every accepted
+      // command restores its focus and selects the retained query explicitly.
+      findInput.current?.focus()
+      findInput.current?.select()
     }
     const key = (event: KeyboardEvent) => {
       if (
@@ -158,6 +163,7 @@ export function SourceEditor({
       {query !== null ? (
         <div className="source-find" role="search">
           <input
+            ref={findInput}
             autoFocus
             aria-label={findLabel}
             value={query}

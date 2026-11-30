@@ -27,6 +27,7 @@ function setup(
     overwriteExternalChange: vi.fn(),
     saveAsDocument: vi.fn(),
     retrySave: vi.fn(),
+    retryOpen: vi.fn(),
   } satisfies ComponentProps<typeof DocumentPanel>['actions']
   render(
     <DocumentPanel

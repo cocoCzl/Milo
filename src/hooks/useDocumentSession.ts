@@ -141,20 +141,44 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
   }, [])
 
   const restoreLoadsRef = useRef(
-    new Map<number, { load: () => Promise<void>; pending?: Promise<void> }>(),
+    new Map<
+      number,
+      { load: () => Promise<boolean>; pending?: Promise<boolean>; failed?: boolean }
+    >(),
   )
   const loadRestoredTab = useCallback(
-    (id: number) => {
+    (id: number, retry = false) => {
       const job = restoreLoadsRef.current.get(id)
-      if (!job) return Promise.resolve()
+      if (!job) {
+        const tab = getTab(id)
+        return Promise.resolve(
+          Boolean(tab && tab.activity !== 'opening' && tab.activity !== 'unloaded'),
+        )
+      }
+      if (job.failed && !retry) return Promise.resolve(false)
       if (!job.pending) {
-        replaceTab(id, (tab) => ({ ...tab, activity: 'opening' }))
-        job.pending = job.load().finally(() => restoreLoadsRef.current.delete(id))
+        job.failed = false
+        replaceTab(id, (tab) => ({
+          ...tab,
+          activity: 'opening',
+          error: null,
+          errorSource: undefined,
+        }))
+        job.pending = job.load().finally(() => {
+          if (restoreLoadsRef.current.get(id) !== job) return
+          if (getTab(id)?.activity === 'unloaded') {
+            // Keep the loader for an explicit retry, without retrying on every
+            // session render or activating an empty editable document.
+            job.failed = true
+            job.pending = undefined
+          } else restoreLoadsRef.current.delete(id)
+        })
       }
       return job.pending
     },
-    [replaceTab],
+    [getTab, replaceTab],
   )
+  const retryOpen = useCallback((id: number) => loadRestoredTab(id, true), [loadRestoredTab])
   useEffect(() => {
     if (activeTabId !== null) void loadRestoredTab(activeTabId)
     for (const id of restoreLoadsRef.current.keys()) {
@@ -376,8 +400,7 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
       if (existingTab) {
         activeTabIdRef.current = existingTab.id
         setActiveTabId(existingTab.id)
-        await loadRestoredTab(existingTab.id)
-        return Boolean(getTab(existingTab.id))
+        return loadRestoredTab(existingTab.id, true)
       }
 
       try {
@@ -421,7 +444,7 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
         return false
       }
     },
-    [appendTab, getTab, loadRestoredTab],
+    [appendTab, loadRestoredTab],
   )
 
   const openDocument = useCallback(async () => {
@@ -467,11 +490,11 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
           )
           // Closed placeholders stay closed, and another open operation wins.
           const current = getTab(placeholder.id)
-          if (!current || current.activity !== 'opening') return
+          if (!current || current.activity !== 'opening') return false
           const inspected = await profileAsync(profile, 'safety-parse', () =>
             inspectMarkdownDocument(file.markdown),
           )
-          if (getTab(placeholder.id)?.activity !== 'opening') return
+          if (getTab(placeholder.id)?.activity !== 'opening') return false
           stageOpenProfile(file.path, profile, file.markdown)
           const duplicate = tabsRef.current.find(
             (tab) =>
@@ -487,7 +510,7 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
               activeTabIdRef.current = duplicate.id
               setActiveTabId(duplicate.id)
             }
-            return
+            return true
           }
           // A canonical read also resolves an unvisited spelling of this path.
           tabsRef.current = tabsRef.current.filter(
@@ -512,19 +535,30 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
               protectionReason: inspected.protectionReason,
             },
           }))
+          return true
         } catch (reason) {
           const current = getTab(placeholder.id)
-          if (!current) return
-          const remaining = tabsRef.current.filter((tab) => tab.id !== placeholder.id)
-          tabsRef.current = remaining
-          setTabs(remaining)
-          if (activeTabIdRef.current === placeholder.id) {
-            const next = remaining[0]?.id ?? null
-            activeTabIdRef.current = next
-            setActiveTabId(next)
+          if (!current || current.activity !== 'opening') return false
+          const message = `${path}: ${readableError(reason, 'Could not open this Markdown file.')}`
+          // A failed Finder launch remains an ordinary failed open, rather than
+          // a saved session tab. Keep its existing global error/empty-home flow.
+          if (path === launchPath) {
+            tabsRef.current = tabsRef.current.filter((tab) => tab.id !== placeholder.id)
+            setTabs(tabsRef.current)
+            if (activeTabIdRef.current === placeholder.id) {
+              activeTabIdRef.current = tabsRef.current[0]?.id ?? null
+              setActiveTabId(activeTabIdRef.current)
+            }
+            setOpenError(message)
+            return false
           }
-          if (path === launchPath)
-            setOpenError(`${path}: ${readableError(reason, 'Could not open this Markdown file.')}`)
+          replaceTab(placeholder.id, (tab) => ({
+            ...tab,
+            activity: 'unloaded',
+            error: message,
+            errorSource: 'open',
+          }))
+          return false
         }
       }
       for (const placeholder of placeholders)
@@ -1598,6 +1632,7 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
     recoverDrafts,
     retainLocalChanges,
     retrySave: saveDocument,
+    retryOpen,
     saveAndCloseTab,
     saveAsDocument,
     saveDocument,

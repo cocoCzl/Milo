@@ -1795,7 +1795,7 @@ describe('useDocumentSession', () => {
     expect(session.result.current.openError).toContain('/tmp/deleted.md')
   })
 
-  it('restores saved files and safely skips unavailable session paths', async () => {
+  it('retains an unread restored tab with its path and failure, without saving an empty document', async () => {
     const availablePath = '/tmp/restored.md'
     mocks.readMarkdownFile.mockImplementation(async (requestedPath) => {
       if (requestedPath !== availablePath) throw new Error('Not found')
@@ -1821,9 +1821,129 @@ describe('useDocumentSession', () => {
     )!
     expect(missing.activity).toBe('unloaded')
     act(() => session.result.current.selectTab(missing.id))
-    await waitFor(() => expect(session.result.current.tabs).toHaveLength(1))
-    expect(session.result.current.document.path).toBe(availablePath)
-    expect(session.result.current.document.markdown).toBe('# Restored')
+    await waitFor(() => expect(session.result.current.error).toContain('Not found'))
+    expect(session.result.current.error).toContain('/tmp/missing.md')
+    expect(session.result.current.errorSource).toBe('open')
+    expect(session.result.current.activity).toBe('unloaded')
+    expect(session.result.current.tabs).toHaveLength(2)
+    expect(session.result.current.tabs[0].document.markdown).toBe('# Restored')
+    expect(session.result.current.document.persistedMarkdown).toBeNull()
+    await act(async () => {
+      expect(await session.result.current.saveDocument()).toBe(false)
+    })
+    expect(mocks.writeMarkdownFile).not.toHaveBeenCalled()
+    expect(mocks.writeMarkdownFileSafely).not.toHaveBeenCalled()
+    expect(mocks.readMarkdownFile).toHaveBeenCalledTimes(2)
+  })
+
+  it('retries a restored read failure on request and preserves other tab state', async () => {
+    const session = await openSavedDocument()
+    const original = session.result.current.activeTabId!
+    act(() => {
+      updateActive(session, '# Unsaved original')
+    })
+    await act(async () => {
+      await session.result.current.restoreStartupSession({
+        activeDocumentPath: null,
+        openDocumentPaths: ['/tmp/retry.md'],
+      })
+    })
+    const lazy = session.result.current.tabs.find((tab) => tab.document.path === '/tmp/retry.md')!
+    mocks.recoverAndReadMarkdownFile.mockRejectedValueOnce(new Error('Permission denied'))
+    act(() => session.result.current.selectTab(lazy.id))
+    await waitFor(() => expect(session.result.current.error).toContain('Permission denied'))
+    expect(session.result.current.error).toContain('/tmp/retry.md')
+    const reads = mocks.recoverAndReadMarkdownFile.mock.calls.length
+    act(() => session.result.current.selectTab(original))
+    act(() => session.result.current.selectTab(lazy.id))
+    expect(mocks.recoverAndReadMarkdownFile).toHaveBeenCalledTimes(reads)
+    mocks.recoverAndReadMarkdownFile.mockResolvedValueOnce({
+      path: '/tmp/retry.md',
+      markdown: '# Now readable',
+      lineEnding: 'lf',
+      hasBom: false,
+    })
+    await act(async () => {
+      await session.result.current.retryOpen(lazy.id)
+    })
+    expect(session.result.current.activity).toBe('idle')
+    expect(session.result.current.error).toBeNull()
+    expect(session.result.current.document.markdown).toBe('# Now readable')
+    expect(session.result.current.tabs.find((tab) => tab.id === original)?.document).toMatchObject({
+      markdown: '# Unsaved original',
+      isDirty: true,
+    })
+  })
+
+  it.each(['resolve', 'reject'])(
+    'does not resurrect or report an error for a restored retry closed while loading (%s)',
+    async (completion) => {
+      const session = await openSavedDocument()
+      const original = session.result.current.activeTabId!
+      await act(async () => {
+        await session.result.current.restoreStartupSession({
+          activeDocumentPath: null,
+          openDocumentPaths: ['/tmp/retry.md'],
+        })
+      })
+      const lazy = session.result.current.tabs.find((tab) => tab.document.path === '/tmp/retry.md')!
+      mocks.recoverAndReadMarkdownFile.mockRejectedValueOnce(new Error('Temporary read failure'))
+      act(() => session.result.current.selectTab(lazy.id))
+      await waitFor(() => expect(session.result.current.error).toContain('Temporary read failure'))
+      let finish!: () => void
+      mocks.recoverAndReadMarkdownFile.mockImplementationOnce(
+        () =>
+          new Promise((resolve, reject) => {
+            finish = () =>
+              completion === 'resolve'
+                ? resolve({
+                    path: '/tmp/retry.md',
+                    markdown: '# Late',
+                    lineEnding: 'lf',
+                    hasBom: false,
+                  })
+                : reject(new Error('Late failure'))
+          }),
+      )
+      let loading!: Promise<boolean>
+      act(() => {
+        loading = session.result.current.retryOpen(lazy.id)
+      })
+      expect(session.result.current.activity).toBe('opening')
+      act(() => session.result.current.requestCloseTab(lazy.id))
+      await act(async () => {
+        finish()
+        await loading
+      })
+      expect(session.result.current.tabs).toHaveLength(1)
+      expect(session.result.current.activeTabId).toBe(original)
+      expect(session.result.current.error).toBeNull()
+      expect(session.result.current.openError).toBeNull()
+    },
+  )
+
+  it('merges a retried restored alias into its already open canonical tab', async () => {
+    const session = await openSavedDocument()
+    const original = session.result.current.activeTabId!
+    act(() => {
+      updateActive(session, '# Keep local edits')
+    })
+    await act(async () => {
+      await session.result.current.restoreStartupSession({
+        activeDocumentPath: null,
+        openDocumentPaths: ['/tmp/alias.md'],
+      })
+    })
+    const alias = session.result.current.tabs.find((tab) => tab.document.path === '/tmp/alias.md')!
+    mocks.recoverAndReadMarkdownFile.mockRejectedValueOnce(new Error('Temporary failure'))
+    act(() => session.result.current.selectTab(alias.id))
+    await waitFor(() => expect(session.result.current.error).toContain('Temporary failure'))
+    await act(async () => {
+      expect(await session.result.current.openDocumentAtPath('/tmp/alias.md')).toBe(true)
+    })
+    expect(session.result.current.tabs).toHaveLength(1)
+    expect(session.result.current.activeTabId).toBe(original)
+    expect(session.result.current.document.markdown).toBe('# Keep local edits')
   })
 
   it('restores a launch file with the saved tabs in one session and makes it active', async () => {

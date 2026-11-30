@@ -132,6 +132,50 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('App', () => {
+  it('shows a restored file read error and retries without exposing an empty editor', async () => {
+    preferenceMocks.load.mockResolvedValue({
+      settingsVersion: 5,
+      locale: 'en',
+      startupSession: {
+        activeDocumentPath: '/active.md',
+        openDocumentPaths: ['/active.md', '/retry.md'],
+      },
+    })
+    const read = vi.spyOn(nativeFiles, 'recoverAndReadMarkdownFile')
+    read.mockImplementation(async (path) => {
+      if (path === '/retry.md') throw new Error('Permission denied')
+      return { path, markdown: '# Active', lineEnding: 'lf', hasBom: false }
+    })
+    try {
+      render(<App />)
+      await screen.findByRole('textbox', { name: 'active.md Markdown document' })
+      fireEvent.click(screen.getByRole('tab', { name: 'retry.md' }))
+      const alert = await screen.findByRole('alert')
+      expect(alert).toHaveTextContent('/retry.md: Permission denied')
+      expect(screen.getAllByRole('tab')).toHaveLength(2)
+      expect(
+        screen.queryByRole('textbox', { name: 'retry.md Markdown document' }),
+      ).not.toBeInTheDocument()
+      read.mockResolvedValueOnce({
+        path: '/retry.md',
+        markdown: '# Recovered',
+        lineEnding: 'lf',
+        hasBom: false,
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+      const editor = await screen.findByRole('textbox', { name: 'retry.md Markdown document' })
+      expect(editor).toHaveAttribute('data-markdown', '# Recovered')
+      expect(screen.queryByText('/retry.md: Permission denied')).not.toBeInTheDocument()
+      fireEvent.click(screen.getByRole('tab', { name: 'active.md' }))
+      expect(screen.getByRole('textbox', { name: 'active.md Markdown document' })).toHaveAttribute(
+        'data-markdown',
+        '# Active',
+      )
+    } finally {
+      read.mockRestore()
+    }
+  })
+
   it('keeps only the active tab and its close button in sequential keyboard traversal', () => {
     render(<App />)
     for (let i = 0; i < 20; i++)

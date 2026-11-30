@@ -32,6 +32,7 @@ type DocumentPanelProps = {
     | 'overwriteExternalChange'
     | 'saveAsDocument'
     | 'retrySave'
+    | 'retryOpen'
   >
   onCloseOutline: (id: number) => void
   outlineDrawerMount: HTMLElement | null
@@ -160,6 +161,10 @@ export const DocumentPanel = memo(function DocumentPanel({
           <button type="button" onClick={() => void actions.reloadExternalChange(tab.id)}>
             {copy.reloadFile}
           </button>
+        ) : tab.errorSource === 'open' ? (
+          <button type="button" onClick={() => void actions.retryOpen(tab.id)}>
+            {copy.retryAction}
+          </button>
         ) : null}
       </div>
     ) : null
@@ -173,7 +178,9 @@ export const DocumentPanel = memo(function DocumentPanel({
       hidden={!active}
     >
       {tab.activity === 'opening' || tab.activity === 'unloaded' ? (
-        <div role="status">{copy.loadingDocument}</div>
+        tab.errorSource === 'open' ? null : (
+          <div role="status">{copy.loadingDocument}</div>
+        )
       ) : !visitedRef.current ? null : (
         <>
           {sourceVisited.current ? (

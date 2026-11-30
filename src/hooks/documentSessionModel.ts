@@ -64,7 +64,7 @@ export type DocumentTab = {
   activity: DocumentActivity
   isComposing: boolean
   error: string | null
-  errorSource?: 'save' | 'image' | 'reload' | 'recovery' | 'close'
+  errorSource?: 'save' | 'image' | 'reload' | 'recovery' | 'close' | 'open'
   saveError: string | null
   watchError: string | null
   watchState: WatchState

@@ -98,6 +98,7 @@ export function App() {
     overwriteExternalChange,
     saveAsDocument,
     retrySave,
+    retryOpen,
   } = session
   const panelActions = useMemo(
     () => ({
@@ -113,6 +114,7 @@ export function App() {
       overwriteExternalChange,
       saveAsDocument,
       retrySave,
+      retryOpen,
     }),
     [
       updateSource,
@@ -127,6 +129,7 @@ export function App() {
       overwriteExternalChange,
       saveAsDocument,
       retrySave,
+      retryOpen,
     ],
   )
   const { openDocumentAtPath, restoreStartupSession } = session
