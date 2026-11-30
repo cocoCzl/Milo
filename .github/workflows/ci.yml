@@ -30,6 +30,8 @@ jobs:
         with:
           components: rustfmt, clippy
       - run: npm ci
+      - name: Check application version consistency
+        run: node scripts/check-release-version.mjs "v$(node -p 'require("./package.json").version')"
       - run: npm run format:check
       - run: npm run typecheck
       - run: npm run test
