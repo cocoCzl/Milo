@@ -1,4 +1,5 @@
-import type { ComponentProps } from 'react'
+import { useEffect, type ComponentProps } from 'react'
+import type { EditorFlush } from '../editor/editorFlush'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { DocumentPanel } from './DocumentPanel'
@@ -6,7 +7,20 @@ import { interfaceCopy } from './interfaceCopy'
 import { documentStatus } from './documentPresentation'
 import { emptyDocumentTab, type DocumentTab } from '../hooks/documentSessionModel'
 
-vi.mock('./EditorLoader', () => ({ EditorLoader: () => <div>保留的正文</div> }))
+const editorMocks = vi.hoisted(() => ({ flush: vi.fn(() => true) }))
+vi.mock('./EditorLoader', () => ({
+  EditorLoader: function TestEditor({
+    onRegisterFlush,
+  }: {
+    onRegisterFlush: (flush: EditorFlush | null) => void
+  }) {
+    useEffect(() => {
+      onRegisterFlush(editorMocks.flush)
+      return () => onRegisterFlush(null)
+    }, [onRegisterFlush])
+    return <div>保留的正文</div>
+  },
+}))
 afterEach(cleanup)
 const copy = interfaceCopy('zh-CN')
 function setup(
@@ -49,6 +63,14 @@ function setup(
   )
   return { tab, actions }
 }
+it('passes the autosave publication guard to the visual editor without changing ordinary flush', () => {
+  const { actions } = setup({})
+  const flush = actions.registerFlush.mock.calls.at(-1)?.[1] as EditorFlush
+  flush({ deferPending: true })
+  expect(editorMocks.flush).toHaveBeenLastCalledWith({ deferPending: true })
+  flush()
+  expect(editorMocks.flush).toHaveBeenLastCalledWith(undefined)
+})
 it('offers repaste for a lost image without routing it to disk save', () => {
   const { tab, actions } = setup({ error: 'image write failed', errorSource: 'image' })
   expect(screen.getByRole('alert')).toHaveTextContent(copy.pasteImageAgain)

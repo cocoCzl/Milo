@@ -4,6 +4,25 @@ import { open, browser, errors, settle } from './browserHarness.mjs'
 import { focusFirstText } from './focus-first-text.mjs'
 
 try {
+  // The first dirty timer can fire before the 2 s publication ceiling.
+  // It must leave the 350 ms quiet deadline alive and eventually save latest.
+  const continuous = await open({ content: 'Continuous body\n', locale: 'en' })
+  await focusFirstText(continuous)
+  await continuous.keyboard.type('zCONTINUOUSprobez', { delay: 80 })
+  assert.equal(await continuous.evaluate(() => window.__miloOutlineTest.writes.length), 0)
+  await continuous.waitForFunction(() =>
+    window.__miloOutlineTest.writes.at(-1)?.markdown.includes('zCONTINUOUSprobez'),
+  )
+  const continuousSaved = await continuous.evaluate(
+    () => window.__miloOutlineTest.writes.at(-1).markdown,
+  )
+  await continuous.getByRole('button', { name: 'Source', exact: true }).click()
+  assert.equal(
+    await continuous.locator('.source-editor:not([hidden]) textarea').inputValue(),
+    continuousSaved,
+  )
+  await continuous.close()
+
   const page = await open({ content: '# Original\n\nBody text\n', locale: 'en' })
   await focusFirstText(page)
   await page.keyboard.press('Meta+ArrowLeft')
@@ -124,7 +143,7 @@ try {
   await reopened.close()
   assert.deepEqual(errors, [])
   console.log(
-    'PASS cached redo save, edit during write stays dirty/latest save, failed-save retry, changed Source/remount, external conflict/reload and saved-file reopen (simulated IPC)',
+    'PASS deferred autosave eventually publishes/saves latest, cached redo save, edit during write stays dirty/latest save, failed-save retry, changed Source/remount, external conflict/reload and saved-file reopen (simulated IPC)',
   )
 } finally {
   await browser.close()

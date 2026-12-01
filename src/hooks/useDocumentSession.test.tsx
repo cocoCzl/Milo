@@ -32,6 +32,7 @@ vi.mock('../file-system/nativeFileWatcher', () => ({
 }))
 
 import { useDocumentSession } from './useDocumentSession'
+import type { EditorFlush } from '../editor/editorFlush'
 
 const draftMocks = vi.hoisted(() => ({
   queueDraft: vi.fn(),
@@ -96,6 +97,52 @@ describe('useDocumentSession', () => {
     await waitFor(() => expect(notifyChange).toBeTypeOf('function'))
     return session
   }
+
+  it('defers a revision-bound autosave without publishing newer input, then saves the published revision and flushes manual saves immediately', async () => {
+    const session = await openSavedDocument()
+    const id = session.result.current.activeTabId!
+    const origin = originFor(session, id)
+    let pending: string | null = 'New model\n'
+    const flush = vi.fn<EditorFlush>((options) => {
+      if (pending !== null && options?.deferPending) return false
+      if (pending !== null) {
+        session.result.current.updateMarkdown(origin, pending)
+        pending = null
+      }
+      return true
+    })
+    act(() => session.result.current.registerFlush(id, flush))
+    vi.useFakeTimers()
+    act(() => session.result.current.markContentChanged(origin))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000)
+    })
+    expect(flush).toHaveBeenCalledWith({ deferPending: true })
+    expect(session.result.current.document.markdown).toBe('# Before\n')
+    expect(mocks.writeMarkdownFile).not.toHaveBeenCalled()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000)
+    })
+    expect(flush).toHaveBeenCalledTimes(1) // No retry loop before publication.
+    act(() => {
+      session.result.current.updateMarkdown(origin, pending!)
+      pending = null
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000)
+    })
+    expect(fileOnDisk).toBe('New model\n')
+    expect(session.result.current.document.isDirty).toBe(false)
+    act(() => {
+      pending = 'Latest manual model\n'
+      session.result.current.markContentChanged(origin)
+    })
+    await act(async () => {
+      expect(await session.result.current.saveDocument()).toBe(true)
+    })
+    expect(fileOnDisk).toBe('Latest manual model\n')
+    expect(session.result.current.document.isDirty).toBe(false)
+  })
 
   it.each([false, true])(
     'saves CRLF with BOM twice, ignores watcher echoes and detects real changes (safe=%s)',

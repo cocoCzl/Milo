@@ -1,4 +1,5 @@
 import { markLifecycle } from '../../diagnostics/profileClock'
+import type { EditorFlush } from '../editorFlush'
 import {
   inputTraceEnabled,
   isInputTraceDocument,
@@ -127,7 +128,7 @@ type MilkdownEditorProps = {
   editorId?: string
   documentPath?: string | null
   initialMarkdown: string
-  onRegisterFlush?: (flush: (() => boolean) | null) => void
+  onRegisterFlush?: (flush: EditorFlush | null) => void
   onNavigateLink?: (href: string) => void
   navigationTarget?: NavigationTarget
   onContentChange?: () => void
@@ -320,6 +321,7 @@ export function MilkdownEditor({
     let disposed = false
     let publishTimer: number | undefined
     let maxPublishTimer: number | undefined
+    let publicationPending = false
     let serializedDoc: import('@milkdown/prose/model').Node | null = null
     let serialized = ''
     let originalDoc: import('@milkdown/prose/model').Node | null = null
@@ -331,21 +333,28 @@ export function MilkdownEditor({
       const doc = view.state.doc
       // Undo/redo can rebuild an equal immutable root. Compare the full model
       // (including marks/attributes), never just text or a session revision.
-      if (serializedDoc?.eq(doc)) return serialized
+      if (measureRuntime('markdown-cache-equality', () => serializedDoc?.eq(doc))) return serialized
       // Returning to the exact original preserves its authored Markdown and
       // must not evict the single edited result that redo can reuse.
-      if (originalDoc?.eq(doc)) return initialMarkdownRef.current
+      if (measureRuntime('markdown-original-equality', () => originalDoc?.eq(doc)))
+        return initialMarkdownRef.current
       serialized = measureRuntime('markdown-serialize', () => ctx.get(serializerCtx)(doc))
       serializedDoc = doc
       return serialized
     }
-    const publish = () => {
+    const publish: EditorFlush = (options) => {
       if (disposed) return false
-      window.clearTimeout(publishTimer)
-      window.clearTimeout(maxPublishTimer)
-      maxPublishTimer = undefined
       return editor.action((ctx) => {
         const view = ctx.get(editorViewCtx)
+        // A revision-bound autosave would invalidate itself by publishing a
+        // newer model. Leave both publication deadlines running; their next
+        // publication will schedule a save for the usable revision instead.
+        if (options?.deferPending && publicationPending && publishedDoc !== view.state.doc)
+          return false
+        window.clearTimeout(publishTimer)
+        window.clearTimeout(maxPublishTimer)
+        maxPublishTimer = undefined
+        publicationPending = false
         if (hasPendingComposition(view)) return false
         if (publishedDoc !== view.state.doc) {
           publishedDoc = view.state.doc
@@ -357,7 +366,8 @@ export function MilkdownEditor({
                 ? scopedInputText(true, view.state.doc.textContent)
                 : null,
             })
-          onMarkdownChangeRef.current?.(serialize(view, ctx))
+          const markdown = serialize(view, ctx)
+          measureRuntime('markdown-session-publish', () => onMarkdownChangeRef.current?.(markdown))
         }
         return true
       })
@@ -411,10 +421,11 @@ export function MilkdownEditor({
                   pasteEpochRef.current++
                 if (disposed || !originalDoc || previous.doc === view.state.doc) return
                 onContentChangeRef.current?.()
+                publicationPending = true
                 window.clearTimeout(publishTimer)
                 publishTimer = window.setTimeout(publish, 350)
                 maxPublishTimer ??= window.setTimeout(publish, 2000)
-                const next = readHeadings(view.state)
+                const next = measureRuntime('heading-update', () => readHeadings(view.state))
                 setHeadings((current) =>
                   current.length === next.length &&
                   current.every(

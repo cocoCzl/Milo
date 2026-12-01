@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import * as profile from '../../diagnostics/openProfile'
 import { MilkdownEditor } from './MilkdownEditor'
 import { Editor, editorViewCtx } from '@milkdown/core'
+import type { EditorFlush } from '../editorFlush'
 
 afterEach(() => {
   cleanup()
@@ -133,4 +134,113 @@ it('reuses the last serialized content after undo to the original and redo, with
     expect(published.mock.calls.at(-1)?.[0]).toBe(saved)
   }
   expect(serializeCount()).toBe(1)
+})
+
+it('leaves publication deadlines intact when an autosave cannot use the unpublished model, while manual flush stays immediate', async () => {
+  const make = Editor.make
+  let created: Editor
+  vi.spyOn(Editor, 'make').mockImplementation(() => {
+    created = make()
+    return created
+  })
+  const measured = vi.spyOn(profile, 'measureRuntime')
+  const count = () => measured.mock.calls.filter(([name]) => name === 'markdown-serialize').length
+  const published = vi.fn()
+  let flush: EditorFlush | null = null
+  const rendered = render(
+    <MilkdownEditor
+      initialMarkdown="Original paragraph"
+      onMarkdownChange={published}
+      onRegisterFlush={(value) => {
+        flush = value
+      }}
+    />,
+  )
+  await waitFor(() => expect(flush).toBeTypeOf('function'))
+  const pm = created!.action((ctx) => ctx.get(editorViewCtx))
+  vi.useFakeTimers()
+  try {
+    act(() => {
+      for (let i = 0; i < 20; i++) {
+        pm.dispatch(pm.state.tr.insertText('x', 1))
+        expect(flush?.({ deferPending: true })).toBe(false)
+        vi.advanceTimersByTime(100)
+      }
+    })
+    expect(published).toHaveBeenCalledTimes(1) // The unchanged 2 s maximum.
+    expect(count()).toBe(1)
+    act(() => {
+      expect(flush?.({ deferPending: true })).toBe(true)
+      pm.dispatch(pm.state.tr.insertText('y', 1))
+      expect(flush?.({ deferPending: true })).toBe(false)
+      vi.advanceTimersByTime(349)
+    })
+    expect(count()).toBe(1)
+    act(() => {
+      vi.advanceTimersByTime(1)
+    })
+    expect(count()).toBe(2) // The unchanged 350 ms quiet deadline.
+    act(() => {
+      pm.dispatch(pm.state.tr.insertText('z', 1))
+      expect(flush?.()).toBe(true)
+    })
+    expect(count()).toBe(3)
+    expect(published.mock.calls.at(-1)?.[0]).toContain('zy' + 'x'.repeat(20))
+    act(() => {
+      vi.advanceTimersByTime(2500)
+    })
+    expect(count()).toBe(3)
+  } finally {
+    rendered.unmount()
+    vi.useRealTimers()
+  }
+})
+
+it('still flushes after composition consumed its publication deadline, including returning to the original model', async () => {
+  const make = Editor.make
+  let created: Editor
+  vi.spyOn(Editor, 'make').mockImplementation(() => {
+    created = make()
+    return created
+  })
+  let flush: EditorFlush | null = null
+  const settled = vi.fn()
+  const published = vi.fn()
+  const rendered = render(
+    <MilkdownEditor
+      initialMarkdown="Original"
+      onMarkdownChange={published}
+      onCompositionChange={settled}
+      onRegisterFlush={(value) => {
+        flush = value
+      }}
+    />,
+  )
+  await waitFor(() => expect(flush).toBeTypeOf('function'))
+  const pm = created!.action((ctx) => ctx.get(editorViewCtx))
+  const original = pm.state.doc
+  vi.useFakeTimers()
+  try {
+    for (const revert of [false, true]) {
+      act(() => {
+        fireEvent.compositionStart(pm.dom)
+        pm.dispatch(pm.state.tr.insertText('x', 1))
+        if (revert)
+          pm.dispatch(pm.state.tr.replaceWith(0, pm.state.doc.content.size, original.content))
+        vi.advanceTimersByTime(350) // Blocked while composing; no task remains.
+        expect(published).toHaveBeenCalledTimes(revert ? 1 : 0)
+        expect(flush?.({ deferPending: true })).toBe(false)
+        fireEvent.compositionEnd(pm.dom)
+        vi.advanceTimersByTime(100)
+      })
+      expect(settled.mock.calls.at(-1)?.[0].phase).toBe('settled')
+      act(() => {
+        expect(flush?.({ deferPending: true })).toBe(true)
+      })
+      expect(published.mock.calls.at(-1)?.[0]).toBe(revert ? 'Original' : 'xOriginal\n')
+    }
+  } finally {
+    rendered.unmount()
+    vi.useRealTimers()
+  }
 })

@@ -23,6 +23,7 @@ import {
 } from './documentSessionModel'
 import { readableError } from '../lib/readableError'
 import type { EditorComposition } from '../editor/milkdown/compositionSaveBoundary'
+import type { EditorFlush } from '../editor/editorFlush'
 import {
   pickMarkdownFile,
   pickMarkdownSavePath,
@@ -62,7 +63,7 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
   const selfWritesRef = useRef(new Map<number, { path: string; markdown: string }>())
   const watchReadsRef = useRef(new Map<number, object>())
   const stableWaitersRef = useRef(new Map<number, Set<(stable: boolean) => void>>())
-  const flushersRef = useRef(new Map<number, () => boolean>())
+  const flushersRef = useRef(new Map<number, EditorFlush>())
   const savingRef = useRef(new Map<number, Promise<boolean>>())
   const savePickersRef = useRef(new Map<number, Promise<boolean>>())
   const [savePickerIds, setSavePickerIds] = useState<ReadonlySet<number>>(new Set())
@@ -78,7 +79,7 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
   activeTabIdRef.current = activeTabId
   untitledTitleRef.current = untitledTitle
 
-  const registerFlush = useCallback((id: number, flush: (() => boolean) | null) => {
+  const registerFlush = useCallback((id: number, flush: EditorFlush | null) => {
     if (flush) flushersRef.current.set(id, flush)
     else flushersRef.current.delete(id)
   }, [])
@@ -603,7 +604,12 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
       allowExternalOverwrite = false,
       expectedRevision?: number,
     ): Promise<boolean> => {
-      if (flushersRef.current.get(origin.tabId)?.() === false) return false
+      if (
+        flushersRef.current.get(origin.tabId)?.({
+          deferPending: expectedRevision !== undefined,
+        }) === false
+      )
+        return false
       const savedTab = getOriginTab(origin)
       if (
         !savedTab ||

@@ -8,6 +8,7 @@ import {
   profileMeasure,
   markProfile,
   recordRuntime,
+  measureRuntime,
   type OpenProfile,
 } from './openProfile'
 
@@ -38,9 +39,21 @@ export function createOpenProfilePlugin(profile: OpenProfile): MilkdownPlugin {
                 },
                 apply: (_transaction, value) => value,
               },
-              view: () => {
+              view: (view) => {
                 markProfile(profile, 'view-dom-built')
-                return {}
+                // Opt-in profiling only: inclusive transaction time and its
+                // DOM/plugin-view portion, without changing transaction ownership.
+                const dispatch = view.dispatch
+                const update = view.updateState
+                view.dispatch = (tr) => measureRuntime('editor-dispatch', () => dispatch(tr))
+                view.updateState = (state) =>
+                  measureRuntime('editor-view-update', () => update.call(view, state))
+                return {
+                  destroy: () => {
+                    view.dispatch = dispatch
+                    view.updateState = update
+                  },
+                }
               },
               props: {
                 handleDOMEvents: {

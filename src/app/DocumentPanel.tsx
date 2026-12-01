@@ -10,6 +10,7 @@ import type { PresentationMode } from './presentationMode'
 import type { DocumentOrigin } from '../hooks/documentSessionModel'
 import type { useDocumentSession } from '../hooks/useDocumentSession'
 import type { EditorComposition } from '../editor/milkdown/compositionSaveBoundary'
+import type { EditorFlush } from '../editor/editorFlush'
 
 type DocumentPanelProps = {
   onNavigateLink: (id: number, href: string) => void
@@ -71,24 +72,24 @@ export const DocumentPanel = memo(function DocumentPanel({
   )
   const tabRef = useRef(tab)
   tabRef.current = tab
-  const wysFlush = useRef<(() => boolean) | null>(null)
+  const wysFlush = useRef<EditorFlush | null>(null)
   const sourceFlush = useRef<(() => boolean) | null>(null)
   const sourceVisited = useRef(false)
   const wysVisited = useRef(false)
   if (active && documentIsSource(tab)) sourceVisited.current = true
   if (active && !documentIsSource(tab) && !tab.document.protectionReason) wysVisited.current = true
-  const registerFlush = useCallback((flush: (() => boolean) | null) => {
+  const registerFlush = useCallback((flush: EditorFlush | null) => {
     wysFlush.current = flush
   }, [])
   const registerSourceFlush = useCallback((flush: (() => boolean) | null) => {
     sourceFlush.current = flush
   }, [])
   useEffect(() => {
-    actions.registerFlush(tab.id, () => {
+    actions.registerFlush(tab.id, (options) => {
       const current = tabRef.current
       if (current.document.sourceMode) return sourceFlush.current?.() ?? false
       if (current.document.protectionReason) return true
-      return wysFlush.current?.() ?? !current.document.isDirty
+      return wysFlush.current?.(options) ?? !current.document.isDirty
     })
     return () => actions.registerFlush(tab.id, null)
   }, [actions, tab.id])
