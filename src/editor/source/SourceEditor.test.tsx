@@ -1,8 +1,10 @@
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
+import { useState } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { SourceEditor } from './SourceEditor'
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
   vi.useRealTimers()
 })
 const sourceProps = {
@@ -14,6 +16,25 @@ const sourceProps = {
   onComposition: vi.fn(),
   onRegisterFlush: vi.fn(),
 }
+it('does not mirror owned publications into the native textarea default value', () => {
+  const writeDefault = vi.spyOn(HTMLTextAreaElement.prototype, 'defaultValue', 'set')
+  function Session() {
+    const [text, publish] = useState('alpha')
+    return <SourceEditor {...sourceProps} text={text} onChange={publish} />
+  }
+  const view = render(<Session />)
+  const field = view.getByRole('textbox', { name: 'Source' }) as HTMLTextAreaElement
+  writeDefault.mockClear()
+  for (const value of ['o', 'om', 'omega']) {
+    fireEvent.input(field, { target: { value } })
+    expect(field.value).toBe(value)
+    // Updating defaultValue after each input fragments Chromium's native undo
+    // grouping. The browser regression verifies actual Undo, not jsdom history.
+    expect(field.defaultValue).toBe('alpha')
+    expect(writeDefault).not.toHaveBeenCalled()
+    expect(view.getByRole('textbox', { name: 'Source' })).toBe(field)
+  }
+})
 it.each(['native', 'keyboard'])(
   'refocuses and selects the existing source query via %s Find',
   (via) => {
@@ -178,7 +199,7 @@ it('leaves unchanged CRLF/front matter text untouched and publishes exact edited
   )
   expect(flush!()).toBe(true)
   expect(change).not.toHaveBeenCalled()
-  fireEvent.change(view.getByRole('textbox', { name: 'Source' }), {
+  fireEvent.input(view.getByRole('textbox', { name: 'Source' }), {
     target: { value: '---\nname: edited\n---\n\n- original\n' },
   })
   expect(change).toHaveBeenLastCalledWith('---\nname: edited\n---\n\n- original\n')
@@ -203,14 +224,14 @@ it('withholds preedit from saves and settles only after stable final input', asy
   )
   const field = view.getByRole('textbox')
   fireEvent.compositionStart(field)
-  fireEvent.change(field, { target: { value: 'zhong' } })
+  fireEvent.input(field, { target: { value: 'zhong' } })
   expect(flush!()).toBe(false)
   expect(change).not.toHaveBeenCalled()
   fireEvent.compositionEnd(field)
   await act(async () => {
     vi.advanceTimersByTime(20)
   })
-  fireEvent.change(field, { target: { value: '中文' } })
+  fireEvent.input(field, { target: { value: '中文' } })
   expect(flush!()).toBe(false)
   await act(async () => {
     vi.advanceTimersByTime(80)

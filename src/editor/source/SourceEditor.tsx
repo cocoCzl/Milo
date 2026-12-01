@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ChevronUp, ChevronDown, X } from 'lucide-react'
 import type { EditorComposition } from '../milkdown/compositionSaveBoundary'
 import { isNonCompositionInput } from '../inputBoundary'
@@ -38,6 +38,8 @@ export function SourceEditor({
 }) {
   technicalMark('source-render')
   const input = useRef<HTMLTextAreaElement>(null)
+  const inputHost = useRef<HTMLDivElement>(null)
+  const initialText = useRef(text)
   const findInput = useRef<HTMLInputElement>(null)
   const composing = useRef(false)
   const pending = useRef(false)
@@ -48,6 +50,28 @@ export function SourceEditor({
   const [query, setQuery] = useState<string | null>(null)
   const [feedback, setFeedback] = useState<string | null>(null)
   const flush = useRef<() => boolean>(() => false)
+  useLayoutEffect(() => {
+    const host = inputHost.current!
+    // React restores defaultValue after native input even for an uncontrolled
+    // React textarea. That setter splits Chromium's undo groups. Keep the one
+    // native field outside form restoration, without stopping event propagation.
+    const field = document.createElement('textarea')
+    field.defaultValue = initialText.current
+    field.spellcheck = false
+    field.setAttribute('autocapitalize', 'off')
+    field.setAttribute('autocorrect', 'off')
+    host.appendChild(field)
+    input.current = field
+    return () => {
+      input.current = null
+      field.remove()
+    }
+  }, [])
+  useLayoutEffect(() => {
+    if (!input.current) return
+    input.current.setAttribute('aria-label', label)
+    input.current.readOnly = !active
+  }, [active, label])
   flush.current = () => {
     if (composing.current || pending.current || !input.current) return false
     const value = input.current.value
@@ -203,22 +227,15 @@ export function SourceEditor({
           {findHelp ? <small className="source-find__help">{findHelp}</small> : null}
         </div>
       ) : null}
-      <textarea
-        ref={input}
-        aria-label={label}
-        defaultValue={text}
-        spellCheck={false}
-        autoCapitalize="off"
-        autoCorrect="off"
-        readOnly={!active}
+      <div
+        ref={inputHost}
+        style={{ display: 'contents' }}
         onInput={(event) => {
           if (composing.current && isNonCompositionInput(event.nativeEvent as InputEvent)) {
             traceInput('source:reconcile-ended-input')
             composing.current = false
             settle()
           }
-        }}
-        onChange={() => {
           if (!composing.current && !pending.current) flush.current()
         }}
         onCompositionStart={() => {
