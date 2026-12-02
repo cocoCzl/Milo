@@ -55,7 +55,7 @@ try {
       })
       const cdp = mode === 'profile' ? await page.context().newCDPSession(page) : null
       if (cdp) {
-        if (phaseProbe) await cdp.send('Performance.enable')
+        await cdp.send('Performance.enable')
         await cdp.send('Profiler.enable')
         await cdp.send('Profiler.setSamplingInterval', { interval: 1000 })
         await cdp.send('Profiler.start')
@@ -66,7 +66,7 @@ try {
           metrics: window.__miloMetrics ? structuredClone(window.__miloMetrics) : null,
           writes: window.__miloOutlineTest.writes.length,
         }))),
-        browser: phaseProbe
+        browser: cdp
           ? Object.fromEntries(
               (await cdp.send('Performance.getMetrics')).metrics
                 .filter(({ name }) =>
@@ -159,6 +159,10 @@ try {
       let cpu
       if (cdp) {
         const { profile } = await cdp.send('Profiler.stop')
+        await writeFile(
+          `${output}/editing-${label}-${sample}-r${run}.cpuprofile`,
+          JSON.stringify(profile),
+        )
         const byId = new Map(profile.nodes.map((n) => [n.id, n]))
         const times = new Map()
         for (let i = 0; i < profile.samples.length; i++) {
@@ -183,6 +187,7 @@ try {
         savedSHA256: createHash('sha256').update(saved).digest('hex'),
       }
       results.push(result)
+      await writeFile(`${output}/editing-${label}-${mode}-${sample}-r${run}.md`, saved)
       console.log(
         JSON.stringify({
           label,

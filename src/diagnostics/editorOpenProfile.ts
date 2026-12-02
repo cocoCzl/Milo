@@ -1,7 +1,13 @@
 import { createInputResponseProbe } from './inputResponseProbe'
 import type { MilkdownPlugin } from '@milkdown/ctx'
 import { createTimer } from '@milkdown/ctx'
-import { editorStateOptionsCtx, editorStateTimerCtx, ParserReady, parserCtx } from '@milkdown/core'
+import {
+  editorStateOptionsCtx,
+  editorStateTimerCtx,
+  ParserReady,
+  parserCtx,
+  remarkCtx,
+} from '@milkdown/core'
 import { Plugin } from '@milkdown/prose/state'
 import {
   bindProfileDocument,
@@ -18,6 +24,13 @@ export function createOpenProfilePlugin(profile: OpenProfile): MilkdownPlugin {
     ctx.record(wrapped).update(editorStateTimerCtx, (timers) => [...timers, wrapped])
     return async () => {
       await ctx.wait(ParserReady)
+      // Explicit profiling only. Keep the existing serializer state and remark
+      // processor; split its stringify cost from the inclusive conversion clock.
+      const remark = ctx.get(remarkCtx)
+      const stringify = remark.stringify
+      const measuredStringify: typeof stringify = (tree, file) =>
+        measureRuntime('markdown-remark-stringify', () => stringify.call(remark, tree, file))
+      remark.stringify = measuredStringify
       ctx.update(parserCtx, (parser) => (value) => {
         const doc = profileMeasure(profile, 'milkdown-parse', () => parser(value))
         if (doc) bindProfileDocument(doc, profile)
@@ -93,6 +106,7 @@ export function createOpenProfilePlugin(profile: OpenProfile): MilkdownPlugin {
       })
       ctx.done(wrapped)
       return () => {
+        if (remark.stringify === measuredStringify) remark.stringify = stringify
         ctx.clearTimer(wrapped)
       }
     }
