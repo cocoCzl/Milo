@@ -4,7 +4,14 @@
 
 Milo is a local-first Markdown editor for macOS. Write visually or edit the source while keeping ordinary Markdown files that work in other editors.
 
-The current local development version is **0.3.8 (unreleased)**; the available public download is **v0.3.0 Pre-release**. Local changes are not a published release.
+The current local development version is **0.3.9 (unreleased)**; the available public download is **v0.3.0 Pre-release**. Local changes are not a published release.
+
+This development version includes:
+
+- Grouped menus with semantic icons, more distinguishable long tabs, a sidebar Quick Open entry and a resizable outline.
+- Reuse of serializer matcher candidates within a single traversal through a versioned Milkdown patch. Fixed large-document browser samples showed lower Markdown conversion times; this does not establish improved input P95, elimination of all long tasks or native performance gains.
+
+The historical Chinese IME quit/save root cause remains undetermined, native performance has no before/after comparison, and the historical DMG packaging failure remains unresolved. See [Known issues](docs/KNOWN_ISSUES.md).
 
 ## Features
 
