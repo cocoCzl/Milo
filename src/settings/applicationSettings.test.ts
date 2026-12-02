@@ -30,6 +30,7 @@ describe('Application Settings', () => {
       recentFolders: [],
       sidebarVisible: true,
       sidebarWidth: 224,
+      outlineWidth: 288,
       startupSession: { activeDocumentPath: null, openDocumentPaths: [] },
     })
   })

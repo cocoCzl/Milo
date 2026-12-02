@@ -1,7 +1,16 @@
 import { DirectoryRows } from './directoryRows'
 import { WindowedDirectoryTree } from './WindowedDirectoryTree'
 import { appendDirectoryChildren } from './mergeDirectoryPage'
-import { ChevronRight, Eraser, FileText, Folder, FolderOpen, RefreshCw, X } from 'lucide-react'
+import {
+  ChevronRight,
+  Eraser,
+  FileText,
+  Folder,
+  FolderOpen,
+  RefreshCw,
+  Search,
+  X,
+} from 'lucide-react'
 import {
   useCallback,
   useLayoutEffect,
@@ -66,6 +75,8 @@ type FileSidebarProps = {
   recentFolders: string[]
   tree: MarkdownTreeNode | null
   width: number
+  quickOpenLabel?: string
+  onQuickOpen?: () => void
 }
 
 export function FileSidebar(props: FileSidebarProps) {
@@ -97,6 +108,8 @@ function FileSidebarView({
   recentFolders,
   tree,
   width,
+  quickOpenLabel,
+  onQuickOpen,
 }: FileSidebarProps & { stateStore: SidebarStateStore }) {
   const [viewState] = useState(() => stateStore.folder(folder))
   const [rows] = useState(() => new DirectoryRows(folder ?? ''))
@@ -157,7 +170,7 @@ function FileSidebarView({
   return (
     <aside
       ref={sidebarRef}
-      className="file-sidebar"
+      className={`file-sidebar${onQuickOpen ? ' file-sidebar--quick-open' : ''}`}
       aria-label={copy.currentFolder}
       style={{ width }}
     >
@@ -169,6 +182,20 @@ function FileSidebarView({
           <strong>Milo</strong>
         </span>
       </header>
+      {onQuickOpen ? (
+        <button
+          type="button"
+          tabIndex={0}
+          className="file-sidebar__quick-open"
+          aria-label={quickOpenLabel}
+          aria-keyshortcuts="Meta+P Control+P"
+          onClick={onQuickOpen}
+        >
+          <Search aria-hidden="true" size={14} />
+          <span>{quickOpenLabel}</span>
+          <kbd aria-hidden="true">⌘P</kbd>
+        </button>
+      ) : null}
       <div
         className="file-sidebar__body"
         ref={scrollRef}

@@ -46,6 +46,7 @@ describe('useApplicationSettings', () => {
         recentFolders: [],
         sidebarVisible: true,
         sidebarWidth: 224,
+        outlineWidth: 288,
         startupSession: { activeDocumentPath: null, openDocumentPaths: [] },
       }),
     )
@@ -76,6 +77,7 @@ describe('useApplicationSettings', () => {
       recentFolders: [],
       sidebarVisible: true,
       sidebarWidth: 224,
+      outlineWidth: 288,
       startupSession: { activeDocumentPath: null, openDocumentPaths: [] },
     })
     await waitFor(() =>
@@ -163,7 +165,11 @@ describe('useApplicationSettings', () => {
     const hook = renderHook(() => useApplicationSettings())
     await waitFor(() => expect(hook.result.current.isLoading).toBe(false))
     await act(async () => {
-      hook.result.current.updateWorkspaceSettings({ sidebarWidth: 280, recentFiles: ['/a.md'] })
+      hook.result.current.updateWorkspaceSettings({
+        sidebarWidth: 280,
+        outlineWidth: 360,
+        recentFiles: ['/a.md'],
+      })
       hook.result.current.updateWorkspaceSettings((current) => ({
         sidebarVisible: !current.sidebarVisible,
       }))
@@ -179,6 +185,7 @@ describe('useApplicationSettings', () => {
     expect(settingsBoundary.save).toHaveBeenLastCalledWith(
       expect.objectContaining({
         sidebarWidth: 280,
+        outlineWidth: 360,
         sidebarVisible: true,
         recentFiles: ['/b.md', '/a.md'],
       }),
@@ -278,6 +285,7 @@ describe('useApplicationSettings', () => {
         recentFolders: ['/notes'],
         sidebarVisible: false,
         sidebarWidth: 280,
+        outlineWidth: 288,
         startupSession: { activeDocumentPath: '/notes/a.md', openDocumentPaths: ['/notes/a.md'] },
       }),
     )

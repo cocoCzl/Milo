@@ -26,12 +26,16 @@ export type ApplicationSettings = {
   recentFolders: string[]
   sidebarVisible: boolean
   sidebarWidth: number
+  outlineWidth: number
   startupSession: StartupSession
 }
 
 export const SIDEBAR_DEFAULT_WIDTH = 224
 export const SIDEBAR_MIN_WIDTH = 208
 export const SIDEBAR_MAX_WIDTH = 320
+export const OUTLINE_DEFAULT_WIDTH = 288
+export const OUTLINE_MIN_WIDTH = 240
+export const OUTLINE_MAX_WIDTH = 480
 
 export const defaultApplicationSettings: ApplicationSettings = {
   settingsVersion: 5,
@@ -47,6 +51,7 @@ export const defaultApplicationSettings: ApplicationSettings = {
   recentFolders: [],
   sidebarVisible: true,
   sidebarWidth: SIDEBAR_DEFAULT_WIDTH,
+  outlineWidth: OUTLINE_DEFAULT_WIDTH,
   startupSession: { activeDocumentPath: null, openDocumentPaths: [] },
 }
 
@@ -78,6 +83,11 @@ export function clampInterfaceZoom(zoom: number): number {
 
 export function clampSidebarWidth(width: number): number {
   return Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, Math.round(width)))
+}
+
+export function clampOutlineWidth(width: number): number {
+  if (!Number.isFinite(width)) return OUTLINE_DEFAULT_WIDTH
+  return Math.min(OUTLINE_MAX_WIDTH, Math.max(OUTLINE_MIN_WIDTH, Math.round(width)))
 }
 
 export function normalizeAppearancePreference(value: unknown): AppearancePreference {

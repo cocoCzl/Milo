@@ -97,6 +97,7 @@ pub struct ApplicationSettings {
     pub recent_folders: Vec<String>,
     pub sidebar_visible: bool,
     pub sidebar_width: u16,
+    pub outline_width: u16,
     pub startup_session: StartupSession,
 }
 
@@ -116,6 +117,7 @@ impl Default for ApplicationSettings {
             recent_folders: Vec::new(),
             sidebar_visible: true,
             sidebar_width: 224,
+            outline_width: 288,
             startup_session: StartupSession::default(),
         }
     }
@@ -127,6 +129,7 @@ impl ApplicationSettings {
         self.document_zoom = self.document_zoom.clamp(80, 160);
         self.interface_zoom = self.interface_zoom.clamp(90, 140);
         self.sidebar_width = self.sidebar_width.clamp(208, 320);
+        self.outline_width = self.outline_width.clamp(240, 480);
         self.recent_files.truncate(12);
         self.recent_folders.truncate(8);
         self.startup_session
@@ -284,6 +287,7 @@ mod tests {
             recent_folders: vec!["/tmp/milo".to_owned()],
             sidebar_visible: false,
             sidebar_width: 280,
+            outline_width: 360,
             startup_session: StartupSession {
                 active_document_path: Some("/tmp/milo/note.md".to_owned()),
                 open_document_paths: vec!["/tmp/milo/note.md".to_owned()],
@@ -300,6 +304,7 @@ mod tests {
         ));
         assert_eq!(restored.document_zoom, 140);
         assert_eq!(restored.interface_zoom, 120);
+        assert_eq!(restored.outline_width, 360);
         assert!(matches!(
             restored.document_font_style,
             DocumentFontStyle::Serif
@@ -355,9 +360,26 @@ mod tests {
             .unwrap();
             let normalized = read_settings(&settings_path).unwrap();
             assert_eq!(normalized.sidebar_width, expected);
+            assert_eq!(normalized.outline_width, 288);
             write_settings(&settings_path, &normalized).unwrap();
             assert_eq!(
                 read_settings(&settings_path).unwrap().sidebar_width,
+                expected
+            );
+        }
+
+        for (stored, expected) in [(120, 240), (360, 360), (900, 480)] {
+            fs::write(
+                &settings_path,
+                format!(r#"{{"settingsVersion":5,"sidebarWidth":280,"outlineWidth":{stored}}}"#),
+            )
+            .unwrap();
+            let normalized = read_settings(&settings_path).unwrap();
+            assert_eq!(normalized.sidebar_width, 280);
+            assert_eq!(normalized.outline_width, expected);
+            write_settings(&settings_path, &normalized).unwrap();
+            assert_eq!(
+                read_settings(&settings_path).unwrap().outline_width,
                 expected
             );
         }

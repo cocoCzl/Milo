@@ -46,7 +46,7 @@ MILO_OUTLINE_ARTIFACTS=/private/tmp/milo-browser-check npm run test:browser
 MILO_OUTLINE_ARTIFACTS=/private/tmp/milo-browser-check-webkit MILO_BROWSER=webkit npm run test:browser
 ```
 
-其余交互脚本按受影响功能选择，名称与 CI 保持一致。`tests/fixtures/outline-long.md` 和源码内 fixtures 是合成回归材料，应保留。`npm run test:performance` 提供浏览器开发样本，不是原生性能预算签核。
+其余交互脚本按受影响功能选择，名称与 CI 保持一致。 `test-navigation-ui-browser.mjs` 覆盖菜单图标／分组、长标签、侧栏 Quick Open、独立大纲滚动与指针／键盘调宽，在三主题、90%/120%/140% 界面缩放及 1600/1150/720px 窗口下运行；另检查未保存内容、视图身份、撤销／重做、保存及同名文件提示。两个浏览器引擎均纳入 CI，截图和 JSON 写入 `MILO_OUTLINE_ARTIFACTS` 指定的仓库外目录。`tests/fixtures/outline-long.md` 和源码内 fixtures 是合成回归材料，应保留。`npm run test:performance` 提供浏览器开发样本，不是原生性能预算签核。
 
 ## 编辑与交互约束
 

@@ -7,6 +7,7 @@ import {
   clampDocumentZoom,
   clampInterfaceZoom,
   clampSidebarWidth,
+  clampOutlineWidth,
   defaultApplicationSettings,
   loadApplicationSettings,
   normalizeAppearancePreference,
@@ -25,7 +26,12 @@ import {
 
 type WorkspaceSettings = Pick<
   ApplicationSettings,
-  'currentFolder' | 'recentFiles' | 'recentFolders' | 'sidebarVisible' | 'sidebarWidth'
+  | 'currentFolder'
+  | 'recentFiles'
+  | 'recentFolders'
+  | 'sidebarVisible'
+  | 'sidebarWidth'
+  | 'outlineWidth'
 >
 
 export function useApplicationSettings() {
@@ -182,6 +188,7 @@ function normalizeSettings(settings: ApplicationSettings): ApplicationSettings {
     documentZoom: clampDocumentZoom(merged.documentZoom),
     interfaceZoom: clampInterfaceZoom(merged.interfaceZoom),
     sidebarWidth: clampSidebarWidth(merged.sidebarWidth),
+    outlineWidth: clampOutlineWidth(merged.outlineWidth),
     recentFiles: merged.recentFiles.slice(0, 12),
     recentFolders: merged.recentFolders.slice(0, 8),
     startupSession: {

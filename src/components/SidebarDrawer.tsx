@@ -9,6 +9,7 @@ export function SidebarDrawer({
   closeLabel,
   container,
   children,
+  onClosed,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -16,6 +17,7 @@ export function SidebarDrawer({
   closeLabel: string
   container: HTMLElement | null
   children: ReactNode
+  onClosed?: () => boolean
 }) {
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
@@ -26,6 +28,7 @@ export function SidebarDrawer({
           aria-describedby={undefined}
           onCloseAutoFocus={(event) => {
             event.preventDefault()
+            if (onClosed?.()) return
             document.querySelector<HTMLButtonElement>('.application-bar__sidebar-toggle')?.focus()
           }}
         >

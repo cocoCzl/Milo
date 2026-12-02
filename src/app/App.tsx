@@ -11,6 +11,7 @@ import { openExternalLink } from '../file-system/externalLink'
 import { listenForNativeClose, createNativeCloseHandler } from '../hooks/nativeClose'
 import {
   FileText,
+  Copy,
   Focus,
   FolderOpen,
   FolderTree,
@@ -31,6 +32,7 @@ import {
 } from 'react'
 
 import { ApplicationMoreMenu } from '../components/ApplicationMoreMenu'
+import { DocumentTabName } from '../components/DocumentTabName'
 import { directoryBrowseError } from '../file-system/directoryBrowseError'
 import { SidebarDrawer } from '../components/SidebarDrawer'
 import { FileSidebar } from '../components/FileSidebar'
@@ -38,6 +40,8 @@ import { SidebarStateStore, directoryRootPreview } from '../components/sidebarSt
 import { IconButton } from '../components/IconButton'
 import { ModeSwitch } from '../components/ModeSwitch'
 import { OutlineToggle } from '../components/OutlineToggle'
+import { OutlineResizeHandle } from '../components/OutlineResizeHandle'
+import { OUTLINE_DEFAULT_WIDTH, OUTLINE_MAX_WIDTH } from '../settings/applicationSettings'
 import { PreferencesDialog } from '../components/PreferencesDialog'
 import { Tooltip } from '../components/Tooltip'
 import {
@@ -179,6 +183,7 @@ export function App() {
   >([])
   const navigationToken = useRef(0)
   const quickReturnFocus = useRef<HTMLElement | null>(null)
+  const quickOpenedFromSidebar = useRef(false)
   const [preferencesOpen, setPreferencesOpen] = useState(false)
   const [sidebarStateStore] = useState(() => new SidebarStateStore())
   const [folderTree, setFolderTree] = useState<MarkdownTreeNode | null>(null)
@@ -195,6 +200,9 @@ export function App() {
   >({})
   const [outlineOpen, setOutlineOpen] = useState<Partial<Record<number, boolean>>>({})
   const [outlineLayout, setOutlineLayout] = useState<'inline' | 'drawer'>('drawer')
+  const [outlineMaxWidth, setOutlineMaxWidth] = useState(OUTLINE_MAX_WIDTH)
+  const [outlineWidthPreview, setOutlineWidthPreview] = useState<number | null>(null)
+  const outlineWidth = Math.min(settings.outlineWidth, outlineMaxWidth)
   const [sidebarResponsiveHidden, setSidebarResponsiveHidden] = useState(
     () =>
       typeof window.matchMedia === 'function' &&
@@ -400,20 +408,28 @@ export function App() {
   useEffect(() => {
     const documentStage = documentStageRef.current
     if (!documentStage) return
-    const update = () =>
+    const update = () => {
+      // Reserve a readable article and its existing block-control rail. Larger
+      // interface text needs more space before navigation becomes an inline rail.
+      const available =
+        documentStage.clientWidth - Math.max(760, (640 * settings.interfaceZoom) / 100) - 102
+      setOutlineMaxWidth(
+        Math.min(OUTLINE_MAX_WIDTH, Math.max(OUTLINE_DEFAULT_WIDTH, Math.floor(available))),
+      )
       setOutlineLayout((current) => {
         // This is the actual column left after the resizable sidebar, rather
         // than the browser viewport.  It needs room for the editor rail, a
         // readable article and the inline navigation column.
-        const next = documentStage.clientWidth >= 1150 ? 'inline' : 'drawer'
+        const next = available >= OUTLINE_DEFAULT_WIDTH ? 'inline' : 'drawer'
         return current === next ? current : next
       })
+    }
     update()
     if (!window.ResizeObserver) return undefined
     const observer = new ResizeObserver(update)
     observer.observe(documentStage)
     return () => observer.disconnect()
-  }, [])
+  }, [settings.interfaceZoom])
 
   useEffect(() => {
     const stage = documentStageRef.current
@@ -479,6 +495,7 @@ export function App() {
     '--ui-font-sm': `${Number((11 * (settings.interfaceZoom / 100)).toFixed(2))}px`,
     '--ui-font-xs': `${Number((10 * (settings.interfaceZoom / 100)).toFixed(2))}px`,
     '--sidebar-width': `${settings.sidebarWidth}px`,
+    '--outline-width': `${outlineLayout === 'inline' ? (outlineWidthPreview ?? outlineWidth) : settings.outlineWidth}px`,
   } as CSSProperties
 
   useEffect(() => {
@@ -701,6 +718,14 @@ export function App() {
       })
   }
   const quickChoosing = useRef(false)
+  const focusActiveDocument = () => {
+    const panel = document.getElementById(`document-panel-${session.getActiveTabId()}`)
+    panel
+      ?.querySelector<HTMLElement>(
+        '.source-editor:not([hidden]) textarea, .document-view-host:not([hidden]) .ProseMirror',
+      )
+      ?.focus()
+  }
   const openQuick = async () => {
     if (quickOpen || quickChoosing.current || preferencesOpen || session.closePending) return
     quickChoosing.current = true
@@ -868,6 +893,8 @@ export function App() {
       tree={folderTree}
       folderError={folderError}
       width={settings.sidebarWidth}
+      quickOpenLabel={copy.quickOpen}
+      onQuickOpen={() => void openQuick()}
       onChooseFolder={() => void chooseCurrentFolder()}
       onRetryFolder={() => setFolderReload((version) => version + 1)}
       onClearRecent={clearRecent}
@@ -915,13 +942,13 @@ export function App() {
           onClose={() => setQuickOpen(false)}
           onClosed={(opened) => {
             if (opened) {
+              if (sidebarResponsiveHidden && sidebarDrawerOpen) {
+                quickOpenedFromSidebar.current = true
+                setSidebarDrawerOpen(false)
+                return
+              }
               if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return
-              const panel = document.getElementById(`document-panel-${session.getActiveTabId()}`)
-              panel
-                ?.querySelector<HTMLElement>(
-                  '.source-editor:not([hidden]) textarea, .document-view-host:not([hidden]) .ProseMirror',
-                )
-                ?.focus()
+              focusActiveDocument()
             } else {
               const target = quickReturnFocus.current
               if (target?.isConnected) focusEditorElement(target)
@@ -959,6 +986,7 @@ export function App() {
                     tabIndex={tab.id === session.activeTabId ? 0 : -1}
                     aria-selected={tab.id === session.activeTabId}
                     aria-controls={`document-panel-${tab.id}`}
+                    aria-label={`${displayDocumentTitle(tab, copy)}${session.tabs.some((other) => other.id !== tab.id && other.document.title === tab.document.title) && tab.document.path ? ` ${tab.document.path.split('/').slice(-2, -1)[0]}` : ''}`}
                     title={tab.document.path ?? copy.untitled}
                     onClick={() => selectTab(tab.id)}
                     onKeyDown={(event) => {
@@ -1004,7 +1032,7 @@ export function App() {
                       {tab.document.isDirty ? '•' : ''}
                     </span>
                     <span className="document-tab__title">
-                      {displayDocumentTitle(tab, copy)}
+                      <DocumentTabName title={displayDocumentTitle(tab, copy)} />
                       {session.tabs.some(
                         (other) =>
                           other.id !== tab.id && other.document.title === tab.document.title,
@@ -1146,6 +1174,7 @@ export function App() {
                   ? [
                       {
                         label: copy.revealInFinder,
+                        icon: <FolderOpen aria-hidden="true" size={15} />,
                         onSelect: () => {
                           const path = activeTab.document.path!
                           void revealItemInDir(path).catch((reason) =>
@@ -1155,6 +1184,7 @@ export function App() {
                       },
                       {
                         label: copy.copyFilePath,
+                        icon: <Copy aria-hidden="true" size={15} />,
                         onSelect: () => {
                           const path = activeTab.document.path!
                           void (
@@ -1168,14 +1198,22 @@ export function App() {
                       },
                     ]
                   : []),
+              ]}
+              layoutActions={[
                 {
                   label: sidebarVisible ? copy.hideSidebar : copy.showSidebar,
+                  icon: sidebarVisible ? (
+                    <PanelLeftClose aria-hidden="true" size={15} />
+                  ) : (
+                    <PanelLeftOpen aria-hidden="true" size={15} />
+                  ),
                   onSelect: toggleSidebar,
                 },
                 ...(activeTabId !== null && !activeDocumentIsProtected
                   ? [
                       {
                         label: activeOutlineOpen ? copy.editor.closeOutline : copy.openOutline,
+                        icon: <ListTree aria-hidden="true" size={15} />,
                         onSelect: () =>
                           setOutlineOpen((current) => ({
                             ...current,
@@ -1188,6 +1226,8 @@ export function App() {
                   ? [
                       {
                         label: focusMode ? copy.exitFocusMode : copy.enterFocusMode,
+                        icon: <Focus aria-hidden="true" size={15} />,
+                        shortcut: '⇧⌘F',
                         onSelect: toggleFocusMode,
                       },
                     ]
@@ -1221,6 +1261,13 @@ export function App() {
           label={copy.sidebar.currentFolder}
           closeLabel={copy.hideSidebar}
           container={preferencesDialogMount}
+          onClosed={() => {
+            if (!quickOpenedFromSidebar.current) return false
+            quickOpenedFromSidebar.current = false
+            if (!document.querySelector('[role="dialog"], [role="alertdialog"]'))
+              focusActiveDocument()
+            return true
+          }}
         >
           {sidebarContent}
         </SidebarDrawer>
@@ -1326,7 +1373,15 @@ export function App() {
             ref={setOutlineInlineMount}
             className="outline-inline-layer"
             hidden={focusMode || outlineLayout !== 'inline' || !activeTab || !activeOutlineOpen}
-          />
+          >
+            <OutlineResizeHandle
+              label={copy.outlineWidth}
+              width={outlineWidthPreview ?? outlineWidth}
+              maxWidth={outlineMaxWidth}
+              onPreview={setOutlineWidthPreview}
+              onCommit={(outlineWidth) => updateWorkspaceSettings({ outlineWidth })}
+            />
+          </div>
           {/* Keep the drawer portal in the non-scrolling document-area layer.
               WKWebView can expose a root-grid overlay in the AX tree without
               reliably painting it above the document-stage compositor. */}

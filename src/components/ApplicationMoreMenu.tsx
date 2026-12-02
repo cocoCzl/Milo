@@ -1,8 +1,9 @@
 import { FolderOpen, FolderTree, Save, Settings2 } from 'lucide-react'
-import { ActionMenu } from './ActionMenu'
+import { ActionMenu, type MenuAction } from './ActionMenu'
 
 type ApplicationMoreMenuProps = {
-  fileActions?: { label: string; onSelect: () => void }[]
+  fileActions?: MenuAction[]
+  layoutActions?: MenuAction[]
   dismissed?: boolean
   labels: {
     more: string
@@ -26,6 +27,7 @@ type ApplicationMoreMenuProps = {
 export function ApplicationMoreMenu({
   dismissed = false,
   fileActions = [],
+  layoutActions = [],
   labels,
   onOpen,
   onOpenFolder,
@@ -56,19 +58,19 @@ export function ApplicationMoreMenu({
           icon: <Save aria-hidden="true" size={15} />,
           shortcut: shortcuts.saveAs,
           disabled: saveAsDisabled,
-          separatorBefore: true,
           onSelect: onSaveAs,
         },
+        ...fileActions,
+        ...layoutActions.map((action, index) => ({
+          ...action,
+          separatorBefore: index === 0,
+        })),
         {
           label: labels.settings,
           icon: <Settings2 aria-hidden="true" size={15} />,
           separatorBefore: true,
           onSelect: onOpenSettings,
         },
-        ...fileActions.map((action) => ({
-          ...action,
-          icon: <FolderOpen aria-hidden="true" size={15} />,
-        })),
       ]}
     />
   )

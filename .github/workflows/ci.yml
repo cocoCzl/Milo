@@ -53,6 +53,7 @@ jobs:
           node scripts/test-close-recovery-browser.mjs
           node scripts/test-ui-polish-browser.mjs
           node scripts/test-sidebar-toolbar-browser.mjs
+          node scripts/test-navigation-ui-browser.mjs
           node scripts/test-tab-input-browser.mjs
           node scripts/test-code-header-browser.mjs
           node scripts/test-audit-browser.mjs
@@ -72,6 +73,7 @@ jobs:
           node scripts/test-tab-input-browser.mjs
           node scripts/test-quick-open-browser.mjs
           node scripts/test-sidebar-toolbar-browser.mjs
+          node scripts/test-navigation-ui-browser.mjs
           node scripts/test-code-header-browser.mjs
           node scripts/test-audit-browser.mjs
           node scripts/test-serialization-reuse-browser.mjs

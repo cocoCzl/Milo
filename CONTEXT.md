@@ -33,7 +33,7 @@ A public GitHub project distributed under GPL-3.0, so redistributed derivative v
 _Avoid_: proprietary freeware, permissive-license project
 
 **File Tree**:
-The sidebar representation of the Current Folder that shows only directories and Markdown documents with `.md` or `.markdown` extensions. Other local resources remain available through document-relative references but are not tree entries. Pure-file sibling listings above 400 loaded entries render a viewport window with bounded overscan and a pinned focused row; mixed directory trees retain recursive rendering. Arrow keys, Home/End and Page Up/Down traverse loaded virtual rows without replacing pagination, snapshot validation or retry state.
+The sidebar representation of the Current Folder that shows only directories and Markdown documents with `.md` or `.markdown` extensions. Other local resources remain available through document-relative references but are not tree entries. Files, directories, loading, error and continuation rows share a viewport window with bounded overscan and a pinned focused row. Directory controllers retain paging, expansion and request state when their rows leave the viewport. Arrow keys, Home/End and Page Up/Down traverse loaded rows without replacing pagination, snapshot validation or retry state.
 _Avoid_: file browser, asset browser
 
 **Semantic Paste**:
@@ -135,11 +135,11 @@ A quiet, transient indicator near a document-tab title for a pending or in-progr
 _Avoid_: always-visible save status, silent write failure
 
 **Sidebar Layout**:
-The adjustable File Tree sidebar, initially about 240 px wide, remains separate from the writing workspace. On wide windows, the centered reading column has contextual block controls and a generated Document Outline to the right. At 900 px and below the sidebar toggle opens a modal file drawer with Escape dismissal and focus restoration, independently of the saved wide-window sidebar preference. Auxiliary rails collapse responsively and disappear in Focus Mode.
+The adjustable File Tree sidebar, initially about 240 px wide, remains separate from the writing workspace. On wide windows, the centered reading column has contextual block controls and a generated Document Outline to the right. At 900 px and below the sidebar toggle opens a modal file drawer with Escape dismissal and focus restoration, independently of the saved wide-window sidebar preference. Auxiliary rails collapse responsively and disappear in Focus Mode. The sidebar offers a labelled Quick Open entry with Cmd+P, using the same folder selection, scan and cancellation flow as the shortcut.
 _Avoid_: fixed-width navigator, permanent inspector, cramped three-column layout
 
 **Document Outline**:
-A read-only navigation rail generated from the current document's Markdown headings, with section folding, a persisted maximum depth (initially 3), and an independently hideable inline rail. It updates as headings change. Choosing a heading scrolls the document without moving its editing selection; the chosen section stays active near the document bottom until deliberate scrolling or editing navigation. It stores no private navigation metadata in the document.
+A read-only navigation rail generated from the current document's Markdown headings, with section folding, a persisted maximum depth (initially 3), and an independently hideable inline rail. It updates as headings change. Choosing a heading scrolls the document without moving its editing selection; the chosen section stays active near the document bottom until deliberate scrolling or editing navigation. Long titles display up to two lines with full-title hints. The inline rail can be resized with a pointer or arrow keys (Shift for larger steps, Home/End for limits); its preferred width is persisted from 240 to 480 px. Available document space and interface zoom bound the effective inline width before switching to the drawer. It stores no private navigation metadata in the document.
 _Avoid_: manually maintained table of contents, document database
 
 **MVP Command Access**:

@@ -382,8 +382,8 @@ describe('application shell foundation', () => {
     ])
       declarations(`.editor-outline__row--level-${level}`, { '--outline-indent': padding })
     declarations('.editor-outline__item span', {
-      'text-overflow': 'ellipsis',
-      'white-space': 'nowrap',
+      '-webkit-line-clamp': '2',
+      'overflow-wrap': 'anywhere',
     })
   })
 
