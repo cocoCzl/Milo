@@ -2,6 +2,10 @@
 
 Milo 使用 React、TypeScript、Milkdown/ProseMirror 和 Tauri/Rust。领域术语、文件语义、隐私及安全保存契约见根目录 [CONTEXT.md](../CONTEXT.md)；当前用户限制见[已知问题](KNOWN_ISSUES.md)。
 
+## 工作分支约束
+
+本项目由维护者本人独立开发，所有工作必须在 `master` 分支完成。禁止创建或使用其他开发分支，也不得通过 worktree 另开开发分支。保留已有修改与提交历史；推送和发布仍须维护者明确授权。
+
 ## 环境与启动
 
 需要 macOS、Node.js 24、稳定版 Rust、Xcode Command Line Tools；发布构建另需两个 macOS Rust target。按锁文件安装，不在无关任务中升级依赖。
