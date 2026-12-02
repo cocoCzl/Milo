@@ -127,7 +127,7 @@ The first release requires keyboard-reachable commands, labelled icon controls, 
 _Avoid_: mouse-only editor, visual-only controls
 
 **Performance Budget**:
-The MVP targets an editable empty document within 1.5 seconds median, opening a roughly 1 MB Markdown file within one second, at most 200 MB while idle on a 16 GB Apple Silicon Mac, and a universal `.dmg` no larger than 100 MB. These are acceptance targets, not guarantees for the current development version. The general memory target has not been met; actual-access and editing runs do not establish stable memory improvement. Deferred rendering extensions stay out of the startup path. See [Known issues](docs/KNOWN_ISSUES.md) and the [review summary](docs/REVIEW_SUMMARY.md) for evidence limits.
+The MVP targets an editable empty document within 1.5 seconds median, opening a roughly 1 MB Markdown file within one second, at most 200 MB while idle on a 16 GB Apple Silicon Mac, and a universal `.dmg` no larger than 100 MB. These are acceptance targets, not guarantees for the current development version. The general memory target has not been met; actual-access and editing runs do not establish stable memory improvement. Deferred rendering extensions stay out of the startup path. See [Known issues](docs/KNOWN_ISSUES.md) for evidence limits and the [development guide](docs/DEVELOPMENT.md) for measurement methods.
 _Avoid_: subjective lightweight claim, eager extension loading
 
 **Save Feedback**:

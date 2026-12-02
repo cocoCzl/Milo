@@ -74,40 +74,53 @@ MILO_OUTLINE_ARTIFACTS=/private/tmp/milo-browser-check-webkit MILO_BROWSER=webki
 
 正常构建、显式 `diagnostics` 构建、浏览器模拟 IPC 与真人输入法结果分别标注。诊断默认关闭；输入文本只允许记录明确限定的隔离合成文件，日志可能改变竞态时序。失败定位需把退出请求、composition/input、文档/EditorState、快照版本、写入及批准退出关联起来；合成事件或单次诊断成功不能证明真人问题已修复，必要的原始失败证据保留在仓库外，不被后续成功覆盖。
 
-已有工具接受显式路径，不默认扫描用户文件：
+## 当前架构与维护边界
+
+### 目录树
+
+`DirectoryListing`／`TreeBranch` 持有分页、快照、请求代次、错误、展开和刷新状态；`DirectoryRows` 按挂载控制器的状态生成展开行。`WindowedDirectoryTree` 只限制行 DOM，滚出视口不卸载目录控制器或重新读取目录。文件、目录、加载、错误及续页行共用窗口层；辅助行自然测高，不截断详情。逻辑行和已展开控制器仍随已加载数据增长，不能据 DOM 数量推断内存已达标。
+
+侧栏缓存保留 8 个文件夹、4,000 项／4 MiB 页及 512 条展开记录预算；折叠、隐藏与切回按原规则恢复，淘汰后从第一页读取。续页只在当次合并内用路径 Set 排除旧页已有项，不删除新页内部重复项，不绕过快照、排序、过滤、重试和迟到请求校验。行更新保留可见锚点及相对偏移；折叠时焦点返回父目录，离屏焦点行仍保留。方向键、Home/End、PageUp/PageDown 遍历完整已加载序列。
+
+### 发布、序列化与保存
+
+全文转换入口是 `MilkdownEditor` 的 `serializerCtx(doc)`（模型 → remark AST → Markdown）；会话层 `composeMarkdownDocument` 仅拼接 Front Matter 与正文。文档事务立即标脏，350 ms 空闲或持续编辑约 2 s 发布，选区／查找装饰不触发全文转换。`publishedDoc` 防止相同模型重复发布。
+
+每个编辑器只保留最近一次编辑模型／字符串，`Node.eq` 相等才复用；回到原始模型时返回原始 Markdown，不覆盖最近编辑结果，供重做复用。内容、结构、marks 或属性变化使缓存失效。缓存属于编辑器创建 effect，不跨标签或所有者共享；Edit／Read、未改动 Source 往返和 Save As 路径变化不重建所有者，实际 Source 修改、外部重载或重开则建立新边界。等值根仍须正常发布脏状态；不能拿可能滞后的会话 revision 作缓存键。等值检查最坏为 O(n)，未据此保证原生内存改善。
+
+自动保存沿用约 1 s 定时器及文档／revision 身份校验。仅自动保存使用 `flush({ deferPending: true })`：发布任务待执行且模型领先于已发布模型时返回 false，不转换、不取消原发布任务；正常发布后再安排保存。组合输入可能消耗发布定时器，因此不能只用模型身份一直拒绝。手动保存、另存为、关闭／退出、外部重读及写入后 flush 仍立即取得稳定模型。写入使用固定快照，写完检查最新编辑，不可误标已保存。上述时间是调度边界，阻塞或组合输入可推迟实际发布／落盘，不承诺最大落盘延迟。
+
+单次遍历内复用 matcher 候选列表的锁定依赖补丁由安装脚本校验，生命周期、失效、兼容限制及撤回步骤以[补丁说明](../patches/README.md)为准。不得改成无失效的永久缓存、按节点类型缓存命中，或绕过原匹配谓词与 marks 语义。
+
+### Source 与历史所有权
+
+Source 用稳定宿主持有原生 textarea；React 继续接收冒泡 input／composition，但自身内容发布不写 `value`／`defaultValue` 或重建字段，以免打断原生输入撤销分组。标签切换保留字段，模式进入同步及文档／editorVersion 所有权边界仍须校验。可视化单次／全部替换前后使用 `closeHistory`，每次替换是一项历史操作；Source 只有精确查找，没有 Replace All。引用块转换使用一项映射事务及一个撤销步骤，不能靠试探性应用插件状态判断选区。
+
+已访问编辑器保留历史和插件状态。Milkdown 7.22.1 的上下文追踪与销毁闭包绑定原始 EditorView，不能直接把 EditorState 移植到新视图后卸载旧视图。`tests/probes/viewLifecycle.ownership.test.ts` 覆盖所有权边界；任何后续回收设计都须统一上下文、销毁、NodeView、选区、滚动和异步任务，不丢弃历史来降低内存。
+
+## 诊断与必要复现入口
+
+普通构建不启用 `VITE_MILO_PROFILE`、`VITE_MILO_TECH_PROFILE`、`VITE_MILO_OPEN_PROBE`、`VITE_MILO_INPUT_TRACE`，Rust 默认 features 为空；`diagnostics`／`native-test` 仅用于显式隔离构建。诊断函数存在于包内不代表已启用。浏览器 harness 只模拟 IPC，不导入普通应用；实际磁盘与真人 IME 须独立验证。内存矩阵、AX、图片对照和中文退出保存调查已暂停，不自动恢复无明确触发条件的重复实验。
+
+| 用途                 | 维护入口（均在 `scripts/`）                                                                                                                                                                                                                                      |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 目录窗口化           | `test-directory-tree-browser.mjs`；`measure-windowed-tree.mjs LABEL`（旧 `measure-directory-navigation.mjs` 转发至同一入口）。`MILO_DIRECTORY_SCENARIOS` 选择场景。`measure-directory-merge.mjs MODE OUTPUT.json` 的 MODE 为 baseline 或 optimized，只测纯计算。 |
+| 结果复用与保存竞态   | `test-serialization-reuse-browser.mjs`；`measure-serialization-reuse.mjs LABEL MODE`。MODE 为 ordinary 或 profile；覆盖重做、保存中编辑、失败、Source 重建、冲突与重开。                                                                                         |
+| 持续输入与全文转换   | `measure-editing-response.mjs LABEL MODE`，MODE 同上；`performanceSamples.mjs` 生成固定样本，`MILO_EDITING_DOCUMENT` 指定小文档。                                                                                                                                |
+| 查找与 Source 历史   | `test-find-history-browser.mjs`；组件回归见 `src/editor/source/`、`src/editor/milkdown/` 和 `src/hooks/useDocumentSession.test.tsx`。                                                                                                                            |
+| 打开、资源与原生内存 | `measure-audit-browser.mjs`、`measure-editor-phases-browser.mjs`、`test-reclamation-browser.mjs`、`sample-native-memory.mjs`、`summarize-native-profile.mjs`；其余采样准备／矩阵／汇总脚本仍保留，仅手动选用。                                                   |
+
+浏览器回归按 CI 在 Chromium／WebKit 运行。先在独立终端启动匹配的构建预览，再运行需要的入口，例如：
 
 ```sh
-node scripts/summarize-native-profile.mjs /private/tmp/milo-profile.jsonl BUILD_ID
-node scripts/sample-native-memory.mjs baseline /private/tmp/milo-memory-baseline.json
-node scripts/sample-native-memory.mjs sample /private/tmp/milo-memory-baseline.json /private/tmp/Milo-validation.app /private/tmp/milo-memory-sample
+MILO_TEST_URL=http://127.0.0.1:1420 MILO_OUTLINE_ARTIFACTS=/private/tmp/milo-check node scripts/test-serialization-reuse-browser.mjs
+MILO_TEST_URL=http://127.0.0.1:1420 MILO_BROWSER=webkit MILO_OUTLINE_ARTIFACTS=/private/tmp/milo-check-webkit node scripts/test-find-history-browser.mjs
 ```
 
-内存 baseline 在启动隔离应用前采集；sample 只接受系统临时目录中明确指定的新进程 `.app`，进程归属有歧义时停止。比较使用相同构建配置、文件、访问顺序和静置时间，记录主进程及 WebKit 子进程，聚合 physical footprint 去重，不以进程 RSS 简单相加代替。没有完整输入终点或连续帧时，不推断首次可输入或无白屏。
+性能实验先固定样本及哈希、操作计划、构建配置与运行顺序；每组至少三次，普通／诊断分别报告。采样不得与编译或测试并行，保留全部有效结果至实验收口，后续按维护需要仅保留最小交接材料，构建和重复大产物可清理。输出使用明确的仓库外路径和不同 LABEL，避免覆盖；截图、日志、临时应用及内部报告不进入源码树，源码补丁、有效脚本和合成 fixture 应纳入 Git。
 
-截图、日志、原始采样、补丁、临时应用、内部报告和真实用户文件放在仓库外；现有 `.tmp/` 仅作为被忽略的临时输出。有效脚本、合成 fixture、产品资产与许可证保持在仓库中；忽略规则不能自动移除已跟踪内容。
+持续编辑测量使用 80 ms 外部按键计划、合成纯文本粘贴；小样本在 JSON 沿用 `development` 名称，必须报告实际输入字节／哈希。诊断阶段记录 CDP Layout／Style／Script、CPU profile及完整输出；`MILO_EDITING_PHASES=1` 是单轮独立布局归因。`markdown-remark-stringify` 包含在 `markdown-serialize` 内，两者不能相加，差值也不是独立测得的纯遍历时间。rAF 仅是可渲染机会，Long Tasks 只观察 ≥50 ms，模拟 IPC 不代表原生磁盘；完整字节输出与保存状态仍须核验。输入应命中正文并由最终模型／保存全文确认。
 
-正式打包、签名和发布授权见[发布指南](RELEASE.md)。
+原生内存 baseline 须在启动隔离应用前采集，按进程归属汇总 physical footprint 去重，不把 RSS 简单相加；采样最大值不是连续真实峰值。销毁计数和自然 finalizer 不保证已回收，缺少 finalizer 也不能证明泄漏，JS 堆不等于原生 footprint。不得强制 GC、重启 WebView 或丢弃历史换取数字。
 
-## 本次审查测量入口
-
-本阶段已收口：内存矩阵、AX、图片对照及内存策略变更均暂停，下列脚本仅供显式手动复现，不是待继续队列或普通发布入口。当前交付状态、场景收益和未验证项见[审查摘要](REVIEW_SUMMARY.md)。普通构建不启用 `VITE_MILO_PROFILE`、`VITE_MILO_TECH_PROFILE`、`VITE_MILO_OPEN_PROBE`、`VITE_MILO_INPUT_TRACE`，Rust 默认 features 为空；`diagnostics` 和 `native-test` 仅供明确选择的隔离构建。浏览器回归通过测试 harness 显式注入 IPC，不在应用构建中导入该 harness 或原生采样脚本。
-
-本轮全文序列化的触发链、有限结果复用、代价与验证边界见[序列化复用](SERIALIZATION_REUSE.md)。`measure-serialization-reuse.mjs LABEL ordinary|profile` 固定比较小文档与结构密集文档，要求显式仓库外输出和匹配的构建类型；`test-serialization-reuse-browser.mjs` 覆盖缓存结果经会话保存的竞态、失败、源码和冲突路径，纳入两引擎 CI。它们不会进入普通应用运行路径，也不恢复上述已收口实验。
-
-持续输入中的自动保存预检、阶段拆分、普通构建结果及保留的长任务限制见[持续编辑响应](EDITING_RESPONSE.md)。`measure-editing-response.mjs LABEL ordinary|profile` 使用固定文档、80 ms 外部按键计划及模拟 IPC；可用 `MILO_EDITING_DOCUMENT` 固定起点文档，`MILO_EDITING_PHASES=1` 另取单轮结构样本的布局归因。该入口仅显式运行，不代表原生或真人验收。
-
-该测量入口在诊断组的每轮操作中记录 CDP Layout／Style／Script 差值，并保留原始 `.cpuprofile`；`markdown-remark-stringify` 是全文转换内部的 remark 输出阶段，不能与包含它的 `markdown-serialize` 相加，两者差值也不是独立测得的纯模型遍历耗时。普通组不启用这些诊断探针。两组均保留每轮最终完整 Markdown 与哈希，便于逐字节比较和全文语义核验。固定输入应与 JSON 一起保存；自定义小样本沿用入口内部的 `development` 名称，报告应写实际字节数与哈希。不同构建／阶段归因实验使用不同 LABEL，避免覆盖原始 CPU 文件。性能采样期间不得并行编译或运行测试。
-
-`measure-audit-browser.mjs` 用普通生产前端比较 1/5/20 标签、1 MB 普通与结构密集文档及超长代码块，记录读取数、DOM、JS 堆和输入到连续帧的耗时。输入必须命中正文字符，并由保存后的 Markdown 核验已进入模型；点到编辑器外层的 DOM 输入不是有效样本。通过 `MILO_TEST_URL` 指定普通生产预览地址；JS 堆不是原生 physical footprint。`measure-sidebar-renders-browser.mjs` 是开发版组件更新和大目录诊断。目录控制器仍持有页、错误、展开和请求代次；文件、目录、加载、错误与续页行由统一窗口层呈现。滚出视口不卸载目录控制器；折叠、侧栏隐藏和缓存恢复仍沿用原规则。详见[目录窗口化](DIRECTORY_WINDOWING.md)。原生内存以独立进程的已采样快照为准，未连续采样时不得把所见最大值写成真实峰值；关闭标签后的回收需单独记录。`measure-editor-phases-browser.mjs` 只用于显式 `VITE_MILO_PROFILE=1` 的辅助诊断，分开观察高亮和全文序列化。`test-audit-browser.mjs` 覆盖三主题窄窗抽屉、标签、查找替换与撤销；原有浏览器回归仍需运行。这些脚本支持已有的 `MILO_OUTLINE_ARTIFACTS`，原始输出放在仓库外。
-
-目录续页的路径 Set 仅在单次合并内存在：保留旧页对象和顺序，只排除旧页已有的路径，不额外删除新页内部重复项。快照校验和请求代次检查仍在合并之前执行，不以独立路径缓存绕过现有预算。`measure-directory-merge.mjs baseline|optimized OUTPUT.json` 测量 Node/V8 中原表达式／实际生产合并函数的纯计算；`MILO_TEST_URL=生产预览地址 MILO_OUTLINE_ARTIFACTS=仓库外目录 node scripts/measure-directory-navigation.mjs LABEL` 测量 1,000／10,000 纯文件、混合目录和 110 个分支展开的三轮模拟 IPC 交互，记录累计加载、DOM、五段滚动到两帧及键盘定位。可用 `MILO_DIRECTORY_SCENARIOS=files-1000,files-10000,mixed,nested` 选择既定场景。累计耗时包含自动化、React 和布局，不能当作文件系统或磁盘耗时。旧入口现转发到支持窗口化的测量器，输出改为 `tree-LABEL.json`；当前对照使用 `measure-windowed-tree.mjs LABEL`，同样要求显式指定生产预览地址和仓库外输出目录。`test-directory-tree-browser.mjs` 验证混合树、辅助行、嵌套键盘导航、焦点保留、滚动锚点、三主题、90%/140% 和抽屉；两个浏览器引擎均纳入 CI。
-
-当前机器的 Rust 1.94.1 与 macOS 链接工具在剥离过程宏符号时曾生成 dyld 拒绝加载的 LINKEDIT。若遇到 `can't find crate` 且直接加载对应 dylib 报 `mis-aligned LINKEDIT string pool`，本地验证可显式设 `CARGO_PROFILE_RELEASE_STRIP=none`（测试／开发配置对应 `CARGO_PROFILE_DEV_STRIP=none CARGO_PROFILE_TEST_STRIP=none`），使用临时 `CARGO_TARGET_DIR`。这是测量环境记录，不修改项目发布配置，也不豁免任何质量门禁。
-
-### 已访问视图与关闭回收
-
-Milkdown 7.22.1 的 `MILKDOWN_STATE_TRACKER` 插件闭包更新原始上下文；内部 editor-view 清理闭包销毁最初创建的 EditorView。仅保存 EditorState 后直接移植到另一个视图，会使上下文仍指向旧视图，且 Milkdown 销毁不能释放新视图。`tests/probes/viewLifecycle.ownership.test.ts` 保留这两个生命周期约束。安全的后续方案需要先建立同一会话内可替换的视图所有者，统一上下文、销毁、NodeView 工厂、插件视图及 DOM 容器，再验证同一 EditorState 的历史、选区、滚动、异步任务和组合输入；不能直接增加卸载数量限制。
-
-`scripts/prepare-native-memory-run.mjs REVIEW_DIRECTORY BUILD-SCENARIO-COUNT-rN` 只准备独立的 `io.github.milo.audit.stage2` 设置和临时合成文件，拒绝覆盖已有试次；运行前关闭上一个测试进程。`native-memory-runner.mjs TEMP_APP.app RUN_DIRECTORY` 记录四类进程的 physical footprint，每个样本保留实际间隔和采样开销。默认目标间隔为 1 秒，包含采样耗时；最大值仅为采样最大值。`native-memory-matrix.mjs REVIEW_DIRECTORY` 顺序准备与启动 1/5/20 标签、四场景、三重复的普通构建，实际操作仍须通过原生界面完成并独立保存动作记录。关闭后的设置变化可启动 121 秒观察，但必须另外核验无文档界面，不能把进程终止当成保存或关闭验收。`summarize-memory-runs.mjs REVIEW_DIRECTORY` 从原始数据整理采样最大值及关闭后 30/60/120 秒快照；缺失、失败及部分核验试次须单独报告。
-
-`test-reclamation-browser.mjs` 必须使用显式 `VITE_MILO_PROFILE=1` 前端。它在模拟 IPC 下重复访问、编辑、关闭，核对资源销毁与监听，并观察自然 FinalizationRegistry 回调；不请求 GC。已销毁不等于已回收，未收到 finalizer 不等于泄漏；浏览器 JS 对象回收也不能解释原生 WebKit/GPU 缓存。普通 Release 不注册这些回收探针。
+当前机器的 Rust 1.94.1／macOS 链接工具曾在剥离过程宏符号时生成无效 LINKEDIT。只有在 `can't find crate` 且直接加载 dylib 报 `mis-aligned LINKEDIT string pool` 时，可在隔离临时 `CARGO_TARGET_DIR` 显式设 `CARGO_PROFILE_RELEASE_STRIP=none`（开发／测试对应 `CARGO_PROFILE_DEV_STRIP=none CARGO_PROFILE_TEST_STRIP=none`）；不修改项目发布配置，也不豁免质量门禁。`.app` 成功与 DMG 打包通过必须分别记录，当前打包限制见[已知问题](KNOWN_ISSUES.md)。正式签名与发布遵循[发布指南](RELEASE.md)。
