@@ -1,0 +1,70 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`keeps predicate errors and missing-match errors, and invalidates after an early exception 1`] = `
+[TypeError: Converting circular structure to JSON
+    --> starting at object with constructor 'NodeType'
+    |     property 'schema' -> object with constructor 'Schema'
+    |     property 'nodes' -> object with constructor 'Object'
+    --- property 'doc' closes the circle]
+`;
+
+exports[`keeps predicate errors and missing-match errors, and invalidates after an early exception 2`] = `[MilkdownError: Cannot match target serializer for node: {"name":"unsupported"}.]`;
+
+exports[`preserves complete upstream bytes for marks, references, nested lists, tables and whitespace 1`] = `
+"**outer *overlap* end** then *em **strong** end* and ~~strike **bold**~~
+"
+`;
+
+exports[`preserves complete upstream bytes for marks, references, nested lists, tables and whitespace 2`] = `
+"[Reference](https://example.com/a "Title") and **[linked](https://example.com/a "Title")**
+"
+`;
+
+exports[`preserves complete upstream bytes for marks, references, nested lists, tables and whitespace 3`] = `
+"* outer **bold**
+  * nested \`code\`
+    1. deeper *em*
+
+> quote
+>
+> * item
+"
+`;
+
+exports[`preserves complete upstream bytes for marks, references, nested lists, tables and whitespace 4`] = `
+"| Left     |                       Right |
+| :------- | --------------------------: |
+| **bold** |                      \`code\` |
+|          | [link](https://example.com) |
+"
+`;
+
+exports[`preserves complete upstream bytes for marks, references, nested lists, tables and whitespace 5`] = `
+"leading 中文 and trailing\\
+next
+
+\`\`\`
+code
+\`\`\`
+
+\`\`\`text
+  preserve  
+	indent
+\`\`\`
+"
+`;
+
+exports[`preserves complete upstream bytes for marks, references, nested lists, tables and whitespace 6`] = `
+"**a*b*c** *d**e**f*[\`g\`**\`h\`**\`i\`](https://example.com "Title")
+"
+`;
+
+exports[`preserves complete upstream bytes for marks, references, nested lists, tables and whitespace 7`] = `
+"***both*tail**
+"
+`;
+
+exports[`preserves complete upstream bytes for marks, references, nested lists, tables and whitespace 8`] = `
+"***both*****tail**
+"
+`;

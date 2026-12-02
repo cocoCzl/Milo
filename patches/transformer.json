@@ -1,0 +1,15 @@
+{
+  "version": "7.22.1",
+  "files": [
+    {
+      "path": "lib/index.js",
+      "before": "9f6d6d60b1e4980497d54c6e9737aa90eccea5a114716df233cc4e85019e40f6",
+      "after": "6afb96aecf1fcb12d9719155a47042ee25e78eb5c06e70e4417655448b0af673"
+    },
+    {
+      "path": "src/serializer/state.ts",
+      "before": "7f2f678791866147daa3786421c70feb84668db302a0c1dac9389a67ee4cb1e6",
+      "after": "ad4ae2a2eee3c27c20ecad21172419a5f4c838a80e41d2fcca224f637deb4bd0"
+    }
+  ]
+}

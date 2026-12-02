@@ -11,6 +11,12 @@ npm ci
 npm run tauri -- dev
 ```
 
+`npm ci` 的安装脚本会校验并应用锁定 Milkdown 7.22.1 的局部 matcher 补丁，
+不升级依赖。补丁范围、schema 生命周期、失效及撤回步骤见
+[依赖补丁说明](../patches/README.md)。使用 `--ignore-scripts` 安装后须显式运行
+`node scripts/apply-dependency-patches.mjs`；遇到版本或文件哈希不一致应停止检查
+原因，不能跳过补丁继续构建。
+
 只运行前端时使用 `npm run dev -- --host 127.0.0.1`。浏览器没有原生文件系统 IPC，相关验证必须使用现有模拟 harness，不能作为桌面应用的保存验收。
 
 ## 检查

@@ -1,0 +1,110 @@
+--- a/node_modules/@milkdown/transformer/lib/index.js
++++ b/node_modules/@milkdown/transformer/lib/index.js
+@@ -194,6 +194,7 @@
+ var isFragment = (x) => Object.prototype.hasOwnProperty.call(x, "size");
+ var SerializerState = class extends Stack {
+ 	#openMarks;
++	#matchTargets;
+ 	static {
+ 		this.create = (schema, remark) => {
+ 			const state = new this(schema);
+@@ -206,11 +207,9 @@
+ 	constructor(schema) {
+ 		super();
+ 		this.#openMarks = [];
++		this.#matchTargets = null;
+ 		this.#matchTarget = (node) => {
+-			const result = Object.values({
+-				...this.schema.nodes,
+-				...this.schema.marks
+-			}).find((x) => {
++			const result = this.#matchTargets.find((x) => {
+ 				return x.spec.toMarkdown.match(node);
+ 			});
+ 			if (!result) throw serializerMatchError(node.type);
+@@ -362,14 +361,23 @@
+ 			return doc;
+ 		};
+ 		this.next = (nodes) => {
+-			if (isFragment(nodes)) {
+-				nodes.forEach((node, _offset, index) => {
+-					this.#runNode(node, nodes.maybeChild(index + 1) ?? void 0);
+-				});
++			const outermost = this.#matchTargets === null;
++			if (outermost) this.#matchTargets = Object.values({
++				...this.schema.nodes,
++				...this.schema.marks
++			});
++			try {
++				if (isFragment(nodes)) {
++					nodes.forEach((node, _offset, index) => {
++						this.#runNode(node, nodes.maybeChild(index + 1) ?? void 0);
++					});
++					return this;
++				}
++				this.#runNode(nodes);
+ 				return this;
+-			}
+-			this.#runNode(nodes);
+-			return this;
++			} finally {
++				if (outermost) this.#matchTargets = null;
++			}
+ 		};
+ 		this.toString = (remark) => remark.stringify(this.build());
+ 		this.run = (tree) => {
+--- a/node_modules/@milkdown/transformer/src/serializer/state.ts
++++ b/node_modules/@milkdown/transformer/src/serializer/state.ts
+@@ -41,6 +41,9 @@
+ > {
+   /// @internal
+   #openMarks: OpenMark[] = []
++  // Reuse candidates only within a synchronous traversal. Rebuild at the next
++  // public next() boundary; predicate functions are still read for every match.
++  #matchTargets: Array<NodeType | MarkType> | null = null
+   /// Get the schema of state.
+   readonly schema: Schema
+ 
+@@ -66,10 +69,7 @@
+ 
+   /// @internal
+   #matchTarget = (node: Node | Mark): NodeType | MarkType => {
+-    const result = Object.values({
+-      ...this.schema.nodes,
+-      ...this.schema.marks,
+-    }).find((x): x is NodeType | MarkType => {
++    const result = this.#matchTargets!.find((x): x is NodeType | MarkType => {
+       const spec = x.spec as NodeSchema | MarkSchema
+       return spec.toMarkdown.match(node as Node & Mark)
+     })
+@@ -344,14 +344,24 @@
+   /// When a node list is given, marks shared between adjacent nodes are kept
+   /// open across them so that they are serialized as one continuous span.
+   next = (nodes: Node | Fragment) => {
+-    if (isFragment(nodes)) {
+-      nodes.forEach((node, _offset, index) => {
+-        this.#runNode(node, nodes.maybeChild(index + 1) ?? undefined)
++    const outermost = this.#matchTargets === null
++    if (outermost)
++      this.#matchTargets = Object.values({
++        ...this.schema.nodes,
++        ...this.schema.marks,
+       })
++    try {
++      if (isFragment(nodes)) {
++        nodes.forEach((node, _offset, index) => {
++          this.#runNode(node, nodes.maybeChild(index + 1) ?? undefined)
++        })
++        return this
++      }
++      this.#runNode(nodes)
+       return this
+-    }
+-    this.#runNode(nodes)
+-    return this
++    } finally {
++      if (outermost) this.#matchTargets = null
++    }
+   }
+ 
+   /// Use a remark parser to serialize current AST stored.
