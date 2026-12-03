@@ -50,16 +50,16 @@ export function SourceEditor({
   const timer = useRef<number | undefined>(undefined)
   const [query, setQuery] = useState<string | null>(null)
   const [matchCase, setMatchCase] = useState(true)
-  const [inputVersion, refreshFind] = useState(0)
+  const [searchText, setSearchText] = useState(text)
   const [selection, setSelection] = useState({ from: 0, to: 0 })
   const queryComposing = useRef(false)
   const matches = useMemo(() => {
     if (!query) return []
-    return Array.from(
-      (input.current?.value ?? text).matchAll(literalPattern(query, matchCase)),
-      (m) => ({ from: m.index, to: m.index + m[0].length }),
-    )
-  }, [query, matchCase, text, inputVersion])
+    return Array.from(searchText.matchAll(literalPattern(query, matchCase)), (m) => ({
+      from: m.index,
+      to: m.index + m[0].length,
+    }))
+  }, [query, matchCase, searchText])
   const current = Math.max(
     0,
     matches.findIndex((m) => m.from >= selection.from),
@@ -127,6 +127,7 @@ export function SourceEditor({
     const find = (event: Event) => {
       if (composing.current || pending.current) return
       event.preventDefault()
+      setSearchText(input.current?.value ?? '')
       setQuery((current) => current ?? '')
       // An already mounted bar does not run autoFocus again. Every accepted
       // command restores its focus and selects the retained query explicitly.
@@ -295,7 +296,7 @@ export function SourceEditor({
         ref={inputHost}
         style={{ display: 'contents' }}
         onInput={(event) => {
-          if (query !== null) refreshFind((n) => n + 1)
+          if (query !== null) setSearchText(input.current?.value ?? '')
           if (composing.current && isNonCompositionInput(event.nativeEvent as InputEvent)) {
             traceInput('source:reconcile-ended-input')
             composing.current = false

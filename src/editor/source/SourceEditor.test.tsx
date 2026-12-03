@@ -242,7 +242,9 @@ it('withholds preedit from saves and settles only after stable final input', asy
 })
 it('counts literal Unicode case matches and refreshes results without taking query focus', () => {
   const view = render(<SourceEditor {...sourceProps} text={'K k K .* 中文\n中文'} />)
-  act(() => window.dispatchEvent(new Event('milo:find')))
+  act(() => {
+    window.dispatchEvent(new Event('milo:find'))
+  })
   const query = view.getByRole('textbox', { name: 'Find' })
   fireEvent.change(query, { target: { value: 'k' } })
   expect(view.getByRole('status')).toHaveTextContent('1 / 1')
