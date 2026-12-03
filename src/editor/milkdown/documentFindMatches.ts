@@ -25,7 +25,7 @@ const texts = new WeakMap<Node, string>()
 // ECMAScript Unicode simple case folding (/iu), with no locale tailoring,
 // normalization, accent removal or multi-character expansion (ß is not ss).
 // RegExp indices and matched lengths always refer to the original UTF-16 text.
-function literalPattern(query: string, matchCase: boolean) {
+export function literalPattern(query: string, matchCase: boolean) {
   return new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), matchCase ? 'gu' : 'giu')
 }
 

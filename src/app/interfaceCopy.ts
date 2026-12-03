@@ -51,7 +51,7 @@ const englishCopy = {
   sourceHelp:
     'Whole file, including Front Matter. Source undo is separate. Returning after text changes starts a new visual undo history; a copy of the version before Source edits stays available in this tab.',
   sourceCheckpoint: 'Copy version before last Source edits',
-  sourceFindHelp: 'Exact, case-sensitive text; includes line breaks and Markdown syntax.',
+  sourceFindHelp: 'Literal text, including line breaks and Markdown syntax.',
   quickOpenKeys: '↑ ↓ Select · Enter Open · Esc Close',
   sourceRequired: 'This syntax requires Source mode. Continue editing the original source.',
   sourceDocument: (title: string) => `${title} Markdown source (whole file)`,
@@ -162,6 +162,7 @@ const englishCopy = {
     anchorNotFound: 'Heading not found in this document.',
     find: 'Find in document',
     findBusy: 'Processing find…',
+    findNoResults: 'No results',
     pasteImageFailed: 'Could not read the pasted image. Try again.',
     replaceFailed: 'Could not replace text. Your document is retained. Try again.',
     findPrevious: 'Previous match',
@@ -268,7 +269,7 @@ const chineseCopy = {
   sourceHelp:
     '编辑完整文件（包括 Front Matter）。源码撤销独立；修改后返回编辑模式会建立新的可视撤销历史。源码编辑前的版本可在此标签中复制恢复。',
   sourceCheckpoint: '复制上次源码编辑前的版本',
-  sourceFindHelp: '精确匹配，区分大小写；包含换行与 Markdown 标记。',
+  sourceFindHelp: '精确文本匹配；包含换行与 Markdown 标记，可切换大小写。',
   quickOpenKeys: '↑ ↓ 选择 · Enter 打开 · Esc 关闭',
   sourceRequired: '源码包含暂不支持的语法，请继续在源码模式中编辑。',
   sourceDocument: (title: string) => `${title} Markdown 源码（完整文件）`,
@@ -378,6 +379,7 @@ const chineseCopy = {
     anchorNotFound: '未找到对应的文档标题。',
     find: '文内查找',
     findBusy: '正在处理查找…',
+    findNoResults: '无结果',
     pasteImageFailed: '无法读取粘贴的图片，请重试。',
     replaceFailed: '无法替换文本，文档仍保留。请重试。',
     findPrevious: '上一个匹配',

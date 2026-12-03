@@ -4722,3 +4722,23 @@ body:has(.preferences-dialog__portal) .milo-tooltip {
     display: inline-grid;
   }
 }
+
+.source-find {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.source-find > input {
+  flex: 1 1 140px;
+}
+.source-find output {
+  color: var(--text-secondary);
+  font-size: var(--ui-font-size);
+  white-space: nowrap;
+}
+.source-find button:disabled {
+  opacity: 0.45;
+}
+.source-find button[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+}

@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { literalPattern } from '../milkdown/documentFindMatches'
 import { ChevronUp, ChevronDown, X } from 'lucide-react'
 import type { EditorComposition } from '../milkdown/compositionSaveBoundary'
 import { isNonCompositionInput } from '../inputBoundary'
@@ -48,6 +49,21 @@ export function SourceEditor({
   callbacks.current = { onChange, onComposition }
   const timer = useRef<number | undefined>(undefined)
   const [query, setQuery] = useState<string | null>(null)
+  const [matchCase, setMatchCase] = useState(true)
+  const [inputVersion, refreshFind] = useState(0)
+  const [selection, setSelection] = useState({ from: 0, to: 0 })
+  const queryComposing = useRef(false)
+  const matches = useMemo(() => {
+    if (!query) return []
+    return Array.from(
+      (input.current?.value ?? text).matchAll(literalPattern(query, matchCase)),
+      (m) => ({ from: m.index, to: m.index + m[0].length }),
+    )
+  }, [query, matchCase, text, inputVersion])
+  const current = Math.max(
+    0,
+    matches.findIndex((m) => m.from >= selection.from),
+  )
   const [feedback, setFeedback] = useState<string | null>(null)
   const flush = useRef<() => boolean>(() => false)
   useLayoutEffect(() => {
@@ -62,8 +78,11 @@ export function SourceEditor({
     field.setAttribute('autocorrect', 'off')
     host.appendChild(field)
     input.current = field
+    const selected = () => setSelection({ from: field.selectionStart, to: field.selectionEnd })
+    field.addEventListener('select', selected)
     return () => {
       input.current = null
+      field.removeEventListener('select', selected)
       field.remove()
     }
   }, [])
@@ -151,20 +170,27 @@ export function SourceEditor({
     window.clearTimeout(timer.current)
     timer.current = window.setTimeout(sample, 20)
   }
+  const selectMatch = (from: number, to: number) => {
+    const field = input.current!
+    field.focus()
+    field.setSelectionRange(from, to)
+    setSelection({ from, to })
+    // Keep native textarea scrolling/selection ownership; no value reset.
+  }
   const findNext = (backward = false) => {
-    if (!query || !input.current || composing.current || pending.current) return
+    if (
+      !matches.length ||
+      !input.current ||
+      composing.current ||
+      pending.current ||
+      queryComposing.current
+    )
+      return
     const field = input.current
-    const index = backward
-      ? field.selectionStart === 0
-        ? -1
-        : field.value.lastIndexOf(query, field.selectionStart - 1)
-      : field.value.indexOf(query, field.selectionEnd)
-    const found =
-      index < 0 ? (backward ? field.value.lastIndexOf(query) : field.value.indexOf(query)) : index
-    if (found >= 0) {
-      field.focus()
-      field.setSelectionRange(found, found + query.length)
-    }
+    const found = backward
+      ? ([...matches].reverse().find((m) => m.from < field.selectionStart) ?? matches.at(-1)!)
+      : (matches.find((m) => m.from >= field.selectionEnd) ?? matches[0])
+    selectMatch(found.from, found.to)
   }
   return (
     <div className="source-editor" hidden={!active}>
@@ -185,7 +211,16 @@ export function SourceEditor({
       ) : null}
       {feedback ? <p role="status">{feedback}</p> : null}
       {query !== null ? (
-        <div className="source-find" role="search">
+        <div
+          className="source-find"
+          role="search"
+          onCompositionStart={() => {
+            queryComposing.current = true
+          }}
+          onCompositionEnd={() => {
+            queryComposing.current = false
+          }}
+        >
           <input
             ref={findInput}
             autoFocus
@@ -193,7 +228,11 @@ export function SourceEditor({
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing || event.keyCode === 229) {
+              if (
+                event.nativeEvent.isComposing ||
+                queryComposing.current ||
+                event.keyCode === 229
+              ) {
                 if (event.key === 'Escape') event.stopPropagation()
                 return
               }
@@ -208,10 +247,35 @@ export function SourceEditor({
               }
             }}
           />
-          <button type="button" aria-label={copy.findPrevious} onClick={() => findNext(true)}>
+          <button
+            type="button"
+            aria-label={copy.matchCase}
+            aria-pressed={matchCase}
+            onClick={() => {
+              if (!queryComposing.current) setMatchCase((value) => !value)
+            }}
+          >
+            Aa
+          </button>
+          <output aria-live="polite">
+            {query && !matches.length
+              ? copy.findNoResults
+              : `${matches.length ? current + 1 : 0} / ${matches.length}`}
+          </output>
+          <button
+            type="button"
+            disabled={!matches.length}
+            aria-label={copy.findPrevious}
+            onClick={() => findNext(true)}
+          >
             <ChevronUp aria-hidden="true" size={15} />
           </button>
-          <button type="button" aria-label={copy.findNext} onClick={() => findNext()}>
+          <button
+            type="button"
+            disabled={!matches.length}
+            aria-label={copy.findNext}
+            onClick={() => findNext()}
+          >
             <ChevronDown aria-hidden="true" size={15} />
           </button>
           <button
@@ -231,6 +295,7 @@ export function SourceEditor({
         ref={inputHost}
         style={{ display: 'contents' }}
         onInput={(event) => {
+          if (query !== null) refreshFind((n) => n + 1)
           if (composing.current && isNonCompositionInput(event.nativeEvent as InputEvent)) {
             traceInput('source:reconcile-ended-input')
             composing.current = false
