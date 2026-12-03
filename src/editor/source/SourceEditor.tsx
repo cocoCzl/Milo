@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { literalPattern } from '../milkdown/documentFindMatches'
+import { revealSourceMatch } from './revealSourceMatch'
 import { ChevronUp, ChevronDown, X } from 'lucide-react'
 import type { EditorComposition } from '../milkdown/compositionSaveBoundary'
 import { isNonCompositionInput } from '../inputBoundary'
@@ -175,8 +176,8 @@ export function SourceEditor({
     const field = input.current!
     field.focus()
     field.setSelectionRange(from, to)
+    revealSourceMatch(field, from, to)
     setSelection({ from, to })
-    // Keep native textarea scrolling/selection ownership; no value reset.
   }
   const findNext = (backward = false) => {
     if (

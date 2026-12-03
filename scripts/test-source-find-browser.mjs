@@ -44,6 +44,15 @@ try {
     await field.evaluate((el) => el.scrollTop > 0),
     'Source find should reveal a distant match',
   )
+  await page.keyboard.press('Meta+f')
+  await search.getByRole('textbox', { name: 'Find in document', exact: true }).fill('line')
+  await search.getByRole('button', { name: 'Next match', exact: true }).click()
+  assert(await field.evaluate((el) => el.scrollTop < el.clientHeight), 'wrap back to the top')
+  await field.fill('wrapped words '.repeat(2000) + 'needle')
+  await page.keyboard.press('Meta+f')
+  await search.getByRole('textbox', { name: 'Find in document', exact: true }).fill('needle')
+  await search.getByRole('button', { name: 'Next match', exact: true }).click()
+  assert(await field.evaluate((el) => el.scrollTop > 0), 'reveal a match in a wrapped line')
   await page.close()
   assert.deepEqual(errors, [])
   console.log(
