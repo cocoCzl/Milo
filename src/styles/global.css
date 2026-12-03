@@ -4764,3 +4764,40 @@ body:has(.preferences-dialog__portal) .milo-tooltip {
   color: var(--text-secondary);
   overflow-wrap: anywhere;
 }
+
+.conflict-diff {
+  position: fixed;
+  inset: 8vh 4vw;
+  z-index: var(--overlay-dialog);
+  padding: 20px;
+  overflow: auto;
+  border: 1px solid var(--border-default);
+  border-radius: 10px;
+  background: var(--surface-editor);
+  color: var(--text-primary);
+}
+.conflict-diff__columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+}
+.conflict-diff pre {
+  max-height: 60vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 12px;
+  background: var(--bg-control);
+}
+.conflict-diff mark {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  color: inherit;
+}
+@media (max-width: 800px) {
+  .conflict-diff__columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .conflict-diff pre {
+    max-height: 30vh;
+  }
+}

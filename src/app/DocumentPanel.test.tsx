@@ -42,6 +42,7 @@ function setup(
     saveAsDocument: vi.fn(),
     retrySave: vi.fn(),
     retryOpen: vi.fn(),
+    captureDocument: vi.fn(),
   } satisfies ComponentProps<typeof DocumentPanel>['actions']
   render(
     <DocumentPanel

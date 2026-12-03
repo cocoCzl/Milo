@@ -103,6 +103,7 @@ export function App() {
     saveAsDocument,
     retrySave,
     retryOpen,
+    captureDocument,
   } = session
   const panelActions = useMemo(
     () => ({
@@ -119,6 +120,7 @@ export function App() {
       saveAsDocument,
       retrySave,
       retryOpen,
+      captureDocument,
     }),
     [
       updateSource,
@@ -134,6 +136,7 @@ export function App() {
       saveAsDocument,
       retrySave,
       retryOpen,
+      captureDocument,
     ],
   )
   const { openDocumentAtPath, restoreStartupSession } = session

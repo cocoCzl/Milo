@@ -1,3 +1,4 @@
+import { ConflictDiff } from './ConflictDiff'
 import { createPortal } from 'react-dom'
 import { SaveErrorMessage } from './SaveErrorMessage'
 import { SourceLoader } from './SourceLoader'
@@ -34,6 +35,7 @@ type DocumentPanelProps = {
     | 'saveAsDocument'
     | 'retrySave'
     | 'retryOpen'
+    | 'captureDocument'
   >
   onCloseOutline: (id: number) => void
   outlineDrawerMount: HTMLElement | null
@@ -262,6 +264,11 @@ export const DocumentPanel = memo(function DocumentPanel({
           <strong>{copy.externalChangesDetected}</strong>
           <span>{externalChange === 'pending' ? copy.pausedSaving : copy.retainedSaving}</span>
           <div className="document-conflict__actions">
+            <ConflictDiff
+              active={active}
+              copy={copy}
+              capture={() => actions.captureDocument(tab.id)}
+            />
             <button type="button" onClick={() => void actions.reloadExternalChange(tab.id)}>
               {copy.reloadFile}
             </button>
