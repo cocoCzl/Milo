@@ -34,6 +34,13 @@ it.each([new Uint8Array([137, 80, 78, 71]).buffer, [137, 80, 78, 71]])(
     })
     expect(html).toContain('data:image/png;base64,iVBORw==')
     expect(invoke).toHaveBeenCalledWith('read_document_export_image', { path: '/tmp/image.png' })
+    const unsaved = await exportDocumentHTML({
+      source: '![absolute](/tmp/image.png)',
+      path: null,
+      title: 'Unsaved',
+      revision: 1,
+    })
+    expect(unsaved).toContain('data:image/png;base64,iVBORw==')
     vi.mocked(isTauri).mockReturnValue(false)
   },
 )

@@ -72,9 +72,9 @@ export async function exportDocumentHTML(snapshot: DocumentSnapshot) {
       if (/^data:image\/(png|jpeg|gif|webp|avif);base64,/i.test(src)) continue
       if (!src || /^[a-z][a-z\d+.-]*:/i.test(src))
         throw new Error(`Export requires a local or embedded image: ${src}`)
-      if (!snapshot.path)
+      if (!snapshot.path && !src.startsWith('/'))
         throw new Error('Save the document location before exporting relative images.')
-      const parts = snapshot.path.split('/').slice(0, -1)
+      const parts = snapshot.path?.split('/').slice(0, -1) ?? []
       if (src.startsWith('/')) parts.length = 0
       for (const part of decodeURIComponent(src).split('/')) {
         if (part === '..') parts.pop()
