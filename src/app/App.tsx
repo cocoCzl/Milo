@@ -1,3 +1,4 @@
+import { FileDown, Printer } from 'lucide-react'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { SaveErrorMessage } from './SaveErrorMessage'
 import { revealItemInDir } from '@tauri-apps/plugin-opener'
@@ -169,6 +170,7 @@ export function App() {
     }
   }, [nativeClose])
   const colorScheme = useEffectiveColorScheme(settings.appearance)
+  const [exportBusy, setExportBusy] = useState(false)
   const [fileActionError, setFileActionError] = useState<string | null>(null)
   const [fileActionNotice, setFileActionNotice] = useState<string | null>(null)
   useEffect(() => {
@@ -1173,6 +1175,30 @@ export function App() {
           <div className="preferences-menu application-bar__group application-bar__group--overflow">
             <ApplicationMoreMenu
               fileActions={[
+                ...(hasActiveDocument
+                  ? (['html', 'pdf'] as const).map((format) => ({
+                      label: format === 'html' ? copy.exportHTML : copy.exportPDF,
+                      icon:
+                        format === 'html' ? (
+                          <FileDown aria-hidden="true" size={15} />
+                        ) : (
+                          <Printer aria-hidden="true" size={15} />
+                        ),
+                      disabled: activeTab?.isComposing || exportBusy,
+                      onSelect: () => {
+                        try {
+                          const snapshot = session.captureDocument(activeTab!.id)
+                          setExportBusy(true)
+                          void import('../export/exportActions')
+                            .then(({ exportSnapshot }) => exportSnapshot(snapshot, format))
+                            .catch((reason) => setFileActionError(String(reason)))
+                            .finally(() => setExportBusy(false))
+                        } catch (reason) {
+                          setFileActionError(String(reason))
+                        }
+                      },
+                    }))
+                  : []),
                 ...(activeTab?.document.path
                   ? [
                       {

@@ -60,6 +60,7 @@ jobs:
           node scripts/test-serialization-reuse-browser.mjs
           node scripts/test-find-history-browser.mjs
           node scripts/test-source-find-browser.mjs
+          node scripts/test-preview-export-browser.mjs
           node scripts/test-directory-tree-browser.mjs
       - name: WebKit core interaction regressions
         env:
@@ -80,6 +81,7 @@ jobs:
           node scripts/test-serialization-reuse-browser.mjs
           node scripts/test-find-history-browser.mjs
           node scripts/test-source-find-browser.mjs
+          node scripts/test-preview-export-browser.mjs
           node scripts/test-directory-tree-browser.mjs
       - uses: actions/upload-artifact@v4
         if: always()

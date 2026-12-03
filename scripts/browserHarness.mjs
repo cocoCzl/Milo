@@ -131,6 +131,8 @@ async function open({
       const test = {
         setFile: (path, content) => files.set(path, content),
         writes: [],
+        exports: [],
+        printRequests: [],
         reads: [],
         browseCalls: [],
         settingsWrites: [],
@@ -227,6 +229,14 @@ async function open({
             cmd === 'complete_close'
           )
             return null
+          if (cmd === 'write_document_export') {
+            test.exports.push(args)
+            return null
+          }
+          if (cmd === 'print_document_export') {
+            test.printRequests.push(args)
+            return null
+          }
           if (cmd === 'save_application_settings') {
             test.settingsWrites.push(args.settings)
             return test.saveSettings ? test.saveSettings(args.settings) : args.settings

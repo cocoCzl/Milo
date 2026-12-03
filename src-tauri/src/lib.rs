@@ -1,4 +1,5 @@
 mod disk_job;
+mod document_export;
 mod draft_recovery;
 mod file_open;
 mod file_system;
@@ -147,9 +148,11 @@ pub fn run() {
         .manage(CloseCoordinator::default())
         .manage(file_open::OpenQueue::default())
         .on_window_event(|window, event| {
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                request_close(window.app_handle(), "window", "window-close");
+            if window.label() == "main" {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    request_close(window.app_handle(), "window", "window-close");
+                }
             }
         })
         .manage(LaunchMarkdownFile(launch_markdown_file()))
@@ -199,6 +202,9 @@ pub fn run() {
             file_system::write_image_asset,
             file_system::write_image_asset_binary,
             native_menu::update_native_menu,
+            document_export::read_document_export_image,
+            document_export::write_document_export,
+            document_export::print_document_export,
             settings::load_application_settings,
             settings::save_application_settings,
             initial_launch_markdown_file
