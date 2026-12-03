@@ -8,6 +8,8 @@ The current local development version is **0.3.9 (unreleased)**; the available p
 
 This development version includes:
 
+- Source find counts, case-aware navigation and explicit no-results feedback; Mermaid reading previews.
+- Current-document HTML export, system Print / Save as PDF, and read-only external-conflict comparisons.
 - Grouped menus with semantic icons, more distinguishable long tabs, a sidebar Quick Open entry and a resizable outline.
 - Reuse of serializer matcher candidates within a single traversal through a versioned Milkdown patch. Fixed large-document browser samples showed lower Markdown conversion times; this does not establish improved input P95, elimination of all long tasks or native performance gains.
 

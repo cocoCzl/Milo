@@ -98,7 +98,7 @@ MILO_OUTLINE_ARTIFACTS=/private/tmp/milo-browser-check-webkit MILO_BROWSER=webki
 
 ### Source 与历史所有权
 
-Source 用稳定宿主持有原生 textarea；React 继续接收冒泡 input／composition，但自身内容发布不写 `value`／`defaultValue` 或重建字段，以免打断原生输入撤销分组。标签切换保留字段，模式进入同步及文档／editorVersion 所有权边界仍须校验。可视化单次／全部替换前后使用 `closeHistory`，每次替换是一项历史操作；Source 只有精确查找，没有 Replace All。引用块转换使用一项映射事务及一个撤销步骤，不能靠试探性应用插件状态判断选区。
+Source 用稳定宿主持有原生 textarea；React 继续接收冒泡 input／composition，但自身内容发布不写 `value`／`defaultValue` 或重建字段，以免打断原生输入撤销分组。标签切换保留字段，模式进入同步及文档／editorVersion 所有权边界仍须校验。可视化单次／全部替换前后使用 `closeHistory`，每次替换是一项历史操作；Source 查找提供计数、无结果和大小写切换，仍无 Replace All；原生替换事务分组限制见[已知问题](KNOWN_ISSUES.md)。WebKit 不会自动滚动编程选区，查找导航通过临时只读镜像测量换行位置，仅调整滚动，不写 textarea 值。引用块转换使用一项映射事务及一个撤销步骤，不能靠试探性应用插件状态判断选区。
 
 已访问编辑器保留历史和插件状态。Milkdown 7.22.1 的上下文追踪与销毁闭包绑定原始 EditorView，不能直接把 EditorState 移植到新视图后卸载旧视图。`tests/probes/viewLifecycle.ownership.test.ts` 覆盖所有权边界；任何后续回收设计都须统一上下文、销毁、NodeView、选区、滚动和异步任务，不丢弃历史来降低内存。
 
@@ -111,7 +111,7 @@ Source 用稳定宿主持有原生 textarea；React 继续接收冒泡 input／c
 | 目录窗口化           | `test-directory-tree-browser.mjs`；`measure-windowed-tree.mjs LABEL`（旧 `measure-directory-navigation.mjs` 转发至同一入口）。`MILO_DIRECTORY_SCENARIOS` 选择场景。`measure-directory-merge.mjs MODE OUTPUT.json` 的 MODE 为 baseline 或 optimized，只测纯计算。 |
 | 结果复用与保存竞态   | `test-serialization-reuse-browser.mjs`；`measure-serialization-reuse.mjs LABEL MODE`。MODE 为 ordinary 或 profile；覆盖重做、保存中编辑、失败、Source 重建、冲突与重开。                                                                                         |
 | 持续输入与全文转换   | `measure-editing-response.mjs LABEL MODE`，MODE 同上；`performanceSamples.mjs` 生成固定样本，`MILO_EDITING_DOCUMENT` 指定小文档。                                                                                                                                |
-| 查找与 Source 历史   | `test-find-history-browser.mjs`；组件回归见 `src/editor/source/`、`src/editor/milkdown/` 和 `src/hooks/useDocumentSession.test.tsx`。                                                                                                                            |
+| 查找与 Source 历史   | `test-find-history-browser.mjs`、`test-source-find-browser.mjs`；组件回归见 `src/editor/source/`、`src/editor/milkdown/` 和 `src/hooks/useDocumentSession.test.tsx`。                                                                                            |
 | 打开、资源与原生内存 | `measure-audit-browser.mjs`、`measure-editor-phases-browser.mjs`、`test-reclamation-browser.mjs`、`sample-native-memory.mjs`、`summarize-native-profile.mjs`；其余采样准备／矩阵／汇总脚本仍保留，仅手动选用。                                                   |
 
 浏览器回归按 CI 在 Chromium／WebKit 运行。先在独立终端启动匹配的构建预览，再运行需要的入口，例如：
@@ -128,3 +128,15 @@ MILO_TEST_URL=http://127.0.0.1:1420 MILO_BROWSER=webkit MILO_OUTLINE_ARTIFACTS=/
 原生内存 baseline 须在启动隔离应用前采集，按进程归属汇总 physical footprint 去重，不把 RSS 简单相加；采样最大值不是连续真实峰值。销毁计数和自然 finalizer 不保证已回收，缺少 finalizer 也不能证明泄漏，JS 堆不等于原生 footprint。不得强制 GC、重启 WebView 或丢弃历史换取数字。
 
 当前机器的 Rust 1.94.1／macOS 链接工具曾在剥离过程宏符号时生成无效 LINKEDIT。只有在 `can't find crate` 且直接加载 dylib 报 `mis-aligned LINKEDIT string pool` 时，可在隔离临时 `CARGO_TARGET_DIR` 显式设 `CARGO_PROFILE_RELEASE_STRIP=none`（开发／测试对应 `CARGO_PROFILE_DEV_STRIP=none CARGO_PROFILE_TEST_STRIP=none`）；不修改项目发布配置，也不豁免质量门禁。`.app` 成功与 DMG 打包通过必须分别记录，当前打包限制见[已知问题](KNOWN_ISSUES.md)。正式签名与发布遵循[发布指南](RELEASE.md)。
+
+## 阅读预览、导出与冲突对比
+
+Mermaid 仅在 Read 模式或明确导出时按需加载；Edit 保留原代码 DOM。渲染队列隔离全局配置，内容／模式／主题代次校验阻止迟到结果，普通文档不加载图表库。安全级别 strict，禁用文档配置指令／图表 Front Matter，限制源码与边数，预览在无脚本权限且无网络的 sandbox frame 中；错误局部显示并保留源码。不要为了主题变化重建编辑器。
+
+导出捕获当前稳定快照（不写文件、不标已保存、不改变历史），用同一 Milkdown parser/schema 在独立临时转换器生成 HTML；本地图片内嵌并校验解码，失败应停止导出，不能静默漏图。当前不自动抓取远程图片，不支持原始 HTML 文档导出。HTML 自带限制性 CSP 和打印样式；PDF 通过原生系统打印对话框的“存储为 PDF”完成，取消不代表生成文件。打印窗口不参加正文关闭协调，也不获得主窗口 IPC 能力；仅允许导航至单个自包含缓存 HTML，关闭后清除，异常退出的残留下次覆盖，不保存历史列表。macOS 原始 IPC 图片响应可能是字节数组或 ArrayBuffer，须归一化成 Uint8Array，不能直接把数组作为 Blob 字符串。
+
+冲突对比为只读编辑快照与最新磁盘版本，标记首尾共同部分之间的变更范围（可能包含未变的中间行，不是最小补丁）；不自动合并或保留历史列表。打开期间定期及窗口聚焦时重读，失败清除旧磁盘视图，并可手动刷新；不替代保存时的最终磁盘预检。
+
+Quick Open 保留现有单 IPC、分批扫描、取消与数量限制，不新增结果缓存。固定 80 目录×100 文件的普通浏览器模拟 IPC 三次打开，首批约 16.0／3.6／3.8 ms，完成约 21.9／9.4／7.5 ms，尚不足以支持真实文件系统缓存优化；入口 `scripts/measure-quick-open-repeat.mjs`。
+
+`test-preview-export-browser.mjs` 覆盖三主题／窄窗 140%、Mermaid 按需加载与错误隔离、源码保留、真实 HTML 转换和冲突刷新；IPC 仍为模拟。原生 HTML／PDF 须另验实际文件及 PDF 逐页画面。禁止将 `.app` 成功、单架构 Debug DMG 通过或本地检查扩大为 Universal Release／远端 CI 已通过。
