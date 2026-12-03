@@ -1,7 +1,10 @@
 import { expect, it, vi } from 'vitest'
 import { exportDocumentHTML } from './documentExport'
 import { invoke, isTauri } from '@tauri-apps/api/core'
+import { save } from '@tauri-apps/plugin-dialog'
+import { exportSnapshot } from './exportActions'
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), isTauri: vi.fn() }))
+vi.mock('@tauri-apps/plugin-dialog', () => ({ save: vi.fn() }))
 vi.mock('../editor/milkdown/mermaidPreview', () => ({
   renderMermaid: vi.fn().mockResolvedValue('<svg viewBox="0 0 10 10"><text>graph</text></svg>'),
 }))
@@ -21,6 +24,25 @@ it('exports complete supported structure using the editor schema without alterin
   expect(doc.querySelectorAll('script')).toHaveLength(0)
   expect(source).toContain('# Title')
 })
+it.each(['html', 'pdf'] as const)(
+  'stops %s export before output for unsupported content',
+  async (format) => {
+    vi.clearAllMocks()
+    vi.mocked(isTauri).mockReturnValue(true)
+    for (const [source, message] of [
+      ['<div>raw content</div>', 'raw HTML'],
+      ['![remote](https://example.com/image.png)', 'remote images'],
+      ['![remote](//example.com/image.png)', 'remote images'],
+    ]) {
+      await expect(
+        exportSnapshot({ source, path: null, title: 'Unsupported', revision: 0 }, format),
+      ).rejects.toThrow(message)
+    }
+    expect(save).not.toHaveBeenCalled()
+    expect(invoke).not.toHaveBeenCalled()
+    vi.mocked(isTauri).mockReturnValue(false)
+  },
+)
 it.each([new Uint8Array([137, 80, 78, 71]).buffer, [137, 80, 78, 71]])(
   'embeds binary image responses from both native IPC transports',
   async (bytes) => {

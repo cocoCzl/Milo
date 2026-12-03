@@ -21,7 +21,7 @@ node scripts/check-release-version.mjs "v$(node -p 'require("./package.json").ve
 
 普通 master push 和 PR 的 CI 也从 `package.json` 动态读取版本并执行同一检查；该检查不创建标签、不构建安装包或触发发布。当前公开下载仍为 v0.3.0 预发布版。
 
-若 Actions 的 job 为 cancelled、步骤为空且注释为托管 runner 未接单或容量不足，这是调度失败，不能记为代码／测试失败或本地已代替远端通过。先检查 job 注释与实际 runner，再决定重跑；不得跳过检查来更改结果。普通 `.app` 验证与发行包 DMG／Universal 验证分别记录；历史 DMG 失败仍须实际打包定位。
+若 Actions 的 job 为 cancelled、步骤为空且注释为托管 runner 未接单或容量不足，这是调度失败，不能记为代码／测试失败或本地已代替远端通过。先核对 run 的 `head_sha` 是否对应待验证提交，再检查 job 注释与实际 runner；旧提交的状态不能作为当前提交的验证结果，再按实际原因决定重跑；不得跳过检查来更改结果。普通 `.app` 验证与发行包 DMG／Universal 验证分别记录；历史 DMG 失败仍须实际打包定位。
 
 获准构建后使用：
 

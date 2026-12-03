@@ -22,7 +22,8 @@ const escape = (text: string) =>
   )
 export async function exportDocumentHTML(snapshot: DocumentSnapshot) {
   const inspected = inspectMarkdownDocument(snapshot.source)
-  if (inspected.protectionReason) throw new Error(inspected.protectionReason)
+  if (inspected.protectionReason)
+    throw new Error('Export does not support documents containing raw HTML.')
   const host = document.createElement('div')
   const mount = document.createElement('div')
   // Use the same parser/schema extensions as the visual editor, without its
@@ -70,6 +71,8 @@ export async function exportDocumentHTML(snapshot: DocumentSnapshot) {
     for (const image of host.querySelectorAll('img')) {
       const src = image.getAttribute('src') ?? ''
       if (/^data:image\/(png|jpeg|gif|webp|avif);base64,/i.test(src)) continue
+      if (/^(https?:)?\/\//i.test(src))
+        throw new Error(`Export does not support remote images: ${src}`)
       if (!src || /^[a-z][a-z\d+.-]*:/i.test(src))
         throw new Error(`Export requires a local or embedded image: ${src}`)
       if (!snapshot.path && !src.startsWith('/'))
@@ -119,7 +122,13 @@ export async function exportDocumentHTML(snapshot: DocumentSnapshot) {
       ? `<details><summary>Front Matter</summary><pre>${escape(inspected.frontMatter)}</pre></details>`
       : ''
     return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src 'none'; base-uri 'none'; form-action 'none'"><title>${escape(snapshot.title)}</title><style>
-@page{size:auto;margin:18mm}*{box-sizing:border-box}body{max-width:820px;margin:32px auto;padding:0 20px;color:#202020;background:white;font:16px/1.65 -apple-system,BlinkMacSystemFont,sans-serif;overflow-wrap:anywhere}h1,h2,h3,h4{break-after:avoid}pre{white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4;background:#f4f4f4;padding:12px;font:13px/1.5 ui-monospace,monospace}code{font-family:ui-monospace,monospace}table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:14px}th,td{border:1px solid #aaa;padding:6px;overflow-wrap:anywhere}thead{display:table-header-group}tr,img,svg{break-inside:avoid}img,svg{max-width:100%;height:auto}blockquote{border-left:3px solid #bbb;margin-left:0;padding-left:16px}a{color:#245898}@media print{body{max-width:none;margin:0;padding:0}pre{font-size:10pt}table{font-size:9pt}}
+@page{size:auto;margin:18mm}*{box-sizing:border-box}body{max-width:820px;margin:32px auto;padding:0 20px;color:#202020;background:white;font:16px/1.65 -apple-system,BlinkMacSystemFont,sans-serif;overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4;background:#f4f4f4;padding:12px;font:13px/1.5 ui-monospace,monospace}code{font-family:ui-monospace,monospace}table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:14px}th,td{border:1px solid #aaa;padding:6px;overflow-wrap:anywhere}thead{display:table-header-group}tr,img,svg{break-inside:avoid}img,svg{max-width:100%;height:auto}blockquote{border-left:3px solid #bbb;margin-left:0;padding-left:16px}a{color:#245898}@media print{body{max-width:none;margin:0;padding:0}pre{font-size:10pt}table{font-size:9pt}
+/* WKWebView can ignore keep-with-next at block boundaries. Reserve just three
+   body lines inside the unbreakable heading box, then let the following block
+   flow into that space. Never wrap or prevent splitting an entire section. */
+:is(h1,h2,h3,h4,h5,h6){page-break-inside:avoid;break-inside:avoid;page-break-after:avoid;break-after:avoid-page;padding-bottom:4.95rem;margin-bottom:-4.95rem}
+:is(h1,h2,h3,h4,h5,h6)+*{page-break-before:avoid;break-before:avoid-page}
+p,pre,table{page-break-inside:auto;break-inside:auto}p{orphans:3;widows:3}}
 </style></head><body>${metadata}${host.innerHTML}</body></html>`
   } finally {
     await editor.destroy()
