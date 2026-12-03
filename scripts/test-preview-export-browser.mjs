@@ -40,9 +40,17 @@ try {
     window.__miloOutlineTest.savePath = '/test/export.html'
   })
   const editor = page.locator('.document-panel:not([hidden]) .ProseMirror')
-  const beforeEdit = await editor.innerText()
+  const original = await editor.innerText()
   await editor.focus()
-  await page.keyboard.type('LIVE ')
+  await page.keyboard.insertText('earlier ')
+  const beforeEdit = await editor.innerText()
+  // Keep an earlier, non-adjacent history entry. Each insertText is one native
+  // input operation; keyboard.type emits separate character events that can
+  // cross the editor's existing history grouping interval on a busy CI runner.
+  await page.keyboard.press('Meta+ArrowRight')
+  await page.keyboard.insertText(' LIVE marker')
+  assert.equal(await editor.locator('h1').innerText(), 'earlier Export LIVE marker')
+  const afterEdit = await editor.innerText()
   await page.getByRole('button', { name: 'More actions', exact: true }).click()
   await page
     .getByRole('menuitem', { name: 'Export current document as HTML…', exact: true })
@@ -56,8 +64,12 @@ try {
   await editor.focus()
   await page.keyboard.press('Meta+z')
   assert.equal(await editor.innerText(), beforeEdit, 'export must preserve undo history')
+  await page.keyboard.press('Meta+z')
+  assert.equal(await editor.innerText(), original, 'export must retain earlier history too')
   await page.keyboard.press('Meta+Shift+z')
-  assert((await editor.innerText()).includes('LIVE '), 'redo after export')
+  assert.equal(await editor.innerText(), beforeEdit, 'redo earlier edit after export')
+  await page.keyboard.press('Meta+Shift+z')
+  assert.equal(await editor.innerText(), afterEdit, 'complete redo after export')
   const { writeFile } = await import('node:fs/promises')
   await writeFile(`${output}/export.html`, html)
   await page.locator('.document-panel:not([hidden]) .ProseMirror').focus()
