@@ -4742,3 +4742,25 @@ body:has(.preferences-dialog__portal) .milo-tooltip {
   color: var(--accent);
   border-color: var(--accent);
 }
+
+.mermaid-preview[hidden] {
+  display: none;
+}
+.mermaid-preview {
+  padding: 16px;
+  overflow: auto;
+}
+.mermaid-preview iframe {
+  width: 100%;
+  min-height: 100px;
+  max-height: 70vh;
+  border: 0;
+  display: block;
+}
+.code-block-card[data-mermaid="ready"] > .code-block-card__content {
+  display: none;
+}
+.mermaid-preview p {
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}

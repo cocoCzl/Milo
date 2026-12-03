@@ -1,3 +1,4 @@
+import { createMermaidPreview } from './mermaidPreview'
 import type { NodeViewConstructor } from '@milkdown/prose/view'
 import type { MutableRefObject } from 'react'
 import type { PresentationMode } from '../../app/presentationMode'
@@ -218,6 +219,11 @@ export function createCodeBlockNodeView(
     header.append(label, languageTrigger, copyButton)
     card.append(header, contentDOM)
     updateControls()
+    const diagram = createMermaidPreview(card, editorView.dom, () => ({
+      source: node.textContent,
+      language: String(node.attrs.language ?? ''),
+      read: presentationModeRef.current === 'read',
+    }))
 
     return {
       dom: card,
@@ -226,6 +232,7 @@ export function createCodeBlockNodeView(
         if (nextNode.type !== node.type) return false
         node = nextNode
         updateControls(nextNode)
+        diagram.update()
         return true
       },
       // Header controls are NodeView chrome. Every mutation at or below the
@@ -234,6 +241,7 @@ export function createCodeBlockNodeView(
       stopEvent: (event) => event.target instanceof Node && header.contains(event.target),
       destroy: () => {
         destroyed = true
+        diagram.destroy()
         window.clearTimeout(feedbackTimer)
         closeLanguageMenu()
       },
