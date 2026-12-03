@@ -98,6 +98,31 @@ describe('useDocumentSession', () => {
     return session
   }
 
+  it('captures the latest stable editor snapshot for read-only consumers without writing or marking saved', async () => {
+    const session = await openSavedDocument()
+    const id = session.result.current.activeTabId!
+    const origin = originFor(session, id)
+    act(() => {
+      session.result.current.markContentChanged(origin)
+      session.result.current.registerFlush(id, () => {
+        session.result.current.updateMarkdown(origin, '# Latest unsaved\n')
+        return true
+      })
+    })
+    let snapshot!: ReturnType<typeof session.result.current.captureDocument>
+    act(() => {
+      snapshot = session.result.current.captureDocument(id)
+    })
+    expect(snapshot.source).toBe('# Latest unsaved\n')
+    expect(snapshot.path).toBe(path)
+    expect(session.result.current.document.isDirty).toBe(true)
+    expect(mocks.writeMarkdownFile).not.toHaveBeenCalled()
+    expect(mocks.writeMarkdownFileSafely).not.toHaveBeenCalled()
+    act(() => session.result.current.updateComposition(origin, { phase: 'composing' }))
+    expect(() => session.result.current.captureDocument(id)).toThrow('Confirm or cancel')
+    expect(() => session.result.current.captureDocument(-1)).toThrow('not ready')
+  })
+
   it('defers a revision-bound autosave without publishing newer input, then saves the published revision and flushes manual saves immediately', async () => {
     const session = await openSavedDocument()
     const id = session.result.current.activeTabId!

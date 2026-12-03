@@ -95,6 +95,34 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
     [],
   )
 
+  // Read-only consumers use the same stable model boundary as Save, without
+  // writing, marking saved, or changing document/history ownership.
+  const captureDocument = useCallback(
+    (id: number) => {
+      const before = getTab(id)
+      if (!before || before.activity === 'opening' || before.activity === 'unloaded')
+        throw new Error('The document is not ready.')
+      if (
+        (!flushersRef.current.has(id) &&
+          before.document.isDirty &&
+          !before.document.protectionReason) ||
+        before.isComposing ||
+        flushersRef.current.get(id)?.() === false
+      )
+        throw new Error('Confirm or cancel the current input, then try again.')
+      const tab = getTab(id)
+      if (!tab || tab.document.id !== before.document.id || tab.isComposing)
+        throw new Error('The document changed. Try again.')
+      return {
+        source: composeMarkdownDocument(tab.document.frontMatter, tab.document.markdown),
+        path: tab.document.path,
+        title: tab.document.title,
+        revision: tab.document.revision,
+      }
+    },
+    [getTab],
+  )
+
   const originForTab = useCallback(
     (tab: DocumentTab): DocumentOrigin => ({
       tabId: tab.id,
@@ -1628,6 +1656,7 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
     openError,
     openDocument,
     openDocumentAtPath,
+    captureDocument,
     overwriteExternalChange,
     pasteImage,
     reloadExternalChange,
