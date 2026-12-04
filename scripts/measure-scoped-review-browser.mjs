@@ -52,6 +52,13 @@ try {
     field.getBoundingClientRect()
     const layoutProbeMs = [],
       revealMs = []
+    const originalRange = Range.prototype.getClientRects
+    Range.prototype.getClientRects = function (...args) {
+      const start = performance.now()
+      const value = originalRange.apply(this, args)
+      layoutProbeMs.push(performance.now() - start)
+      return value
+    }
     const original = Element.prototype.getClientRects
     Element.prototype.getClientRects = function (...args) {
       const start = performance.now()
@@ -69,6 +76,7 @@ try {
       }
     } finally {
       Element.prototype.getClientRects = original
+      Range.prototype.getClientRects = originalRange
     }
     return {
       scanCountMs,
@@ -80,7 +88,7 @@ try {
       revealMs,
       layoutProbeMs,
       explanation:
-        'getClientRects includes synchronous mirror layout; reveal includes style copying, full mirror creation, layout, scroll and cleanup. These are isolated current functions, not end-to-end native key latency.',
+        'getClientRects includes synchronous mirror layout; reveal includes style/width validation, mirror creation or reuse, layout, scrolling and transient cleanup. First jump remains included. These are isolated current functions, not end-to-end native key latency.',
     }
   }, text)
   // Resolve the exact optimized Mermaid module imported by the production queue.
@@ -95,6 +103,12 @@ try {
     const mermaid = (await import(mermaidUrl)).default
     await renderMermaid('flowchart LR; Warm-->Ready', 'light')
     const original = mermaid.render
+    const originalInitialize = mermaid.initialize
+    let renderTheme
+    mermaid.initialize = (config) => {
+      renderTheme = config.theme
+      return originalInitialize.call(mermaid, config)
+    }
     const sample =
       'flowchart LR\n' + Array.from({ length: 18 }, (_, i) => `N${i}-->N${i + 1}`).join('\n')
     const hash = [
@@ -117,7 +131,12 @@ try {
           const state = { read: true }
           let current = 'old'
           mermaid.render = async (...args) => {
-            const call = { generation: current, started: performance.now() }
+            const call = {
+              generation: current,
+              source: args[1],
+              theme: renderTheme,
+              started: performance.now(),
+            }
             calls.push(call)
             try {
               return await original.apply(mermaid, args)
@@ -146,17 +165,20 @@ try {
           // Queue marker uses the same queue; once it finishes all earlier tasks finished.
           current = 'after-invalidation'
           await renderMermaid('flowchart LR; New-->Task', 'light')
-          const marker = calls.at(-1)
-          const oldStartsAfterInvalidation = calls
-            .slice(0, 6)
-            .filter((c) => c.started >= invalidated).length
+          const marker = calls.find((call) => call.source === 'flowchart LR; New-->Task')
+          const oldStartsAfterInvalidation = calls.filter(
+            (c) => c.source === sample && c.theme === 'default' && c.started >= invalidated,
+          ).length
           runs.push({
             mode,
             repeat,
             oldTasks: 6,
             oldStartsAfterInvalidation,
             markerWaitMs: marker.started - newQueued,
-            firstFreshThemeWaitMs: mode === 'theme' ? calls[6].started - newQueued : null,
+            firstFreshThemeWaitMs:
+              mode === 'theme'
+                ? calls.find((c) => c.source === sample && c.theme === 'dark').started - newQueued
+                : null,
             markerRenderMs: marker.completed - marker.started,
             calls: calls.length,
           })
@@ -165,12 +187,13 @@ try {
         }
     } finally {
       mermaid.render = original
+      mermaid.initialize = originalInitialize
     }
     return {
       sample: { diagramsPerBatch: 6, edgesPerDiagram: 18, sha256: hash },
       runs,
       explanation:
-        'All six old tasks invalidated before queue start. Start is entry into Mermaid.render; marker wait includes old jobs (and fresh theme jobs in theme case). Running render interruption is not tested or implemented; result invalidation alone does not skip queued work.',
+        'All six old tasks invalidated before queue start. Start is entry into Mermaid.render; marker wait includes old jobs (and fresh theme jobs in theme case). Old default-theme renders are counted by actual render entry. Running render interruption is not tested or implemented.',
     }
   }, mermaidUrl)
   await page.close()

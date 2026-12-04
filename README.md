@@ -4,16 +4,18 @@
 
 Milo is a local-first Markdown editor for macOS. Write visually or edit the source while keeping ordinary Markdown files that work in other editors.
 
-The current local development version is **0.3.9 (unreleased)**; the available public download is **v0.3.0 Pre-release**. Local changes are not a published release.
+The current release candidate is **0.4.0**; the available public download remains **v0.3.0 Pre-release** until 0.4.0 is published. Version 0.3.9 was not publicly released.
 
 This development version includes:
 
 - Source find counts, case-aware navigation and explicit no-results feedback; Mermaid reading previews.
 - Current-document HTML export, system Print / Save as PDF, and read-only external-conflict comparisons. Remote images and raw HTML stop export with an error.
+- Explicit confirmation before relative links become plain text in exports; multiple conflict hunks with line numbers, navigation and expandable unchanged regions.
+- Reused Source find layout for repeated match navigation, and skipped/coalesced obsolete queued Mermaid previews. The first Source jump still pays the layout cost; browser measurements do not establish native speedups.
 - Grouped menus with semantic icons, more distinguishable long tabs, a sidebar Quick Open entry and a resizable outline.
 - Reuse of serializer matcher candidates within a single traversal through a versioned Milkdown patch. Fixed large-document browser samples showed lower Markdown conversion times; this does not establish improved input P95, elimination of all long tasks or native performance gains.
 
-The historical Chinese IME quit/save root cause remains undetermined, native performance has no before/after comparison, and the historical DMG packaging failure remains unresolved. See [Known issues](docs/KNOWN_ISSUES.md).
+The historical Chinese IME quit/save root cause remains undetermined, and native performance has no before/after comparison. Source replacement remains unavailable, and undo histories remain separate across modes. See [Known issues](docs/KNOWN_ISSUES.md).
 
 ## Features
 
