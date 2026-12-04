@@ -4,9 +4,9 @@
 
 Milo is a local-first Markdown editor for macOS. Write visually or edit the source while keeping ordinary Markdown files that work in other editors.
 
-The current release candidate is **0.4.0**; the available public download remains **v0.3.0 Pre-release** until 0.4.0 is published. Version 0.3.9 was not publicly released.
+The current public download is **v0.4.0 Pre-release**. It collects the changes since the v0.3.0 beta; version 0.3.9 was not publicly released. See the [0.4.0 release notes](docs/RELEASE_NOTES_0.4.0.md).
 
-This development version includes:
+This version includes:
 
 - Source find counts, case-aware navigation and explicit no-results feedback; Mermaid reading previews.
 - Current-document HTML export, system Print / Save as PDF, and read-only external-conflict comparisons. Remote images and raw HTML stop export with an error.
@@ -28,8 +28,8 @@ The historical Chinese IME quit/save root cause remains undetermined, and native
 
 Milo targets **macOS 13+**. The public Universal DMG supports Apple Silicon and Intel; actual hardware coverage is described in [Known issues](docs/KNOWN_ISSUES.md).
 
-1. Download the DMG and matching `.sha256` file from [v0.3.0 Pre-release](https://github.com/cocoCzl/Milo/releases/tag/v0.3.0).
-2. In the download directory, run `shasum -a 256 -c Milo_0.3.0_universal.dmg.sha256`, then drag Milo to Applications.
+1. Download the [Universal DMG](https://github.com/cocoCzl/Milo/releases/download/v0.4.0/Milo_0.4.0_universal.dmg) and [matching SHA-256 file](https://github.com/cocoCzl/Milo/releases/download/v0.4.0/Milo_0.4.0_universal.dmg.sha256) from [v0.4.0 Pre-release](https://github.com/cocoCzl/Milo/releases/tag/v0.4.0).
+2. In the download directory, run `shasum -a 256 -c Milo_0.4.0_universal.dmg.sha256`, then drag Milo to Applications.
 3. Open Milo and choose a Markdown file, or create a document and use Save to choose its location. Existing files save automatically after idle editing; new documents need an explicit first save.
 
 The download is ad-hoc signed and **not Apple-notarized**. If macOS blocks it, verify the source and checksum, then use **System Settings → Privacy & Security → Open Anyway**. Do not disable Gatekeeper globally.

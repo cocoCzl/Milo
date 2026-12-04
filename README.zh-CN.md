@@ -4,9 +4,9 @@
 
 Milo 是面向 macOS 的本地 Markdown 编辑器。可以可视化写作，也可以直接编辑源码，文档始终是可在其他编辑器中使用的普通 Markdown 文件。
 
-当前发布候选为 **0.4.0**；在其正式公开前，可下载的公开版本仍为 **v0.3.0 预发布版**。0.3.9 未曾公开发布。
+当前公开下载为 **v0.4.0 预发布版**，汇总自 v0.3.0 以来的累计变化；0.3.9 未曾公开发布。详见 [0.4.0 版本说明](docs/RELEASE_NOTES_0.4.0.md)。
 
-本开发版包含：
+本版本包含：
 
 - 源码查找计数、大小写切换与无结果提示；阅读模式 Mermaid 预览。
 - 当前文档 HTML 导出、系统打印／存储为 PDF，以及外部冲突只读对比；远程图片和原始 HTML 会中止导出并提示错误。
@@ -28,8 +28,8 @@ Milo 是面向 macOS 的本地 Markdown 编辑器。可以可视化写作，也�
 
 Milo 面向 **macOS 13+**。公开 Universal DMG 包含 Apple Silicon 和 Intel 架构；实际实机覆盖见[已知问题](docs/KNOWN_ISSUES.md)。
 
-1. 从 [v0.3.0 预发布页面](https://github.com/cocoCzl/Milo/releases/tag/v0.3.0)下载 DMG 和对应的 `.sha256` 文件。
-2. 在下载目录运行 `shasum -a 256 -c Milo_0.3.0_universal.dmg.sha256`，核对后将 Milo 拖入“应用程序”。
+1. 从 [v0.4.0 预发布页面](https://github.com/cocoCzl/Milo/releases/tag/v0.4.0)下载 [Universal DMG](https://github.com/cocoCzl/Milo/releases/download/v0.4.0/Milo_0.4.0_universal.dmg) 和对应的 [SHA-256 文件](https://github.com/cocoCzl/Milo/releases/download/v0.4.0/Milo_0.4.0_universal.dmg.sha256)。
+2. 在下载目录运行 `shasum -a 256 -c Milo_0.4.0_universal.dmg.sha256`，核对后将 Milo 拖入“应用程序”。
 3. 打开 Milo，选择 Markdown 文件，或新建文档并首次保存到指定位置。已有文件会在空闲编辑后自动保存；新文档需要先明确保存一次。
 
 下载包采用 ad-hoc 签名，**未经 Apple 公证**。若 macOS 阻止打开，请先核对来源和校验值，再到“系统设置 → 隐私与安全性 → 仍要打开”中操作。不要全局关闭 Gatekeeper。

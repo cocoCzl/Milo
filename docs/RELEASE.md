@@ -1,6 +1,6 @@
 # 发布指南
 
-本指南供维护者在真正准备发布时使用。当前候选版本为 **0.4.0**；编辑版本号或本地构建都不代表发布。0.3.9 未曾公开发布。
+本指南供维护者在真正准备发布时使用。当前公开版本为 [**v0.4.0 预发布版**](https://github.com/cocoCzl/Milo/releases/tag/v0.4.0)；编辑版本号或本地构建都不代表发布。0.3.9 未曾公开发布。
 
 ## 发布前检查
 
@@ -19,7 +19,7 @@ node scripts/check-release-version.mjs "v$(node -p 'require("./package.json").ve
 
 检查覆盖 npm/Cargo/Tauri 元数据及对应锁文件，同时校验应用标识 `io.github.milo.editor`、最低 macOS 13.0 和当前 ad-hoc 签名配置。关于菜单使用应用元数据，打包脚本读取 `package.json`；不另加硬编码版本或修改第三方依赖版本。
 
-普通 master push 和 PR 的 CI 也从 `package.json` 动态读取版本并执行同一检查；该检查不创建标签、不构建安装包或触发发布。当前公开下载仍为 v0.3.0 预发布版。
+普通 master push 和 PR 的 CI 也从 `package.json` 动态读取版本并执行同一检查；该检查不创建标签、不构建安装包或触发发布。当前公开下载为 v0.4.0 预发布版。
 
 若 Actions 的 job 为 cancelled、步骤为空且注释为托管 runner 未接单或容量不足，这是调度失败，不能记为代码／测试失败或本地已代替远端通过。先核对 run 的 `head_sha` 是否对应待验证提交，再检查 job 注释与实际 runner；旧提交的状态不能作为当前提交的验证结果，再按实际原因决定重跑；不得跳过检查来更改结果。普通 `.app` 验证与发行包 DMG／Universal 验证分别记录；历史 DMG 失败仍须实际打包定位。
 
