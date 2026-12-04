@@ -195,7 +195,6 @@ export function ConflictDiff({
         if (disposed || token !== request) return
         const old = previous.current
         if (old && sameDisk(old.disk, file) && sameLocal(old.local, snapshot)) {
-          setMessage('')
           return
         }
         setMessage(old && !sameDisk(old.disk, file) ? copy.diffChanged : '')

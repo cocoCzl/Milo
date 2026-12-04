@@ -30,7 +30,8 @@ try {
     await page.close()
   }
   const page = await open({
-    content: '# Export\n\n**bold**\n\n```mermaid\nflowchart LR; A-->B\n```',
+    content:
+      '# Export\n\n**bold**\n\n```mermaid\nflowchart LR; A-->B\n```\n\n[relative](./installation.md)',
     locale: 'en',
     width: 720,
     height: 520,
@@ -54,6 +55,12 @@ try {
   await page.getByRole('button', { name: 'More actions', exact: true }).click()
   await page
     .getByRole('menuitem', { name: 'Export current document as HTML…', exact: true })
+    .click()
+  await page
+    .getByRole('button', {
+      name: 'Continue export, converting these links to plain text',
+      exact: true,
+    })
     .click()
   await page.waitForFunction(() => window.__miloOutlineTest.exports.length === 1)
   const html = await page.evaluate(() => window.__miloOutlineTest.exports[0].html)
