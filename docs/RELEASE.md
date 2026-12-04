@@ -23,6 +23,8 @@ node scripts/check-release-version.mjs "v$(node -p 'require("./package.json").ve
 
 若 Actions 的 job 为 cancelled、步骤为空且注释为托管 runner 未接单或容量不足，这是调度失败，不能记为代码／测试失败或本地已代替远端通过。先核对 run 的 `head_sha` 是否对应待验证提交，再检查 job 注释与实际 runner；旧提交的状态不能作为当前提交的验证结果，再按实际原因决定重跑；不得跳过检查来更改结果。普通 `.app` 验证与发行包 DMG／Universal 验证分别记录；历史 DMG 失败仍须实际打包定位。
 
+0.4.0 首次标签运行的源码验证通过，但发行作业因 GitHub 不支持 `macos-14-arm64-us-default` 在零步骤时被取消。master 的发行调度改用与 CI 相同的 `macos-latest`；经 `workflow_dispatch` 指定既有 `v0.4.0`，仍检出并核对原标签提交，绝不移动标签或将 master 的后续文档提交打进安装包。
+
 获准构建后使用：
 
 ```sh
