@@ -1,46 +1,115 @@
-// Serialized library access: Mermaid owns global config/IDs. Ordinary documents
-// and editable code blocks never import the diagram library.
-let queue = Promise.resolve()
+// Serialized library access: Mermaid owns global config/IDs. Exports have no
+// preview owner and are never cancelled by a preview's lifecycle.
+type PreviewRequest = { owner: object; isCurrent: () => boolean }
+type Task = {
+  source: string
+  theme: string
+  preview?: PreviewRequest
+  resolve: (svg: string | null) => void
+  reject: (error: unknown) => void
+}
+const pending: Task[] = []
+const owners = new Map<object, Task>()
+let running = false
 let serial = 0
-export async function renderMermaid(source: string, theme: string) {
-  if (source.length > 50_000) throw new Error('Mermaid source exceeds 50,000 characters.')
+function cancelPreview(owner: object) {
+  const task = owners.get(owner)
+  if (!task) return // Already running: only the eventual result can be ignored.
+  owners.delete(owner)
+  pending.splice(pending.indexOf(task), 1)
+  task.resolve(null)
+}
+async function drain() {
+  try {
+    let task: Task | undefined
+    while ((task = pending.shift())) {
+      const current = task
+      if (current.preview) owners.delete(current.preview.owner)
+      const valid = () => !current.preview || current.preview.isCurrent()
+      try {
+        if (!valid()) {
+          current.resolve(null)
+          continue
+        }
+        const { default: mermaid } = await import('mermaid')
+        if (!valid()) {
+          current.resolve(null)
+          continue
+        }
+        mermaid.initialize({
+          startOnLoad: false,
+          securityLevel: 'strict',
+          suppressErrorRendering: true,
+          maxTextSize: 50_000,
+          maxEdges: 500,
+          htmlLabels: false,
+          theme:
+            current.theme === 'dark' ? 'dark' : current.theme === 'warm' ? 'neutral' : 'default',
+          flowchart: { htmlLabels: false },
+          secure: [
+            'securityLevel',
+            'startOnLoad',
+            'maxTextSize',
+            'maxEdges',
+            'htmlLabels',
+            'suppressErrorRendering',
+          ],
+        })
+        const { svg } = await mermaid.render(`milo-diagram-${++serial}`, current.source)
+        current.resolve(svg)
+      } catch (error) {
+        current.reject(error)
+      }
+    }
+  } finally {
+    running = false
+  }
+}
+export function renderMermaid(source: string, theme: string): Promise<string>
+export function renderMermaid(
+  source: string,
+  theme: string,
+  preview: PreviewRequest,
+): Promise<string | null>
+export function renderMermaid(
+  source: string,
+  theme: string,
+  preview?: PreviewRequest,
+): Promise<string | null> {
+  if (source.length > 50_000)
+    return Promise.reject(new Error('Mermaid source exceeds 50,000 characters.'))
   if (/%%\s*\{/.test(source) || /^\s*---/.test(source))
-    throw new Error('Mermaid configuration directives are disabled.')
-  const result = queue.then(async () => {
-    const { default: mermaid } = await import('mermaid')
-    mermaid.initialize({
-      startOnLoad: false,
-      securityLevel: 'strict',
-      suppressErrorRendering: true,
-      maxTextSize: 50_000,
-      maxEdges: 500,
-      htmlLabels: false,
-      theme: theme === 'dark' ? 'dark' : theme === 'warm' ? 'neutral' : 'default',
-      flowchart: { htmlLabels: false },
-      secure: [
-        'securityLevel',
-        'startOnLoad',
-        'maxTextSize',
-        'maxEdges',
-        'htmlLabels',
-        'suppressErrorRendering',
-      ],
-    })
-    const { svg } = await mermaid.render(`milo-diagram-${++serial}`, source)
-    return svg
+    return Promise.reject(new Error('Mermaid configuration directives are disabled.'))
+  return new Promise((resolve, reject) => {
+    const old = preview && owners.get(preview.owner)
+    if (old) {
+      // One pending slot per code block. Resolve the superseded caller without
+      // rejection, then replace its payload in place rather than growing a queue.
+      old.resolve(null)
+      Object.assign(old, { source, theme, preview, resolve, reject })
+    } else {
+      const task = { source, theme, preview, resolve, reject }
+      pending.push(task)
+      if (preview) owners.set(preview.owner, task)
+    }
+    if (!running) {
+      running = true
+      queueMicrotask(() => {
+        void drain()
+      })
+    }
   })
-  queue = result.then(
-    () => undefined,
-    () => undefined,
-  )
-  return result
 }
 
 export function createMermaidPreview(
   card: HTMLElement,
   editor: HTMLElement,
   content: () => { source: string; language: string; read: boolean },
-  renderer = renderMermaid,
+  renderer: (
+    source: string,
+    theme: string,
+    preview: PreviewRequest,
+  ) => Promise<string | null> = renderMermaid,
 ) {
   const preview = document.createElement('div')
   preview.className = 'mermaid-preview'
@@ -58,6 +127,7 @@ export function createMermaidPreview(
         generation++
         key = ''
       }
+      cancelPreview(preview)
       preview.hidden = true
       delete card.dataset.mermaid
       return
@@ -70,9 +140,20 @@ export function createMermaidPreview(
     const token = ++generation
     preview.textContent = 'Mermaid…'
     delete card.dataset.mermaid
-    void renderer(state.source, theme).then(
+    const source = state.source
+    const isCurrent = () => {
+      if (destroyed || token !== generation) return false
+      const live = content()
+      return (
+        live.read &&
+        live.language.toLowerCase() === 'mermaid' &&
+        live.source === source &&
+        (shell?.getAttribute('data-theme') ?? 'light') === theme
+      )
+    }
+    void renderer(source, theme, { owner: preview, isCurrent }).then(
       (svg) => {
-        if (destroyed || token !== generation) return
+        if (svg === null || !isCurrent()) return
         const frame = document.createElement('iframe')
         frame.title = 'Mermaid'
         frame.setAttribute('sandbox', '')
@@ -85,7 +166,7 @@ export function createMermaidPreview(
         card.dataset.mermaid = 'ready'
       },
       (error) => {
-        if (destroyed || token !== generation) return
+        if (!isCurrent()) return
         const message = document.createElement('p')
         message.setAttribute('role', 'status')
         message.textContent = `Mermaid: ${String(error)}`
@@ -102,6 +183,7 @@ export function createMermaidPreview(
     destroy: () => {
       destroyed = true
       generation++
+      cancelPreview(preview)
       observer.disconnect()
       preview.remove()
     },

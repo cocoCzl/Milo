@@ -1,0 +1,74 @@
+import { afterEach, expect, it, vi } from 'vitest'
+const library = vi.hoisted(() => ({
+  initialize: vi.fn(),
+  render: vi.fn(async (id: string, source: string) => ({ svg: `<svg id="${id}">${source}</svg>` })),
+}))
+vi.mock('mermaid', () => ({ default: library }))
+import { createMermaidPreview, renderMermaid } from './mermaidPreview'
+afterEach(() => {
+  document.body.replaceChildren()
+  vi.clearAllMocks()
+})
+it('coalesces each owner, skips invalid requests, preserves serialized themes/IDs and keeps exports independent', async () => {
+  const owner = {}
+  const old = renderMermaid('old', 'light', { owner, isCurrent: () => false })
+  const latest = renderMermaid('latest', 'dark', { owner, isCurrent: () => true })
+  const obsolete = renderMermaid('obsolete', 'warm', { owner: {}, isCurrent: () => false })
+  const exported = renderMermaid('export', 'light')
+  expect(await old).toBeNull()
+  expect(await obsolete).toBeNull()
+  expect(await latest).toContain('latest')
+  expect(await exported).toContain('export')
+  expect(library.render.mock.calls.map((call) => call[1])).toEqual(['latest', 'export'])
+  expect(library.initialize.mock.calls.map(([config]) => config.theme)).toEqual(['dark', 'default'])
+  expect(new Set(library.render.mock.calls.map(([id]) => id)).size).toBe(2)
+})
+it.each(['edit', 'content', 'theme', 'destroy'])(
+  'retires queued preview on %s without blocking exports',
+  async (mode) => {
+    const shell = document.createElement('div')
+    shell.className = 'app-shell'
+    const editor = document.createElement('div'),
+      card = document.createElement('div')
+    shell.append(editor)
+    editor.append(card)
+    document.body.append(shell)
+    let state = { source: 'old', language: 'mermaid', read: true }
+    const preview = createMermaidPreview(card, editor, () => state)
+    if (mode === 'edit') state = { ...state, read: false }
+    if (mode === 'content') state = { ...state, source: 'new' }
+    if (mode === 'theme') shell.dataset.theme = 'dark'
+    if (mode === 'destroy') preview.destroy()
+    else preview.update()
+    await renderMermaid('export', 'light')
+    if (mode === 'theme')
+      expect(library.initialize.mock.calls.map(([config]) => config.theme)).toEqual([
+        'dark',
+        'default',
+      ])
+    else expect(library.render.mock.calls.map((call) => call[1])).not.toContain('old')
+    expect(card.querySelector('[role=status]')).toBeNull()
+    preview.destroy()
+  },
+)
+it('finishes a running render serially, ignores its retired result, and recovers after an error', async () => {
+  let complete!: (value: { svg: string }) => void
+  library.render.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        complete = resolve
+      }),
+  )
+  let current = true
+  const running = renderMermaid('running', 'dark', { owner: {}, isCurrent: () => current })
+  await vi.waitFor(() => expect(complete).toBeTypeOf('function'))
+  current = false
+  const exported = renderMermaid('after', 'light')
+  expect(library.render).toHaveBeenCalledTimes(1)
+  complete({ svg: '<svg>running finished</svg>' })
+  expect(await running).toContain('running finished') // Running work is not interrupted.
+  expect(await exported).toContain('after')
+  library.render.mockRejectedValueOnce(new Error('invalid diagram'))
+  await expect(renderMermaid('bad', 'light')).rejects.toThrow('invalid diagram')
+  expect(await renderMermaid('recovered', 'light')).toContain('recovered')
+})
