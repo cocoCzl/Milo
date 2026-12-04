@@ -1,60 +1,55 @@
 # Milo
 
-[English](README.md) | [简体中文](README.zh-CN.md)
+[简体中文](README.md) | [English](README.en.md)
 
-Milo is a local-first Markdown editor for macOS. Write visually or edit the source while keeping ordinary Markdown files that work in other editors.
+Milo 是面向 macOS 的本地 Markdown 编辑器，支持可视化写作、源码编辑和阅读，文档始终保存在你自己的 Markdown 文件中。
 
-The current public download is **v0.4.0 Pre-release**. It collects the changes since the v0.3.0 beta; version 0.3.9 was not publicly released. See the [0.4.0 release notes](docs/RELEASE_NOTES_0.4.0.md).
+## 下载 v0.4.0 预发布版
 
-This version includes:
+[Universal DMG](https://github.com/cocoCzl/Milo/releases/download/v0.4.0/Milo_0.4.0_universal.dmg) · [SHA-256 校验文件](https://github.com/cocoCzl/Milo/releases/download/v0.4.0/Milo_0.4.0_universal.dmg.sha256) · [发布页面](https://github.com/cocoCzl/Milo/releases/tag/v0.4.0) · [版本说明](docs/RELEASE_NOTES_0.4.0.md)
 
-- Source find counts, case-aware navigation and explicit no-results feedback; Mermaid reading previews.
-- Current-document HTML export, system Print / Save as PDF, and read-only external-conflict comparisons. Remote images and raw HTML stop export with an error.
-- Explicit confirmation before relative links become plain text in exports; multiple conflict hunks with line numbers, navigation and expandable unchanged regions.
-- Reused Source find layout for repeated match navigation, and skipped/coalesced obsolete queued Mermaid previews. The first Source jump still pays the layout cost; browser measurements do not establish native speedups.
-- Grouped menus with semantic icons, more distinguishable long tabs, a sidebar Quick Open entry and a resizable outline.
-- Reuse of serializer matcher candidates within a single traversal through a versioned Milkdown patch. Fixed large-document browser samples showed lower Markdown conversion times; this does not establish improved input P95, elimination of all long tasks or native performance gains.
+要求 **macOS 13 或更高版本**。Universal 安装包包含 Apple Silicon（arm64）与 Intel（x86_64）架构；安装使用不需要 Node.js、Rust 或其他构建工具。
 
-The historical Chinese IME quit/save root cause remains undetermined, and native performance has no before/after comparison. Source replacement remains unavailable, and undo histories remain separate across modes. See [Known issues](docs/KNOWN_ISSUES.md).
+这是预发布版本，请使用已备份文件。安装包采用 **ad-hoc 签名，未经 Apple 公证，也没有 Developer ID 身份签名**。
 
-## Features
+## 核心功能
 
-- Visual, Read and Source modes for Markdown with tables, task lists, images and code blocks.
-- Tabs, folder browsing, recent files and Quick Open; document search, replacement and outline navigation.
-- Auto Save for saved documents, Save As, external-change checks and recovery of unsaved documents.
-- Light, Dark and Warm themes, Focus Mode, keyboard controls and separate document/interface zoom.
+- **三种写作视图**：可视化编辑、阅读和源码模式，支持标题、列表、表格、任务列表、图片与代码块。
+- **文内查找**：可视化编辑模式支持查找及单次／全部替换，阅读模式仅查找；源码模式仅提供全文查找、匹配计数、大小写切换、无结果提示及前后循环定位。
+- **文档导航**：标签页、文件夹浏览、最近文件、快速打开（`⌘P`）和可调宽标题大纲。
+- **本地保存**：已有文件自动保存、另存为、未保存文档恢复副本；外部修改冲突可只读查看多个差异片段、行号与可展开的未修改内容。
+- **图表与导出**：阅读模式预览 Mermaid；当前文档可导出 HTML，或使用系统打印／存储为 PDF，包含支持的本地图片与图表。
+- **专注写作**：浅色、深色、暖色主题，专注模式，以及独立的正文和界面缩放。
 
-## Download and start
+## 安装与使用
 
-Milo targets **macOS 13+**. The public Universal DMG supports Apple Silicon and Intel; actual hardware coverage is described in [Known issues](docs/KNOWN_ISSUES.md).
+1. 下载 DMG 和校验文件，放在同一目录。在该目录运行 `shasum -a 256 -c Milo_0.4.0_universal.dmg.sha256`，确认校验通过。
+2. 打开 DMG，将 Milo 拖入“应用程序”，再推出磁盘映像。若 macOS 阻止打开，请先核对来源与校验值，再按“系统设置 → 隐私与安全性 → 仍要打开”的提示操作；不要全局关闭 Gatekeeper。
+3. 打开 Markdown 文件或新建文档。新文档需要首次明确保存到指定位置；已有文件会在空闲编辑后自动保存，也可用 `⌘S` 手动保存。
+4. 用顶部按钮切换编辑、阅读和源码模式，用 `⌘F` 查找。导出与系统打印／存储为 PDF 位于“更多操作”菜单。
 
-1. Download the [Universal DMG](https://github.com/cocoCzl/Milo/releases/download/v0.4.0/Milo_0.4.0_universal.dmg) and [matching SHA-256 file](https://github.com/cocoCzl/Milo/releases/download/v0.4.0/Milo_0.4.0_universal.dmg.sha256) from [v0.4.0 Pre-release](https://github.com/cocoCzl/Milo/releases/tag/v0.4.0).
-2. In the download directory, run `shasum -a 256 -c Milo_0.4.0_universal.dmg.sha256`, then drag Milo to Applications.
-3. Open Milo and choose a Markdown file, or create a document and use Save to choose its location. Existing files save automatically after idle editing; new documents need an explicit first save.
+偏好、会话信息和恢复副本保存在本地应用数据目录，恢复副本可能落后于编辑，不能代替保存。粘贴图片存放在已保存文档旁的 `assets/` 目录；远程图片仅在明确请求后加载。Milo 没有账号、遥测、自动云同步或后台更新检查。
 
-The download is ad-hoc signed and **not Apple-notarized**. If macOS blocks it, verify the source and checksum, then use **System Settings → Privacy & Security → Open Anyway**. Do not disable Gatekeeper globally.
+## 当前重要限制
 
-**Beta:** use backed-up files. An unresolved code-block IME issue may save raw Pinyin when quitting before confirming a candidate. Confirm input before quitting and check saved content; see [Known issues](docs/KNOWN_ISSUES.md) for this and other limitations.
+- **中文输入退出风险尚未解决**：代码块内的拼音候选尚未确认就退出，曾出现将原始拼音保存到磁盘的情况。退出前先确认候选，并核对保存状态和文件内容。
+- **历史与格式边界**：源码模式与可视化模式的撤销历史相互独立；实际修改源码后返回可视化编辑会建立新的历史边界。可视化编辑可能规范化 Markdown 格式；需要精确保留源码格式时使用源码模式并核对保存差异。历史查找替换撤销异常的根因也尚未确定。
+- **导出范围**：远程图片、原始 HTML 或无法读取／解码的本地图片会中止导出。相对文档链接在导出中转为普通文字前，必须查看清单并明确确认；目前不提供跨文档批量导出。PDF 通过系统打印对话框“存储为 PDF”完成。
+- **性能与平台边界**：内存目标尚未达到，浏览器性能测量不代表原生提速。实机验证以 Apple Silicon／macOS 27 系列为主，包含 Intel 架构不等于已完成 Intel 或全部受支持系统的实机验证。
 
-## Files and privacy
+更多问题、规避方式和验证范围见[已知问题](docs/KNOWN_ISSUES.md)。
 
-Markdown files remain authoritative. WYSIWYG edits may normalize Markdown formatting; Source mode exposes the whole file, including Front Matter. Undo is separate across modes.
+## 开发与反馈
 
-Preferences, session metadata and recovery copies stay in local app data, outside document folders. Recovery copies can lag edits and do not replace saving. Pasted images use an `assets/` folder beside the saved document. Remote images load only on request. Milo has no account, telemetry, automatic cloud sync or background update check.
-
-## Local development
-
-On macOS, install Node.js 24, stable Rust and Xcode Command Line Tools, then run:
+仅开发者需要 macOS、Node.js 24、稳定版 Rust 和 Xcode Command Line Tools：
 
 ```sh
 npm ci
 npm run tauri -- dev
 ```
 
-- [Development guide](docs/DEVELOPMENT.md) — setup, checks and engineering constraints (Chinese)
-- [Known issues](docs/KNOWN_ISSUES.md) — current defects and verification limits (Chinese)
-- [Release guide](docs/RELEASE.md) — maintainer packaging and publication (Chinese)
-
-## License
-
-[GPL-3.0](LICENSE).
+- [问题反馈](https://github.com/cocoCzl/Milo/issues)：请提供版本、macOS、芯片和复现步骤，避免上传私人文档。
+- [开发指南](docs/DEVELOPMENT.md)：环境、检查、master 分支约束和诊断入口。
+- [领域与工程契约](CONTEXT.md)：文件语义、保存、隐私和历史所有权。
+- [发布指南](docs/RELEASE.md)：版本、固定标签、安装包验证及发布流程。
+- [许可证：GPL-3.0](LICENSE)。

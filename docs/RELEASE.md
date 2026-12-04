@@ -1,13 +1,13 @@
 # 发布指南
 
-本指南供维护者在真正准备发布时使用。当前公开版本为 [**v0.4.0 预发布版**](https://github.com/cocoCzl/Milo/releases/tag/v0.4.0)；编辑版本号或本地构建都不代表发布。0.3.9 未曾公开发布。
+供维护者准备实际发布时使用。公开版本与下载入口见[项目首页](../README.md)；编辑版本号或本地构建不代表发布。
 
 ## 发布前检查
 
-- 取得维护者对创建版本标签、触发发布工作流及公开发布的明确授权；历史发布授权或性能豁免不适用于未来版本。
-- 按[开发指南](DEVELOPMENT.md#检查)完成项目 CI 门禁及本次改动所需的原生验收。保存、恢复、冲突、组合输入、退出及隐私契约不可因打包而放宽；确认[已知问题](KNOWN_ISSUES.md)准确披露，未通过项目如需豁免必须明确记录，不能写成通过。
-- 确认打包源码干净、对应已批准提交，记录完整提交号。检查提交内容，排除真实文档、用户设置、诊断应用和内部验收产物；不要在版本准备中顺带升级依赖。
-- 未发布的开发版本不单独创建 `RELEASE_NOTES` 文件；开发期间在现有维护文档中记录必要更新与限制，实际准备发布时再将累计变化汇总为一次 `docs/RELEASE_NOTES_<版本>.md`，供发布工作流使用。已发布的 [0.3.0](RELEASE_NOTES_0.3.0.md) 和 [0.4.0](RELEASE_NOTES_0.4.0.md) 说明保留，不改写历史事实。
+- 取得维护者对版本升级、正常推送、创建标签、触发工作流及公开发布的明确授权；历史授权和预算豁免不适用于未来版本。
+- 只在 `master` 准备候选，保留已有修改与提交历史。按[开发指南](DEVELOPMENT.md#检查)完成仓库门禁及改动所需的原生验收，确认[已知问题](KNOWN_ISSUES.md)准确披露。保存、恢复、冲突、组合输入、退出及隐私契约不可因打包而放宽；未通过项目不能写成通过，如需豁免须由维护者明确决定并记录。
+- 确认候选源码干净，记录完整 SHA；排除真实文档、用户设置、诊断应用及内部验收产物，不顺带升级依赖。候选正常推送后，确认对应 SHA 的新 CI 通过，不能引用旧提交结果。
+- 未发布的开发版本不单独创建 `RELEASE_NOTES` 文件；开发期间在现有维护文档中记录必要更新与限制，实际准备发布时再汇总一次 `docs/RELEASE_NOTES_<版本>.md`，供工作流使用。已发布的 [0.3.0](RELEASE_NOTES_0.3.0.md) 和 [0.4.0](RELEASE_NOTES_0.4.0.md) 说明保留原文，不改写历史事实。
 
 ## 版本与构建
 
@@ -17,13 +17,7 @@
 node scripts/check-release-version.mjs "v$(node -p 'require("./package.json").version')"
 ```
 
-检查覆盖 npm/Cargo/Tauri 元数据及对应锁文件，同时校验应用标识 `io.github.milo.editor`、最低 macOS 13.0 和当前 ad-hoc 签名配置。关于菜单使用应用元数据，打包脚本读取 `package.json`；不另加硬编码版本或修改第三方依赖版本。
-
-普通 master push 和 PR 的 CI 也从 `package.json` 动态读取版本并执行同一检查；该检查不创建标签、不构建安装包或触发发布。当前公开下载为 v0.4.0 预发布版。
-
-若 Actions 的 job 为 cancelled、步骤为空且注释为托管 runner 未接单或容量不足，这是调度失败，不能记为代码／测试失败或本地已代替远端通过。先核对 run 的 `head_sha` 是否对应待验证提交，再检查 job 注释与实际 runner；旧提交的状态不能作为当前提交的验证结果，再按实际原因决定重跑；不得跳过检查来更改结果。普通 `.app` 验证与发行包 DMG／Universal 验证分别记录；历史 DMG 失败仍须实际打包定位。
-
-0.4.0 首次标签运行的源码验证通过，但发行作业因 GitHub 不支持 `macos-14-arm64-us-default` 在零步骤时被取消。master 的发行调度改用与 CI 相同的 `macos-latest`；经 `workflow_dispatch` 指定既有 `v0.4.0`，仍检出并核对原标签提交，绝不移动标签或将 master 的后续文档提交打进安装包。
+检查覆盖 npm/Cargo/Tauri 元数据及锁文件，同时校验应用标识 `io.github.milo.editor`、最低 macOS 13.0 和 ad-hoc 签名配置。关于菜单使用应用元数据，打包脚本读取 `package.json`，不要另加硬编码版本或修改第三方版本。普通 master push／PR 的 CI 也执行该检查，但不会创建标签、安装包或 Release。
 
 获准构建后使用：
 
@@ -31,24 +25,31 @@ node scripts/check-release-version.mjs "v$(node -p 'require("./package.json").ve
 ./scripts/build-macos-universal.sh
 ```
 
-脚本清理旧打包输出，按锁文件安装依赖、安装 arm64/x86_64 Rust target，构建 Universal DMG 并自动调用验证脚本。需要单独核验已有产物时使用：
+脚本清理旧打包输出，按锁文件安装依赖，安装 arm64／x86_64 Rust target，构建 Universal Release DMG 并调用验证脚本。单独核验已有产物时使用：
 
 ```sh
 ./scripts/verify-macos-release.sh
 ```
 
-产物位于 `src-tauri/target/universal-apple-darwin/release/bundle/dmg/`：DMG 及其同名 `.sha256` 校验文件。校验文件使用相对文件名，可在产物目录运行 `shasum -a 256 -c 'Milo_<version>_universal.dmg.sha256'`。
+默认产物位于 `src-tauri/target/universal-apple-darwin/release/bundle/dmg/`，为 DMG 及同名 `.sha256` 文件。校验文件使用相对文件名，可在产物目录运行 `shasum -a 256 -c 'Milo_<version>_universal.dmg.sha256'`。
 
-## 验证与支持边界
+## 验证与签名边界
 
-- 验证脚本检查磁盘映像、包内版本与应用标识、最低 macOS、arm64/x86_64 两个架构、ad-hoc 签名完整性及 100 MiB 包体上限；全部成功后生成 SHA-256。生成 DMG/校验文件后不再修改或重签包内应用。
-- 当前采用 `signingIdentity: "-"`，没有 Developer ID 身份签名或 Apple 公证。构建脚本清除继承的 Apple 签名凭据，不需要 Apple 账号；不能将正式签名失败悄悄降级成此模式。签名完整性通过不代表发布者身份或 Gatekeeper 信任通过。
-- 当前未公证包的 Gatekeeper 策略拒绝是预期结果，应如实披露；其他工具错误仍阻止验证。不要指导用户关闭 Gatekeeper。未来更换签名方式时须同步验证脚本和安装说明。
-- macOS 13+ 与 Universal 是分发目标，实机支持证据以已知问题为准，不能从架构存在推断完整兼容。浏览器样本、单架构隔离应用或诊断构建不能代替发行包和原生验收。原性能目标保留在 [CONTEXT.md](../CONTEXT.md)，不继承历史版本豁免。
+- 验证脚本检查映像完整性、包内版本、应用标识、最低 macOS、arm64／x86_64 两个架构、ad-hoc 签名完整性和 100 MiB 包体上限，成功后生成 SHA-256。生成后不再修改或重签包内应用。
+- 采用 `signingIdentity: "-"`，没有 Developer ID 身份签名或 Apple 公证。脚本清除继承的 Apple 凭据，不需要 Apple 账号；不能将正式签名失败悄悄降级成此模式。签名完整性不等于发布者身份或 Gatekeeper 信任通过。
+- 未公证包的 Gatekeeper 策略拒绝是预期结果；工具执行错误仍阻止验证。不要指导用户关闭 Gatekeeper；更换签名方式时同步验证脚本和安装说明。
+- 在公开前下载草稿中的实际安装包，核对文件名、版本、正文、GitHub digest 和 SHA-256；完成挂载、隔离安装／启动、核心编辑、保存、重开及导出冒烟。使用合成文件，保护正常应用数据；不能用单架构 Debug DMG 或本地另一份包代替待发布包。
+- macOS 13+ 与 Universal 是分发目标，包含 Intel 架构不等于 Intel 实机验证。实际硬件、原生性能、输入法和辅助功能覆盖如实记录；浏览器或诊断构建不能代替发行包验收。原性能目标见 [CONTEXT.md](../CONTEXT.md)，历史版本豁免不自动延续。
 
 ## 发布步骤
 
-1. 获准后，从批准提交创建匹配版本的 `v<版本>` 标签，再推送该标签；不要移动历史标签。也可经 `workflow_dispatch` 指定已存在标签，工作流会核对提交与标签一致。
-2. [.github/workflows/release.yml](../.github/workflows/release.yml)先执行复用 CI，再构建和验证，只附 DMG 与 SHA-256，创建 `draft: true`、`prerelease: true`、`make_latest: false` 的草稿。
-3. 核对草稿源码身份、版本正文、附件、校验值和未验证范围。只有在获得公开发布授权后才公开草稿；保持预发布状态，不自动设为稳定版 Latest。
-4. 公开后检查匿名访问和下载，保留下载隔离属性，重新核对 SHA-256 与安装行为。修改文档不移动标签、不替换历史附件，也不修改既有 Release；如需这些操作须另有明确授权。
+1. 从通过候选检查的提交创建匹配版本的 `v<版本>` 标签，核对指向后推送。标签一旦推送，不得移动或强制覆盖；如果确需修改已打标签的源码，停止发布并说明具体情况。
+2. [.github/workflows/release.yml](../.github/workflows/release.yml)先执行复用 CI，再构建并验证 Universal Release；只附 DMG 与 SHA-256，生成 `draft: true`、`prerelease: true`、`make_latest: false` 的草稿。也可经 `workflow_dispatch` 指定已有标签，工作流必须检出并核对该标签提交。
+3. 完成实际草稿资产验收并确认所有发布条件满足后，按维护者的公开授权发布草稿，保持预发布状态，不自动设为稳定版 Latest。
+4. 公开后匿名检查页面与下载，保留下载隔离属性，再核对 SHA-256 和安装行为。README 下载入口仅指向真实存在的资产；此类文档提交不移动标签、不替换附件，也不修改历史 Release。其他发布后变更须另有明确授权。
+
+## 故障处理
+
+先核对运行 SHA、失败步骤、runner 和注释。代码或工作流错误做最小修复并验证；环境问题如实报告，不删除检查、不反复触发相同失败。作业 cancelled、步骤为空且提示 runner 不支持、容量不足或未接单时，应归为调度问题，不能记成代码测试失败或本地已代替远端通过。
+
+若只需更换受支持的 runner，可修复 master 的发行调度，再经 `workflow_dispatch` 构建原固定标签；不得将后续 master 源码混入包内。版本、源码身份、签名及全部验收仍须通过。`.app`、DMG 和 Universal 验证分别记录；本机 LINKEDIT 工具链问题的诊断与受限处理见[开发指南](DEVELOPMENT.md#诊断与必要复现入口)。

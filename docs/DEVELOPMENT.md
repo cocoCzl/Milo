@@ -25,6 +25,8 @@ npm run tauri -- dev
 
 ## 检查
 
+项目首页以 [README.md](../README.md) 的中文内容为默认，英文版为 [README.en.md](../README.en.md)；[旧中文入口](../README.zh-CN.md) 只用于历史链接跳转。两版功能、下载、版本和限制须同步。
+
 在仓库根目录运行；CI 定义以 [.github/workflows/ci.yml](../.github/workflows/ci.yml) 为准。
 
 ```sh
@@ -40,7 +42,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --locked
 npm run tauri -- build --debug
 ```
 
-Markdown 被全仓 Prettier 配置排除，修改文档时显式检查，例如 `npx prettier --check --ignore-path /dev/null README.md README.zh-CN.md CONTEXT.md 'docs/*.md'`。测试 fixture 的精确文本仍应保持不变。默认测试并发失败与低并发重跑须分别记录，不放宽断言或随意延长超时来掩盖问题。
+Markdown 被全仓 Prettier 配置排除，修改文档时显式检查，例如 `npx prettier --check --ignore-path /dev/null README.md README.en.md README.zh-CN.md CONTEXT.md 'docs/*.md'`。测试 fixture 的精确文本仍应保持不变。默认测试并发失败与低并发重跑须分别记录，不放宽断言或随意延长超时来掩盖问题。
 
 浏览器回归需先安装锁定版本的 Playwright 浏览器，再在另一终端保持开发服务器运行：
 
@@ -98,7 +100,7 @@ MILO_OUTLINE_ARTIFACTS=/private/tmp/milo-browser-check-webkit MILO_BROWSER=webki
 
 ### Source 与历史所有权
 
-Source 用稳定宿主持有原生 textarea；React 继续接收冒泡 input／composition，但自身内容发布不写 `value`／`defaultValue` 或重建字段，以免打断原生输入撤销分组。标签切换保留字段，模式进入同步及文档／editorVersion 所有权边界仍须校验。可视化单次／全部替换前后使用 `closeHistory`，每次替换是一项历史操作；Source 查找提供计数、无结果和大小写切换，仍无 Replace All；原生替换事务分组限制见[已知问题](KNOWN_ISSUES.md)。WebKit 不会自动滚动编程选区，查找导航通过临时只读镜像测量换行位置，仅调整滚动，不写 textarea 值。引用块转换使用一项映射事务及一个撤销步骤，不能靠试探性应用插件状态判断选区。
+Source 用稳定宿主持有原生 textarea；React 继续接收冒泡 input／composition，但自身内容发布不写 `value`／`defaultValue` 或重建字段，以免打断原生输入撤销分组。标签切换保留字段，模式进入同步及文档／editorVersion 所有权边界仍须校验。可视化单次／全部替换前后使用 `closeHistory`，每次替换是一项历史操作；Source 只提供查找，包含计数、无结果、大小写切换和前后循环导航，不提供替换控件；原生替换事务分组限制见[已知问题](KNOWN_ISSUES.md)。WebKit 不会自动滚动编程选区，查找导航通过只读单 Text 节点镜像与 DOM Range 复用布局，仅调整滚动，不写 textarea 值。每次校验正文、宽度和字体排版属性，按几何比例处理界面缩放；内容或排版变化使布局失效，字体加载由浏览器重新布局。只保留当前值，超过 200 万 UTF-16 单元使用临时镜像；关闭查找、离开 Source 或卸载即销毁，不保留位置历史。引用块转换使用一项映射事务及一个撤销步骤，不能靠试探性应用插件状态判断选区。
 
 已访问编辑器保留历史和插件状态。Milkdown 7.22.1 的上下文追踪与销毁闭包绑定原始 EditorView，不能直接把 EditorState 移植到新视图后卸载旧视图。`tests/probes/viewLifecycle.ownership.test.ts` 覆盖所有权边界；任何后续回收设计都须统一上下文、销毁、NodeView、选区、滚动和异步任务，不丢弃历史来降低内存。
 
@@ -127,28 +129,39 @@ MILO_TEST_URL=http://127.0.0.1:1420 MILO_BROWSER=webkit MILO_OUTLINE_ARTIFACTS=/
 
 原生内存 baseline 须在启动隔离应用前采集，按进程归属汇总 physical footprint 去重，不把 RSS 简单相加；采样最大值不是连续真实峰值。销毁计数和自然 finalizer 不保证已回收，缺少 finalizer 也不能证明泄漏，JS 堆不等于原生 footprint。不得强制 GC、重启 WebView 或丢弃历史换取数字。
 
-当前机器的 Rust 1.94.1／macOS 链接工具曾在剥离过程宏符号时生成无效 LINKEDIT。只有在 `can't find crate` 且直接加载 dylib 报 `mis-aligned LINKEDIT string pool` 时，可在隔离临时 `CARGO_TARGET_DIR` 显式设 `CARGO_PROFILE_RELEASE_STRIP=none`（开发／测试对应 `CARGO_PROFILE_DEV_STRIP=none CARGO_PROFILE_TEST_STRIP=none`）；不修改项目发布配置，也不豁免质量门禁。`.app` 成功与 DMG 打包通过必须分别记录，当前打包限制见[已知问题](KNOWN_ISSUES.md)。正式签名与发布遵循[发布指南](RELEASE.md)。
+Rust 1.94.1／部分 macOS 链接工具曾在剥离过程宏符号时生成无效 LINKEDIT。只有在 `can't find crate` 且直接加载 dylib 报 `mis-aligned LINKEDIT string pool` 时，可在隔离临时 `CARGO_TARGET_DIR` 显式设 `CARGO_PROFILE_RELEASE_STRIP=none`（开发／测试对应 `CARGO_PROFILE_DEV_STRIP=none CARGO_PROFILE_TEST_STRIP=none`）；不修改项目发布配置，也不豁免质量门禁。`.app`、DMG 与 Universal 验证须分别记录，不扩大为其他产物或远端 CI 已通过。正式签名与发布遵循[发布指南](RELEASE.md)。
 
 ## 阅读预览、导出与冲突对比
 
-Mermaid 仅在 Read 模式或明确导出时按需加载；Edit 保留原代码 DOM。渲染队列隔离全局配置，内容／模式／主题代次校验阻止迟到结果，普通文档不加载图表库。安全级别 strict，禁用文档配置指令／图表 Front Matter，限制源码与边数，预览在无脚本权限且无网络的 sandbox frame 中；错误局部显示并保留源码。不要为了主题变化重建编辑器。
+Mermaid 仅在 Read 模式或明确导出时按需加载；Edit 保留原代码 DOM。全局配置与 ID 串行访问；排队预览在执行前及动态 import 返回后校验内容／模式／主题代次，每个代码块最多保留一个最新待执行请求。取消以 null 完成，不显示错误占位、不阻塞队列；无预览 owner 的有效导出独立串行。已开始的渲染不会被中断，旧结果由预览隔离；普通文档不加载图表库。安全级别 strict，禁用文档配置指令／图表 Front Matter，限制源码与边数，预览在无脚本权限且无网络的 sandbox frame 中；错误局部显示并保留源码。不要为了主题变化重建编辑器。
 
 导出捕获当前稳定快照（不写文件、不标已保存、不改变历史），用同一 Milkdown parser/schema 在独立临时转换器生成 HTML；本地图片内嵌并校验解码，失败应停止导出，不能静默漏图。相对链接在转换器中收集完整文字／地址清单；HTML 和打印均须先取消或明确同意转为普通文字，再输出同一份快照。未提供确认回调时拒绝降级；确认不会放开危险协议，也不推测跨文档 HTML 路径。导出补齐唯一标题 ID，重复标题沿用 Milkdown 的 `-#2` 后缀，编码片段按浏览器解码匹配。当前不自动抓取远程图片，不支持原始 HTML 文档导出。HTML 自带限制性 CSP 和打印样式；WKWebView 可能忽略标题 keep-with-next，打印时在标题盒内预留约三行正文高度并以负外边距归还流空间，避免整章禁止分页；长段落、代码和表格仍可拆页。PDF 通过原生系统打印对话框的“存储为 PDF”完成，取消不代表生成文件。打印窗口不参加正文关闭协调，也不获得主窗口 IPC 能力；仅允许导航至单个自包含缓存 HTML，关闭后清除，异常退出的残留下次覆盖，不保存历史列表。macOS 原始 IPC 图片响应可能是字节数组或 ArrayBuffer，须归一化成 Uint8Array，不能直接把数组作为 Blob 字符串。
 
 冲突对比为只读编辑快照与最新磁盘版本，按逻辑行显示多个插入／删除／修改片段、双侧行号及前后导航。超过 10 行的未修改区域默认保留首尾各 3 行，可展开全文；末尾换行差异保留，LF／CRLF 比较与两侧行尾／BOM 信息分开呈现，纯格式变化有明确提示。公共首尾线性裁剪后，按行 LCS 最多分配 100 万个 Uint32 单元（约 4 MB）；先驻留行标识，避免矩阵内反复比较长字符串。超预算退回首尾之间的单范围并提示“简化展示”。复用共享 exact-file watcher，保留两秒轮询、聚焦及手动刷新；正文／路径／格式相同则复用结果与 DOM，代次阻止迟到读取，关闭时清理 watcher／计时器。读盘失败清除旧视图并反馈；不自动合并，不替代保存时的最终磁盘预检。
 
-Quick Open 保留现有单 IPC、分批扫描、取消与数量限制，不新增结果缓存。固定 80 目录×100 文件的普通浏览器模拟 IPC 三次打开，首批约 16.0／3.6／3.8 ms，完成约 21.9／9.4／7.5 ms，尚不足以支持真实文件系统缓存优化；入口 `scripts/measure-quick-open-repeat.mjs`。
+### 定向回归入口
 
-`test-conflict-diff-browser.mjs` 覆盖分散差异／行号／导航／展开、自动刷新后的 DOM／滚动／焦点保留及 Source 撤销／重做；`test-export-links-browser.mjs` 覆盖 HTML／打印的取消、明确继续、等待期间快照隔离及普通／中文／重复／编码锚点；`test-preview-export-browser.mjs` 覆盖三主题／窄窗 140%、Mermaid 按需加载与错误隔离、源码保留、真实 HTML 转换和冲突刷新；IPC 仍为模拟。原生 HTML／PDF 须另验实际文件及 PDF 逐页画面。禁止将 `.app` 成功、单架构 Debug DMG 通过或本地检查扩大为 Universal Release／远端 CI 已通过。
+- `test-source-reveal-browser.mjs` 用独立 span 参考核对中文、软换行、长行，以及字体／缩放／宽度变化后的可见性、选区和镜像销毁；`test-source-find-browser.mjs` 覆盖查找与原生 textarea 历史。
+- `test-conflict-diff-browser.mjs` 覆盖分散差异、行号、导航、展开、自动刷新后的 DOM／滚动／焦点保留及 Source 撤销／重做。
+- `test-export-links-browser.mjs` 覆盖 HTML／打印的取消、明确继续、快照隔离及普通／中文／重复／编码锚点；`test-preview-export-browser.mjs` 覆盖 Mermaid 主题、加载、错误、sandbox、源码保留、导出与冲突刷新。
+- 队列单测 `src/editor/milkdown/mermaidQueue.test.ts` 覆盖请求合并、预览取消、运行中结果、错误恢复及导出独立性。上述浏览器 IPC 为模拟；实际发行包与原生验证范围见[已知问题](KNOWN_ISSUES.md#尚未覆盖的验证范围)，旧 CI 或本地检查不能作为新提交的通过证据。
 
-2026-12-04 定向测量入口为 `scripts/measure-scoped-review-browser.mjs`，Vite 开发浏览器、合成样本，采样与构建／测试分开。Mermaid 固定 6 图×18 边（SHA-256 前缀 `f0334fb28ed3`），三类失效各 3 次，均在队列启动前失效：主题变化、退出阅读、销毁预览后，旧任务仍有 **6/6** 进入 `mermaid.render`。Chromium 首个新主题任务等 339–357 ms，WebKit 321–349 ms；退出阅读／关闭后的队列标记任务分别等 351–440 ms／276–303 ms。主题测试的末尾标记还排在 6 个新主题任务后，不能把它的 662–746 ms 全算作旧任务成本。现有代次只忽略旧结果；最小后续方案是在入队回调开始及动态 import 返回后检查请求是否仍有效，跳过未开始任务。它不能中断正在执行的 Mermaid；本轮没有新增队列取消、Worker、视口调度或缓存。
+### 固定样本与性能结果
 
-Source 固定 UTF-8 **1,000,000 B**、680,000 UTF-16 单元、单字“甲”匹配 160,000 次（SHA-256 前缀 `440ae692b5a5`）。Chromium／WebKit 中位数：仅扫描计数 3.6／5 ms，扫描并创建 16 万匹配对象 5.9／6 ms；上一个匹配的复制／反转约 0.1 ms／低于当前计时分辨率，但每次均复制 16 万引用。交替前后定位 20 次，现有 `revealSourceMatch` 全文镜像共 99／110 ms，其中触发布局的 `getClientRects` 约 98.5／105 ms。计时是隔离调用现有函数，包含开发浏览器布局；不是原生按键延迟或前后优化对照。扫描／对象分配和滚动布局分别记录，不能据此宣称原生改善；后续去掉反转副本可用逆向索引扫描，镜像方案仍须单独原生测量。本轮未更改 Source 查找实现或原生历史。
+入口 `scripts/measure-scoped-review-browser.mjs` 使用 Vite 开发浏览器与合成样本，测量和构建／测试分开。以下为 0.4.0 优化前后记录；保留首次与较慢结果，不代表原生按键延迟或原生提速。
 
-导出性能核对：现有前端只有忙碌状态，无阶段进度或中途取消；raw HTML 提前拒绝，但远程／不支持图片及解码失败仍可能在 Mermaid 后发现。后端保留每图 16 MiB、最终 HTML 48 MiB 及既有授权／类型检查。后续最小方案是先枚举并检查内容，再按转换／图表／图片／输出报告阶段，在各 await 间检查取消；按 `4 × ceil(原始字节数 / 3)` 加 data URL、HTML 和 SVG 的 UTF-8 总字节预算提前拒绝，最终保留后端上限；同一次导出按解析后的图片路径复用读取／编码 Promise，仍为每张最终嵌入图片累计大小。本轮只记录方案。
+| 对象              | 固定条件                                                                                                         | 前后结果与边界                                                                                                                                                                                              |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Source 定位       | UTF-8 1,000,000 B、680,000 UTF-16 单元，单字“甲”匹配 160,000 次，SHA-256 前缀 `440ae692b5a5`；交替前后定位 20 次 | Chromium／WebKit 中位数由 99.95／107 ms 降至 0.30／2 ms；首跳由 107／106 ms 增至 141.8／202 ms。复用消除重复全文镜像布局，但首次与失效后的布局仍有成本。                                                    |
+| Source 扫描与分配 | 同一文本及查询，扫描和滚动定位分开计时                                                                           | 仅计数中位数约 3.6／5 ms，扫描并创建 16 万对象约 5.9／6 ms；上一个匹配仍复制／反转 16 万引用，约 0.1 ms／低于计时分辨率。查找扫描未重写，这些成本不能与布局混算。                                           |
+| Mermaid 队列      | 6 图×18 边，SHA-256 前缀 `f0334fb28ed3`；主题变化、退出阅读、销毁预览各 3 次，均在队列启动前失效                 | 旧任务进入 render 从 6/6 降至 0/6。退出／关闭后的标记任务等待由 Chromium 395–477 ms、WebKit 274–284 ms 降至 9–10 ms、0–1 ms；新主题首个任务与排在新图之后的标记分别记录，不能混算。不是中断正在运行的渲染。 |
 
-本轮原生仅做独立标识普通 Debug 的导出提示冒烟：两条相对链接的清单／取消、确认后真实 HTML 保存、确认后系统打印及取消／关闭预览；源文件与已保存状态保留。未重复完整 PDF 分页、真人输入法或原生性能矩阵。本地检查及旧远端 CI 均不能证明本轮新提交已通过远端 CI。
+序列化 matcher 优化的生命周期与验证边界见[补丁说明](../patches/README.md)。固定浏览器大文档转换耗时降低，不意味着输入 P95 改善、所有长任务消失或原生内存改善。
 
-0.4.0 后续实现：Source 用单 Text 节点与 DOM Range 复用布局，不重建全文 span；每次验证正文、宽度和字体排版属性，按实际几何比例处理界面缩放。仅保留当前值，超过 200 万 UTF-16 单元改用临时镜像；关闭查找、离开 Source 或卸载即销毁。Mermaid 队列在任务开始及 import 返回后验证代次；每块只保留一个待执行槽位，取消以 null 完成，不制造错误占位；无预览 owner 的导出独立串行。已开始的渲染仍运行到底，旧结果由预览隔离。
+Quick Open 保留单 IPC、分批扫描、取消与数量限制，不新增结果缓存。固定 80 目录×100 文件的普通浏览器模拟 IPC 三次打开，首批约 16.0／3.6／3.8 ms，完成约 21.9／9.4／7.5 ms；入口 `scripts/measure-quick-open-repeat.mjs`。这些结果不足以支持真实文件系统缓存优化结论。
 
-同一固定样本的 20 次 Source 定位中位数：Chromium 99.95 → 0.30 ms，WebKit 107 → 2 ms；首跳 107 → 141.8 ms、106 → 202 ms，较慢结果保留。三类 Mermaid 失效各 3 次，旧任务进入 render 从 6/6 → 0/6；退出／关闭后的标记任务等待从 Chromium 395–477 → 9–10 ms、WebKit 274–284 → 0–1 ms。首个新主题任务和排在新图之后的标记分别记录，不能混算；无原生速度对照。`test-source-reveal-browser.mjs` 用独立 span 参考核对中文／软换行／长行、字体／缩放／宽度变化、可见性与销毁，新增队列单测覆盖合并、三类取消、运行中结果、错误恢复及导出独立性。
+### 待办：导出进度与大小预算
+
+尚未实现阶段进度或中途取消，前端只有忙碌状态；raw HTML 提前拒绝，但远程／不支持图片及解码失败仍可能在 Mermaid 后发现。后端保留每图 16 MiB、最终 HTML 48 MiB 及既有授权／类型检查。
+
+后续最小方案：先枚举并检查内容，再按转换／图表／图片／输出报告阶段，在各 await 间检查取消；按 `4 × ceil(原始字节数 / 3)` 加 data URL、HTML 和 SVG 的 UTF-8 总字节预算提前拒绝，最终保留后端上限。同一次导出按解析后的图片路径复用读取／编码 Promise，仍为每张最终嵌入图片累计大小。此处为待办设计，不是已支持功能。
