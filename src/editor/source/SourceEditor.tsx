@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { literalPattern } from '../milkdown/documentFindMatches'
-import { revealSourceMatch } from './revealSourceMatch'
+import { disposeSourceMatchMirror, revealSourceMatch } from './revealSourceMatch'
 import { ChevronUp, ChevronDown, X } from 'lucide-react'
 import type { EditorComposition } from '../milkdown/compositionSaveBoundary'
 import { isNonCompositionInput } from '../inputBoundary'
@@ -84,6 +84,7 @@ export function SourceEditor({
     return () => {
       input.current = null
       field.removeEventListener('select', selected)
+      disposeSourceMatchMirror(field)
       field.remove()
     }
   }, [])
@@ -179,6 +180,9 @@ export function SourceEditor({
     revealSourceMatch(field, from, to)
     setSelection({ from, to })
   }
+  useEffect(() => {
+    if ((!active || query === null) && input.current) disposeSourceMatchMirror(input.current)
+  }, [active, query])
   const findNext = (backward = false) => {
     if (
       !matches.length ||

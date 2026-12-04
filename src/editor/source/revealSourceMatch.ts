@@ -1,50 +1,94 @@
-// WebKit selects textarea text without scrolling it into view. Measure only
-// when navigating a match; never change value, native history or IME state.
+// A single text node keeps its layout between match jumps. Range reads never
+// split/rewrite that text, touch textarea contents, selection, or native history.
+const mirrors = new WeakMap<
+  HTMLTextAreaElement,
+  { host: HTMLDivElement; text: Text; style: string }
+>()
+export const SOURCE_MIRROR_CACHE_LIMIT = 2_000_000 // UTF-16 units; one current value, no history.
+const properties = [
+  'font-family',
+  'font-size',
+  'font-style',
+  'font-weight',
+  'font-variant',
+  'font-stretch',
+  'font-feature-settings',
+  'font-variation-settings',
+  'font-kerning',
+  'line-height',
+  'letter-spacing',
+  'word-spacing',
+  'text-indent',
+  'text-transform',
+  'text-align',
+  'tab-size',
+  'direction',
+  'word-break',
+  'line-break',
+  'padding-top',
+  'padding-right',
+  'padding-bottom',
+  'padding-left',
+]
+export function disposeSourceMatchMirror(field: HTMLTextAreaElement) {
+  mirrors.get(field)?.host.remove()
+  mirrors.delete(field)
+}
 export function revealSourceMatch(field: HTMLTextAreaElement, from: number, to: number) {
-  const mirror = document.createElement('div')
+  if (!field.isConnected) return
+  const value = field.value
   const style = getComputedStyle(field)
-  for (const name of [
-    'font-family',
-    'font-size',
-    'font-style',
-    'font-weight',
-    'font-variant',
-    'line-height',
-    'letter-spacing',
-    'word-spacing',
-    'text-indent',
-    'text-transform',
-    'tab-size',
-    'direction',
-    'padding-top',
-    'padding-right',
-    'padding-bottom',
-    'padding-left',
-  ])
-    mirror.style.setProperty(name, style.getPropertyValue(name))
-  Object.assign(mirror.style, {
-    position: 'fixed',
-    left: '0',
-    top: '0',
-    visibility: 'hidden',
-    pointerEvents: 'none',
-    boxSizing: 'border-box',
-    width: `${field.clientWidth}px`,
-    whiteSpace: 'pre-wrap',
-    overflowWrap: 'break-word',
-  })
-  mirror.setAttribute('aria-hidden', 'true')
-  const marker = document.createElement('span')
-  marker.textContent = field.value.slice(from, to) || '\u200b'
-  mirror.append(field.value.slice(0, from), marker, field.value.slice(to))
-  field.parentElement!.append(mirror)
+  const signature = [
+    field.clientWidth,
+    ...properties.map((name) => style.getPropertyValue(name)),
+  ].join('\0')
+  let mirror = mirrors.get(field)
+  if (!mirror || !mirror.host.isConnected) {
+    const host = document.createElement('div')
+    host.dataset.sourceMatchMirror = ''
+    host.setAttribute('aria-hidden', 'true')
+    Object.assign(host.style, {
+      position: 'fixed',
+      left: '0',
+      top: '0',
+      visibility: 'hidden',
+      pointerEvents: 'none',
+      boxSizing: 'border-box',
+      whiteSpace: 'pre-wrap',
+      overflowWrap: 'break-word',
+    })
+    const text = document.createTextNode(value)
+    host.append(text)
+    field.parentElement!.append(host)
+    mirror = { host, text, style: '' }
+    mirrors.set(field, mirror)
+  }
+  // Content/width/typography changes invalidate layout; unchanged navigation
+  // keeps both the text node and its computed line boxes. Font loads also
+  // invalidate the browser's own layout, without keeping a position cache.
+  if (mirror.text.data !== value) mirror.text.data = value
+  if (mirror.style !== signature) {
+    properties.forEach((name) => mirror.host.style.setProperty(name, style.getPropertyValue(name)))
+    mirror.host.style.width = `${field.clientWidth}px`
+    mirror.style = signature
+  }
+  const range = document.createRange()
+  const start = Math.max(0, Math.min(from, value.length))
+  range.setStart(mirror.text, start)
+  range.setEnd(mirror.text, Math.max(start, Math.min(to, value.length)))
   try {
-    const rect = marker.getClientRects()[0]
+    const rect = range.getClientRects()[0]
     if (!rect) return
-    const top = rect.top - mirror.getBoundingClientRect().top
-    if (top < field.scrollTop || top + rect.height > field.scrollTop + field.clientHeight)
-      field.scrollTop = Math.max(0, top - (field.clientHeight - rect.height) / 2)
+    const box = mirror.host.getBoundingClientRect()
+    const scale = box.width / field.clientWidth || 1
+    const top = (rect.top - box.top) / scale
+    const height = rect.height / scale
+    if (top < field.scrollTop || top + height > field.scrollTop + field.clientHeight)
+      field.scrollTop = Math.max(0, top - (field.clientHeight - height) / 2)
   } finally {
-    mirror.remove()
+    range.detach()
+    // Oversized documents use a transient mirror, preserving correctness while
+    // bounding retained memory. Active-mode/find ownership disposes smaller ones.
+    if (value.length > SOURCE_MIRROR_CACHE_LIMIT) disposeSourceMatchMirror(field)
   }
 }
