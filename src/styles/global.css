@@ -4782,8 +4782,6 @@ body:has(.preferences-dialog__portal) .milo-tooltip {
   gap: 16px;
 }
 .conflict-diff pre {
-  max-height: 60vh;
-  overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   padding: 12px;
@@ -4797,9 +4795,32 @@ body:has(.preferences-dialog__portal) .milo-tooltip {
   .conflict-diff__columns {
     grid-template-columns: minmax(0, 1fr);
   }
-  .conflict-diff pre {
-    max-height: 30vh;
-  }
+}
+
+.conflict-diff__line {
+  display: grid;
+  grid-template-columns: 4ch minmax(0, 1fr);
+  min-height: 1.5em;
+}
+.conflict-diff__number {
+  color: var(--text-secondary);
+  user-select: none;
+}
+.conflict-diff__message {
+  min-height: 1.5em;
+}
+.conflict-diff__navigation {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  position: sticky;
+  top: 0;
+  background: var(--surface-editor);
+  padding: 8px 0;
+  z-index: 1;
+}
+.conflict-diff__change {
+  border-inline-start: 2px solid var(--accent);
 }
 
 .export-link-confirmation ul {
