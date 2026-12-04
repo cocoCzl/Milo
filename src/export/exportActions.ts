@@ -1,10 +1,21 @@
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { save } from '@tauri-apps/plugin-dialog'
-import type { DocumentSnapshot } from './documentExport'
-export async function exportSnapshot(snapshot: DocumentSnapshot, format: 'html' | 'pdf') {
+import type { ConfirmExportLinkLoss, DocumentSnapshot } from './documentExport'
+export async function exportSnapshot(
+  input: DocumentSnapshot,
+  format: 'html' | 'pdf',
+  confirmLinkLoss?: ConfirmExportLinkLoss,
+) {
+  const snapshot = { ...input }
   if (!isTauri()) throw new Error('File export and printing require the desktop application.')
-  const { exportDocumentHTML } = await import('./documentExport')
-  const html = await exportDocumentHTML(snapshot)
+  const { exportDocumentHTML, ExportCancelled } = await import('./documentExport')
+  let html: string
+  try {
+    html = await exportDocumentHTML(snapshot, confirmLinkLoss)
+  } catch (error) {
+    if (error instanceof ExportCancelled) return
+    throw error
+  }
   if (format === 'pdf') {
     await invoke('print_document_export', {
       html,

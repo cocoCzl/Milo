@@ -14,13 +14,23 @@ export type DocumentSnapshot = {
   path: string | null
   title: string
   revision: number
+  lineEnding?: 'lf' | 'crlf'
+  hasBom?: boolean
 }
+export type LostExportLink = { text: string; href: string }
+export type ConfirmExportLinkLoss = (links: LostExportLink[]) => Promise<boolean>
+export class ExportCancelled extends Error {}
 const escape = (text: string) =>
   text.replace(
     /[&<>"']/g,
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!,
   )
-export async function exportDocumentHTML(snapshot: DocumentSnapshot) {
+export async function exportDocumentHTML(
+  input: DocumentSnapshot,
+  confirmLinkLoss?: ConfirmExportLinkLoss,
+) {
+  // Own the values across all awaits, including a user confirmation.
+  const snapshot = { ...input }
   const inspected = inspectMarkdownDocument(snapshot.source)
   if (inspected.protectionReason)
     throw new Error('Export does not support documents containing raw HTML.')
@@ -47,6 +57,30 @@ export async function exportDocumentHTML(snapshot: DocumentSnapshot) {
         DOMSerializer.fromSchema(ctx.get(schemaCtx)).serializeFragment(model.content),
       )
     })
+    // Parsing alone does not run Milkdown's heading-ID view plugin. Use its
+    // duplicate suffix convention, while also avoiding literal suffix collisions.
+    const ids = new Set<string>()
+    for (const heading of host.querySelectorAll('h1,h2,h3,h4,h5,h6')) {
+      const base = heading.id
+      let id = base
+      let count = 1
+      while (ids.has(id)) id = `${base}-#${++count}`
+      heading.id = id
+      ids.add(id)
+    }
+    const lostLinks: LostExportLink[] = []
+    for (const a of host.querySelectorAll('a')) {
+      const href = a.getAttribute('href') ?? ''
+      if (/^(https?:|mailto:|#)/i.test(href)) continue
+      if (href && !/^[a-z][a-z\d+.-]*:/i.test(href))
+        lostLinks.push({ text: a.textContent ?? '', href })
+      a.removeAttribute('href')
+    }
+    if (lostLinks.length) {
+      if (!confirmLinkLoss)
+        throw new Error(`${lostLinks.length} relative links require confirmation before export.`)
+      if (!(await confirmLinkLoss(lostLinks))) throw new ExportCancelled()
+    }
     for (const code of host.querySelectorAll('pre > code')) {
       if (code.parentElement?.getAttribute('data-language')?.toLowerCase() === 'mermaid') {
         const svg = await renderMermaid(code.textContent ?? '', 'light')

@@ -1,3 +1,5 @@
+import { ExportLinkConfirmation } from '../export/ExportLinkConfirmation'
+import type { LostExportLink } from '../export/documentExport'
 import { FileDown, Printer } from 'lucide-react'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { SaveErrorMessage } from './SaveErrorMessage'
@@ -171,6 +173,19 @@ export function App() {
   }, [nativeClose])
   const colorScheme = useEffectiveColorScheme(settings.appearance)
   const [exportBusy, setExportBusy] = useState(false)
+  const [exportLinks, setExportLinks] = useState<LostExportLink[] | null>(null)
+  const exportDecision = useRef<((confirmed: boolean) => void) | null>(null)
+  useEffect(() => () => exportDecision.current?.(false), [])
+  const confirmExportLinks = (links: LostExportLink[]) =>
+    new Promise<boolean>((resolve) => {
+      exportDecision.current = resolve
+      setExportLinks(links)
+    })
+  const resolveExportLinks = (confirmed: boolean) => {
+    exportDecision.current?.(confirmed)
+    exportDecision.current = null
+    setExportLinks(null)
+  }
   const [fileActionError, setFileActionError] = useState<string | null>(null)
   const [fileActionNotice, setFileActionNotice] = useState<string | null>(null)
   useEffect(() => {
@@ -1190,7 +1205,9 @@ export function App() {
                           const snapshot = session.captureDocument(activeTab!.id)
                           setExportBusy(true)
                           void import('../export/exportActions')
-                            .then(({ exportSnapshot }) => exportSnapshot(snapshot, format))
+                            .then(({ exportSnapshot }) =>
+                              exportSnapshot(snapshot, format, confirmExportLinks),
+                            )
                             .catch((reason) => setFileActionError(String(reason)))
                             .finally(() => setExportBusy(false))
                         } catch (reason) {
@@ -1419,6 +1436,7 @@ export function App() {
         </section>
       </section>
       <div ref={setContextualOverlayMount} className="contextual-overlay-layer" />
+      <ExportLinkConfirmation links={exportLinks} copy={copy} onDecision={resolveExportLinks} />
       <PreferencesDialog
         appearance={settings.appearance}
         copy={{

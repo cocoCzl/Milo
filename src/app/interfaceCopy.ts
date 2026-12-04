@@ -35,6 +35,10 @@ const englishCopy = {
   diskVersion: 'Latest disk version',
   refreshDiff: 'Refresh comparison',
   diffChanged: 'The disk version changed; comparison refreshed.',
+  exportLinkTitle: 'Relative links cannot be retained',
+  exportLinkImpact: (count: number) =>
+    `${count} relative links will become plain text in this export. The source document is unchanged.`,
+  exportLinkContinue: 'Continue export, converting these links to plain text',
   exportHTML: 'Export current document as HTML…',
   exportPDF: 'Print current document / Save as PDF…',
   folderBrowseFailed: 'Could not browse this folder.',
@@ -260,6 +264,10 @@ const chineseCopy = {
   diskVersion: '最新磁盘版本',
   refreshDiff: '刷新对比',
   diffChanged: '磁盘版本已变化，对比已刷新。',
+  exportLinkTitle: '无法保留相对链接',
+  exportLinkImpact: (count: number) =>
+    `本次导出中有 ${count} 个相对链接将转为普通文字。源文档不会改变。`,
+  exportLinkContinue: '继续导出，将这些链接转为普通文字',
   exportHTML: '将当前文档导出为 HTML…',
   exportPDF: '打印当前文档／存储为 PDF…',
   folderBrowseFailed: '无法读取这个文件夹。',

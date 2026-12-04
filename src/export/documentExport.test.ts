@@ -91,3 +91,82 @@ it('renders Mermaid and rejects raw HTML or missing local images instead of inco
     }),
   ).rejects.toThrow('Save the document location')
 })
+
+it.each(['html', 'pdf'] as const)(
+  'requires explicit link-loss confirmation for %s and keeps its snapshot',
+  async (format) => {
+    vi.clearAllMocks()
+    vi.mocked(isTauri).mockReturnValue(true)
+    vi.mocked(save).mockResolvedValue('/tmp/export.html')
+    const snapshot = {
+      source:
+        '[安装](./installation.md)\n\n[架构](../docs/architecture.md#模块划分)\n\n[bad](javascript:alert)\n\n[web](https://example.com)',
+      path: '/tmp/doc.md',
+      title: 'Before',
+      revision: 1,
+    }
+    await expect(exportDocumentHTML(snapshot)).rejects.toThrow('2 relative links')
+    const cancel = vi.fn(async (links: import('./documentExport').LostExportLink[]) => {
+      expect(links).toHaveLength(2)
+      return false
+    })
+    await exportSnapshot(snapshot, format, cancel)
+    expect(cancel.mock.calls[0][0]).toEqual([
+      { text: '安装', href: './installation.md' },
+      { text: '架构', href: '../docs/architecture.md#模块划分' },
+    ])
+    expect(invoke).not.toHaveBeenCalled()
+    expect(save).not.toHaveBeenCalled()
+    let confirm!: (value: boolean) => void
+    const pending = exportSnapshot(
+      snapshot,
+      format,
+      () =>
+        new Promise((resolve) => {
+          confirm = resolve
+        }),
+    )
+    await vi.waitFor(() => expect(confirm).toBeTypeOf('function'))
+    snapshot.source = '# Changed while waiting'
+    snapshot.title = 'After'
+    confirm(true)
+    await pending
+    const output = vi
+      .mocked(invoke)
+      .mock.calls.find(
+        ([name]) =>
+          name === (format === 'html' ? 'write_document_export' : 'print_document_export'),
+      )!
+    const html = (output[1] as { html: string }).html
+    const doc = new DOMParser().parseFromString(html, 'text/html')
+    expect(doc.title).toBe('Before')
+    expect([...doc.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual([
+      null,
+      null,
+      null,
+      'https://example.com',
+    ])
+    expect(html).not.toContain('Changed while waiting')
+    vi.mocked(isTauri).mockReturnValue(false)
+  },
+)
+
+it('assigns distinct heading targets and preserves encoded fragment links', async () => {
+  const html = await exportDocumentHTML({
+    source:
+      '# Normal title\n\n# 模块划分\n\n# 模块划分\n\n[normal](#normal-title) [中文](#%E6%A8%A1%E5%9D%97%E5%88%92%E5%88%86) [duplicate](#%E6%A8%A1%E5%9D%97%E5%88%92%E5%88%86-%232)',
+    path: null,
+    title: 'Anchors',
+    revision: 0,
+  })
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+  expect([...doc.querySelectorAll('h1')].map((h) => h.id)).toEqual([
+    'normal-title',
+    '模块划分',
+    '模块划分-#2',
+  ])
+  for (const link of doc.querySelectorAll('a'))
+    expect(
+      doc.getElementById(decodeURIComponent(link.getAttribute('href')!.slice(1))),
+    ).not.toBeNull()
+})

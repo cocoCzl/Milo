@@ -118,6 +118,8 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
         path: tab.document.path,
         title: tab.document.title,
         revision: tab.document.revision,
+        lineEnding: tab.document.lineEnding,
+        hasBom: tab.document.hasBom,
       }
     },
     [getTab],

@@ -4801,3 +4801,9 @@ body:has(.preferences-dialog__portal) .milo-tooltip {
     max-height: 30vh;
   }
 }
+
+.export-link-confirmation ul {
+  max-height: 45vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
