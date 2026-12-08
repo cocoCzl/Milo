@@ -13,6 +13,7 @@ const resizeCount = (page, expected) =>
     expected,
   )
 let checkingPage
+let checkingCase
 try {
   const content = '# Diagram\n\n```mermaid\nflowchart LR; A-->B\n```\n'
   const page = await open({ content, tabs: 3, locale: 'en', instrument: true })
@@ -129,6 +130,7 @@ try {
     const editor = page.locator('.ProseMirror')
     const measurements = []
     for (const selector of ['h1', ':scope > p', 'li p', 'blockquote p', 'pre', 'th p']) {
+      checkingCase = { width, height, uiZoom, docZoom, focus, selector }
       const block = editor.locator(selector).first()
       await block.scrollIntoViewIfNeeded()
       await block.click()
@@ -173,11 +175,34 @@ try {
           menuBox.y >= 0 &&
           menuBox.y + menuBox.height <= height,
       )
+      // Opening/scrolling the portaled menu can put the stationary pointer on
+      // More Headings. Keep hover out of this keyboard-only check: Escape
+      // intentionally closes a submenu before it closes the main menu.
+      await page.mouse.move(width - 1, height - 1)
       await page.keyboard.press('ArrowDown')
-      assert(await menu.evaluate((menu) => menu.contains(document.activeElement)))
+      const submenu = menu.getByRole('menu', { name: 'More Headings', exact: true })
+      await submenu.waitFor({ state: 'hidden' })
+      assert(
+        await menu
+          .getByRole('menuitemradio', { name: 'Body text', exact: true })
+          .evaluate((item) => item === document.activeElement),
+      )
+      const checkHoverSubmenu = focus && width === 720 && selector === 'blockquote p'
+      if (checkHoverSubmenu) {
+        // Reproduce the CI failure state deliberately instead of allowing a
+        // layout-dependent hover to change how many Escape presses are needed.
+        const more = menu.getByRole('menuitem', { name: 'More Headings', exact: true })
+        await more.hover()
+        await submenu.waitFor()
+        await page.mouse.move(width - 1, height - 1)
+        await page.keyboard.press('Escape')
+        await submenu.waitFor({ state: 'hidden' })
+        assert(await menu.isVisible(), 'first Escape closes only the hovered submenu')
+        assert(await more.evaluate((item) => item === document.activeElement))
+      }
       await page.keyboard.press('Escape')
       await menu.waitFor({ state: 'hidden' })
-      measurements.push({ selector, handle: box, textRects })
+      measurements.push({ selector, handle: box, textRects, checkHoverSubmenu })
     }
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     assert.equal(await page.evaluate(() => window.__miloOutlineTest.writes.length), 0)
@@ -194,6 +219,14 @@ try {
     `PASS preview eligibility/background subscriptions and seven block-gutter configurations (${process.env.MILO_BROWSER || 'chromium'}; simulated IPC)`,
   )
 } catch (error) {
+  await writeFile(
+    `${output}/failed-presentation.json`,
+    JSON.stringify(
+      { browser: process.env.MILO_BROWSER || 'chromium', case: checkingCase, error: String(error) },
+      null,
+      2,
+    ),
+  )
   await checkingPage?.screenshot({ path: `${output}/failed-presentation.png` })
   throw error
 } finally {
