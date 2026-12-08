@@ -3765,6 +3765,12 @@ body:has(.preferences-dialog__portal) .milo-tooltip {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  /* The stage supplies 20px; another 28px leaves 8 + 26 + 14px for
+     the fixed block handle and its gap, even without the wide editor rail. */
+  .milkdown-editor {
+    padding-left: 28px;
+  }
+
   .document-notice,
   .document-conflict,
   .document-error,
@@ -3789,6 +3795,10 @@ body:has(.preferences-dialog__portal) .milo-tooltip {
 .app-shell--focus-mode .document-panel,
 .app-shell--focus-mode .milkdown-editor {
   grid-template-columns: minmax(0, min(var(--reading-width), 100%));
+}
+
+.app-shell--focus-mode .milkdown-editor {
+  padding-left: 28px;
 }
 
 .app-shell--focus-mode .editor-outline:not(.editor-outline--drawer) {

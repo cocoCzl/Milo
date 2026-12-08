@@ -1,5 +1,7 @@
 // Serialized library access: Mermaid owns global config/IDs. Exports have no
 // preview owner and are never cancelled by a preview's lifecycle.
+export const mermaidPreviewChangeEvent = 'milo:mermaid-preview-change'
+
 type PreviewRequest = { owner: object; isCurrent: () => boolean }
 type Task = {
   source: string
@@ -175,7 +177,10 @@ export function createMermaidPreview(
     )
   }
   const observer = new MutationObserver(update)
-  observer.observe(editor, { attributes: true, attributeFilter: ['aria-readonly'] })
+  // Eligibility is separate from editability: Source keeps a read-only visual
+  // editor mounted, and a background Read tab is read-only too. Retire work
+  // synchronously when eligibility changes, before the queue's next microtask.
+  editor.addEventListener(mermaidPreviewChangeEvent, update)
   if (shell) observer.observe(shell, { attributes: true, attributeFilter: ['data-theme'] })
   update()
   return {
@@ -184,6 +189,7 @@ export function createMermaidPreview(
       destroyed = true
       generation++
       cancelPreview(preview)
+      editor.removeEventListener(mermaidPreviewChangeEvent, update)
       observer.disconnect()
       preview.remove()
     },

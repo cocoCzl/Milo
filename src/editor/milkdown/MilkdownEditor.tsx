@@ -101,6 +101,7 @@ import {
   type PendingHeadingNavigation,
 } from './headingNavigation'
 import { closeCodeBlockMenu, createCodeBlockNodeView } from './codeBlockNodeView'
+import { mermaidPreviewChangeEvent } from './mermaidPreview'
 import { createImageNodeView } from './imageNodeView'
 import {
   createCompositionSaveBoundary,
@@ -484,7 +485,10 @@ export function MilkdownEditor({
           ],
           [
             'code_block',
-            profileNodeView('codeViews', createCodeBlockNodeView(copyRef, presentationModeRef)),
+            profileNodeView(
+              'codeViews',
+              createCodeBlockNodeView(copyRef, presentationModeRef, activeRef),
+            ),
           ] as [string, NodeViewConstructor],
           [
             'image',
@@ -634,6 +638,13 @@ export function MilkdownEditor({
   useEffect(() => {
     if (!active || presentationMode !== 'edit') closeCodeBlockMenu(editorRootRef.current)
   }, [active, presentationMode])
+
+  useEffect(() => {
+    if (!isReady) return
+    editorRef.current?.action((ctx) => {
+      ctx.get(editorViewCtx).dom.dispatchEvent(new Event(mermaidPreviewChangeEvent))
+    })
+  }, [active, isReady, presentationMode])
 
   useEffect(() => {
     if (!isReady) return

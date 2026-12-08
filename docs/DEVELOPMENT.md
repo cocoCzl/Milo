@@ -58,7 +58,9 @@ MILO_OUTLINE_ARTIFACTS=/private/tmp/milo-browser-check npm run test:browser
 MILO_OUTLINE_ARTIFACTS=/private/tmp/milo-browser-check-webkit MILO_BROWSER=webkit npm run test:browser
 ```
 
-其余交互脚本按受影响功能选择，名称与 CI 保持一致。 `test-navigation-ui-browser.mjs` 覆盖菜单图标／分组、长标签、侧栏 Quick Open、独立大纲滚动与指针／键盘调宽，在三主题、90%/120%/140% 界面缩放及 1600/1150/720px 窗口下运行；另检查未保存内容、视图身份、撤销／重做、保存及同名文件提示。两个浏览器引擎均纳入 CI，截图和 JSON 写入 `MILO_OUTLINE_ARTIFACTS` 指定的仓库外目录。`tests/fixtures/outline-long.md` 和源码内 fixtures 是合成回归材料，应保留。`npm run test:performance` 提供浏览器开发样本，不是原生性能预算签核。
+其余交互脚本按受影响功能选择，名称与 CI 保持一致。 `test-navigation-ui-browser.mjs` 覆盖菜单图标／分组、长标签、侧栏 Quick Open、独立大纲滚动与指针／键盘调宽，在三主题、90%/120%/140% 界面缩放及 1600/1150/720px 窗口下运行；另检查未保存内容、视图身份、撤销／重做、保存及同名文件提示。`test-presentation-browser.mjs` 检查 Edit→Source 不请求 Mermaid、后台 Read 忽略主题变化、阅读恢复及后台块控件监听数量，并在窄窗、普通窗口、不同缩放和专注模式下比较六类块的按钮与文字范围，验证菜单键盘操作。两个浏览器引擎均纳入 CI，截图和 JSON 写入 `MILO_OUTLINE_ARTIFACTS` 指定的仓库外目录。`tests/fixtures/outline-long.md` 和源码内 fixtures 是合成回归材料，应保留。`npm run test:performance` 提供浏览器开发样本，不是原生性能预算签核。
+
+呈现监听的开发构建检查以已访问标签重新激活为边界。WebKit 开发 StrictMode 首次异步挂载曾出现句柄仍显示、resize 监听已被清理的差异；生产前端同一路径未复现，本轮未改动该开发生命周期问题。对普通生产前端额外设置 `MILO_PRESENTATION_FIRST_MOUNT=1` 运行 `test-presentation-browser.mjs`，直接检查首次挂载的订阅，而不先执行标签重新激活。
 
 ## 编辑与交互约束
 
@@ -133,7 +135,7 @@ Rust 1.94.1／部分 macOS 链接工具曾在剥离过程宏符号时生成无�
 
 ## 阅读预览、导出与冲突对比
 
-Mermaid 仅在 Read 模式或明确导出时按需加载；Edit 保留原代码 DOM。全局配置与 ID 串行访问；排队预览在执行前及动态 import 返回后校验内容／模式／主题代次，每个代码块最多保留一个最新待执行请求。取消以 null 完成，不显示错误占位、不阻塞队列；无预览 owner 的有效导出独立串行。已开始的渲染不会被中断，旧结果由预览隔离；普通文档不加载图表库。安全级别 strict，禁用文档配置指令／图表 Front Matter，限制源码与边数，预览在无脚本权限且无网络的 sandbox frame 中；错误局部显示并保留源码。不要为了主题变化重建编辑器。
+Mermaid 仅在活动标签真正处于 Read 或明确导出时按需加载；Edit 保留原代码 DOM。只读不等于需要预览：Source 下隐藏的可视化编辑器和后台 Read 标签均不启动预览，失去预览资格时立即取消排队任务并使迟到结果失效。全局配置与 ID 串行访问；排队预览在执行前及动态 import 返回后校验内容／活动状态／模式／主题代次，每个代码块最多保留一个最新待执行请求。取消以 null 完成，不显示错误占位、不阻塞队列；无预览 owner 的有效导出独立串行。已开始的渲染不会被中断，旧结果由预览隔离；普通文档不加载图表库。安全级别 strict，禁用文档配置指令／图表 Front Matter，限制源码与边数，预览在无脚本权限且无网络的 sandbox frame 中；错误局部显示并保留源码。不要为了主题变化重建编辑器。
 
 导出捕获当前稳定快照（不写文件、不标已保存、不改变历史），用同一 Milkdown parser/schema 在独立临时转换器生成 HTML；本地图片内嵌并校验解码，失败应停止导出，不能静默漏图。相对链接在转换器中收集完整文字／地址清单；HTML 和打印均须先取消或明确同意转为普通文字，再输出同一份快照。未提供确认回调时拒绝降级；确认不会放开危险协议，也不推测跨文档 HTML 路径。导出补齐唯一标题 ID，重复标题沿用 Milkdown 的 `-#2` 后缀，编码片段按浏览器解码匹配。当前不自动抓取远程图片，不支持原始 HTML 文档导出。HTML 自带限制性 CSP 和打印样式；WKWebView 可能忽略标题 keep-with-next，打印时在标题盒内预留约三行正文高度并以负外边距归还流空间，避免整章禁止分页；长段落、代码和表格仍可拆页。PDF 通过原生系统打印对话框的“存储为 PDF”完成，取消不代表生成文件。打印窗口不参加正文关闭协调，也不获得主窗口 IPC 能力；仅允许导航至单个自包含缓存 HTML，关闭后清除，异常退出的残留下次覆盖，不保存历史列表。macOS 原始 IPC 图片响应可能是字节数组或 ArrayBuffer，须归一化成 Uint8Array，不能直接把数组作为 Blob 字符串。
 

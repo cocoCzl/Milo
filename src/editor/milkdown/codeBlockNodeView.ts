@@ -47,6 +47,7 @@ export function closeCodeBlockMenu(root: HTMLElement | null) {
 export function createCodeBlockNodeView(
   copyRef: MutableRefObject<CodeBlockCopy>,
   presentationModeRef: MutableRefObject<PresentationMode>,
+  activeRef: MutableRefObject<boolean>,
 ): NodeViewConstructor {
   return (node, editorView, getPos) => {
     const card = document.createElement('section')
@@ -222,7 +223,7 @@ export function createCodeBlockNodeView(
     const diagram = createMermaidPreview(card, editorView.dom, () => ({
       source: node.textContent,
       language: String(node.attrs.language ?? ''),
-      read: presentationModeRef.current === 'read',
+      read: activeRef.current && presentationModeRef.current === 'read',
     }))
 
     return {
