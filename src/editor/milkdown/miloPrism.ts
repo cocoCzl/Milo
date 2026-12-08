@@ -1,7 +1,8 @@
 import { measureRuntime, profileDocument } from '../../diagnostics/openProfile'
 import { prismConfig } from '@milkdown/plugin-prism'
 import { findChildren } from '@milkdown/prose'
-import { Plugin, PluginKey, type EditorState } from '@milkdown/prose/state'
+import { Plugin, PluginKey, type EditorState, type Transaction } from '@milkdown/prose/state'
+import { ReplaceStep } from '@milkdown/prose/transform'
 import type { Node } from '@milkdown/prose/model'
 import { Decoration, DecorationSet } from '@milkdown/prose/view'
 import { $prose } from '@milkdown/utils'
@@ -66,7 +67,31 @@ function blockDecorations(node: Node, position: number, instance: Refractor) {
   })
 }
 
-function changedCodeBlock(previous: EditorState, next: EditorState) {
+function changedCodeBlock(transaction: Transaction, previous: EditorState, next: EditorState) {
+  const [step] = transaction.steps
+  // A closed, single text replacement already states its exact bounds. Avoid
+  // scanning the unchanged tail of a large code block to rediscover them.
+  // Structural, marked multi-fragment and compound changes keep the full diff.
+  if (
+    transaction.steps.length === 1 &&
+    step instanceof ReplaceStep &&
+    step.slice.openStart === 0 &&
+    step.slice.openEnd === 0 &&
+    (step.slice.content.childCount === 0 ||
+      (step.slice.content.childCount === 1 && step.slice.content.firstChild?.isText))
+  ) {
+    const oldFrom = previous.doc.resolve(step.from)
+    const oldTo = previous.doc.resolve(step.to)
+    const from = next.doc.resolve(step.from)
+    const to = next.doc.resolve(step.from + step.slice.size)
+    if (
+      oldFrom.sameParent(oldTo) &&
+      from.sameParent(to) &&
+      from.parent.isTextblock &&
+      from.parent.type === oldFrom.parent.type
+    )
+      return { node: from.parent, pos: from.before(from.depth) }
+  }
   const from = previous.doc.content.findDiffStart(next.doc.content)
   if (from == null) return null
   const diff = previous.doc.content.findDiffEnd(next.doc.content)
@@ -97,7 +122,7 @@ const miloPrismPlugin = $prose((ctx) => {
       init: (_, { doc }) => decorations(doc, name, instance),
       apply: (transaction, decorationSet, oldState, state) => {
         if (!transaction.docChanged) return decorationSet
-        const edited = changedCodeBlock(oldState, state)
+        const edited = changedCodeBlock(transaction, oldState, state)
         if (edited) {
           const mapped = decorationSet.map(transaction.mapping, transaction.doc)
           if (edited.node.type.name !== name) return mapped

@@ -162,6 +162,21 @@ Mermaid 仅在活动标签真正处于 Read 或明确导出时按需加载；Edi
 
 Quick Open 保留单 IPC、分批扫描、取消与数量限制，不新增结果缓存。固定 80 目录×100 文件的普通浏览器模拟 IPC 三次打开，首批约 16.0／3.6／3.8 ms，完成约 21.9／9.4／7.5 ms；入口 `scripts/measure-quick-open-repeat.mjs`。这些结果不足以支持真实文件系统缓存优化结论。
 
+### 大文档输入的固定比较
+
+`measure-document-input.mjs LABEL ordinary|profile` 复用 `performanceSamples.mjs` 的混排 1,000,215 B、纯段落 1,001,442 B 和 10,000 行单代码块 350,010 B 样本。先记录 HEAD、含未跟踪文件的工作区补丁及 SHA-256、源码／构建产物清单和构建环境；不能把带未提交成果的工作区视为纯 HEAD。普通生产构建必须关闭所有诊断标志，显式 profile 构建用独立产物和端口，结果分开记录。测量时不并行编译或测试。
+
+固定输入为单次 `X`、600 ms 空闲、外部每 80 ms 排定 30 个按键、600 ms 空闲、再输入 10 个按键、手动保存及 1,600 ms 观察。每场景至少三次新页面；保存每次原始 JSON／全文，保留首次和较慢结果。读取编辑器当前完整不可变模型，与原模型加固定输入逐项比较；另用独立 fixture AST 生成完整预期 Markdown，严格比较最终保存文本及 Source 文本，不能只查找标记。DOM 描述读取仅用于外部测量，不为普通应用增加模型探针或全局对象。
+
+普通构建记录 `beforeinput` 到 DOM 观察器见到模型变化的时间、input 事件时间、长任务与 CDP 布局／样式累计。DOM 观察器包含投递成本，input 事件不代表整个输入事务完成，rAF 仅是呈现机会；自动化往返也不等于原生按键延迟。profile 另记录包含插件处理的 `editor-dispatch`、其内 `editor-view-update`、序列化及其内 remark stringify，并保留 CPU 采样／源码映射，包含关系不能相加。运行入口示例：
+
+```sh
+MILO_TEST_URL=http://127.0.0.1:1421 MILO_OUTLINE_ARTIFACTS=/private/tmp/milo-input-before node scripts/measure-document-input.mjs before ordinary
+MILO_TEST_URL=http://127.0.0.1:1422 MILO_INPUT_DIST=/private/tmp/milo-profile-dist MILO_OUTLINE_ARTIFACTS=/private/tmp/milo-input-profile node scripts/measure-document-input.mjs before profile
+```
+
+第三轮选择的局部热点是 Prism 的变更范围检测：闭合、单步、同一文本块内的文本替换直接读取 `ReplaceStep` 范围，不再扫描长块未变尾部；结构／语言／复合事务保留原完整 diff。高亮预算、DOM、事务所有权和保存边界不变，增量结果用完整重新高亮对照。诊断中 41 次长代码输入的事务累计中位数由 97.6 ms 降至 65.7 ms；普通构建模型观察中位数仅由 33.6 ms 到 33.3 ms，P95 样本中位数从 53.2 ms 到 57.3 ms，不能宣称整体输入延迟改善。混排序列化仍是独立成本，本轮未重写；长代码主要等待还需浏览器编辑／DOM 同步及原生 WKWebView 进一步归因。`test-code-header-browser.mjs` 另检查 10,000 行完整保存／撤销／重做／Source 文本及稳定 pre。结果不验证原生性能或内存预算。
+
 ### 导出任务、取消与大小预算
 
 HTML 和系统打印共用一个固定文档快照。检查内容时，先在模型中拒绝远程／不支持的图片与缺少相对路径基准，再创建不带可加载图片地址的临时 DOM；保留原有相对链接降级确认和后端资源授权。实际文件读取或解码错误仍可能在后续图片阶段发现，预检不是原生文件可读性保证。

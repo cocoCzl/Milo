@@ -7,6 +7,7 @@ const parser = unified().use(remarkParse).use(remarkGfm)
 const fill = (unit, bytes) => unit.repeat(Math.ceil(bytes / Buffer.byteLength(unit)))
 const paragraph = '中文写作与 English text，标点 punctuation。'.repeat(40) + '\n\n'
 export const samples = {
+  'long-code': '```ts\n' + 'const value = "中文"; // comment\n'.repeat(10000) + '```\n',
   'small-mixed':
     '# 写作 Writing\n\n中文与 English 混排。\n\n- 一个条目\n- Another item\n\n> 引用 Quote\n',
   'plain-100kb': fill(paragraph, 100_000),
