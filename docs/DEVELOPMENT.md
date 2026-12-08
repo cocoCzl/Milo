@@ -58,7 +58,7 @@ MILO_OUTLINE_ARTIFACTS=/private/tmp/milo-browser-check npm run test:browser
 MILO_OUTLINE_ARTIFACTS=/private/tmp/milo-browser-check-webkit MILO_BROWSER=webkit npm run test:browser
 ```
 
-其余交互脚本按受影响功能选择，名称与 CI 保持一致。 `test-navigation-ui-browser.mjs` 覆盖菜单图标／分组、长标签、侧栏 Quick Open、独立大纲滚动与指针／键盘调宽，在三主题、90%/120%/140% 界面缩放及 1600/1150/720px 窗口下运行；另检查未保存内容、视图身份、撤销／重做、保存及同名文件提示。`test-presentation-browser.mjs` 检查 Edit→Source 不请求 Mermaid、后台 Read 忽略主题变化、阅读恢复及后台块控件监听数量，并在窄窗、普通窗口、不同缩放和专注模式下比较六类块的按钮与文字范围，验证菜单键盘操作。两个浏览器引擎均纳入 CI，截图和 JSON 写入 `MILO_OUTLINE_ARTIFACTS` 指定的仓库外目录。`tests/fixtures/outline-long.md` 和源码内 fixtures 是合成回归材料，应保留。`npm run test:performance` 提供浏览器开发样本，不是原生性能预算签核。
+其余交互脚本按受影响功能选择，名称与 CI 保持一致。 `test-navigation-ui-browser.mjs` 覆盖菜单图标／分组、长标签、侧栏 Quick Open、独立大纲滚动与指针／键盘调宽，在三主题、90%/120%/140% 界面缩放及 1600/1150/720px 窗口下运行；另检查未保存内容、视图身份、撤销／重做、保存及同名文件提示。`test-presentation-browser.mjs` 检查 Edit→Source 不请求 Mermaid、后台 Read 忽略主题变化、阅读恢复及后台块控件监听数量，并在窄窗、普通窗口、不同缩放和专注模式下比较六类块的按钮与文字范围，验证菜单键盘操作。两个浏览器引擎均纳入 CI，截图和 JSON 写入 `MILO_OUTLINE_ARTIFACTS` 指定的仓库外目录。`test-ui-residuals-browser.mjs` 另覆盖专注控件与正文滚动视口隔离、顶部／滚动标题、缩放、键盘退出、选区／历史／完整保存，以及分数打印宽度下表格外框余量。专注控件占用正文视口外的顶部空间；打印表格宽度预留 2px，避免 WKWebView 舍入后的裁剪边界吞掉折叠边框。浏览器检查不能代替实际系统 PDF 的绘制／渲染与分页对照。`tests/fixtures/outline-long.md` 和源码内 fixtures 是合成回归材料，应保留。`npm run test:performance` 提供浏览器开发样本，不是原生性能预算签核。
 
 呈现监听的开发构建检查以已访问标签重新激活为边界。WebKit 开发 StrictMode 首次异步挂载曾出现句柄仍显示、resize 监听已被清理的差异；生产前端同一路径未复现，本轮未改动该开发生命周期问题。对普通生产前端额外设置 `MILO_PRESENTATION_FIRST_MOUNT=1` 运行 `test-presentation-browser.mjs`，直接检查首次挂载的订阅，而不先执行标签重新激活。
 

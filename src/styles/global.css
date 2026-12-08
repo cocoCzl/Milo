@@ -1351,7 +1351,11 @@ body:has(.preferences-dialog__portal) .milo-tooltip {
 }
 
 .app-shell--focus-mode .document-area {
+  /* Keep the fixed controls outside the scroll viewport, including after a
+     heading reaches its top. Top padding on the article alone cannot do this. */
+  --focus-controls-height: max(32px, calc(var(--ui-font-xs) * 1.5 + 16px));
   grid-template-rows: minmax(0, 1fr);
+  padding-top: calc(16px + var(--focus-controls-height) + 8px);
 }
 .app-shell--focus-mode .document-context {
   display: none;
@@ -1387,7 +1391,7 @@ body:has(.preferences-dialog__portal) .milo-tooltip {
   grid-column: 1;
   width: 100%;
   margin: 0;
-  padding-top: clamp(38px, 6vh, 64px);
+  padding-top: 12px;
 }
 
 @media (max-width: 1150px) {
@@ -3870,7 +3874,9 @@ body:has(.preferences-dialog__portal) .milo-tooltip {
   z-index: var(--overlay-sticky-chrome);
   top: 16px;
   left: 16px;
+  min-height: var(--focus-controls-height);
   padding: 7px 10px;
+  line-height: 1.5;
   color: var(--text-secondary);
   background: var(--surface-editor);
   border: 1px solid var(--border-subtle);
