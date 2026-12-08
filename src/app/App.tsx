@@ -1,4 +1,7 @@
 import { ExportLinkConfirmation } from '../export/ExportLinkConfirmation'
+import { ExportProgress } from '../export/ExportProgress'
+import { flushSync } from 'react-dom'
+import type { ExportProgress as ExportProgressState } from '../export/exportTask'
 import type { LostExportLink } from '../export/documentExport'
 import { FileDown, Printer } from 'lucide-react'
 import { invoke, isTauri } from '@tauri-apps/api/core'
@@ -173,9 +176,18 @@ export function App() {
   }, [nativeClose])
   const colorScheme = useEffectiveColorScheme(settings.appearance)
   const [exportBusy, setExportBusy] = useState(false)
+  const [exportProgress, setExportProgress] = useState<ExportProgressState | null>(null)
+  const exportJob = useRef<{ controller: AbortController; committing: boolean } | null>(null)
   const [exportLinks, setExportLinks] = useState<LostExportLink[] | null>(null)
   const exportDecision = useRef<((confirmed: boolean) => void) | null>(null)
-  useEffect(() => () => exportDecision.current?.(false), [])
+  useEffect(
+    () => () => {
+      exportJob.current?.controller.abort()
+      exportJob.current = null
+      exportDecision.current?.(false)
+    },
+    [],
+  )
   const confirmExportLinks = (links: LostExportLink[]) =>
     new Promise<boolean>((resolve) => {
       exportDecision.current = resolve
@@ -1203,13 +1215,39 @@ export function App() {
                       onSelect: () => {
                         try {
                           const snapshot = session.captureDocument(activeTab!.id)
+                          if (exportJob.current) return
+                          const job = { controller: new AbortController(), committing: false }
+                          exportJob.current = job
                           setExportBusy(true)
+                          setFileActionError(null)
+                          setFileActionNotice(null)
+                          setExportProgress({ stage: 'check', cancellable: true })
                           void import('../export/exportActions')
                             .then(({ exportSnapshot }) =>
-                              exportSnapshot(snapshot, format, confirmExportLinks),
+                              exportSnapshot(snapshot, format, confirmExportLinks, {
+                                signal: job.controller.signal,
+                                onProgress: (progress) => {
+                                  if (exportJob.current !== job) return
+                                  job.committing = !progress.cancellable
+                                  // Commit actual phase/count changes before the next
+                                  // task boundary; WebKit can otherwise coalesce them.
+                                  flushSync(() => setExportProgress(progress))
+                                },
+                              }),
                             )
-                            .catch((reason) => setFileActionError(String(reason)))
-                            .finally(() => setExportBusy(false))
+                            .then((result) => {
+                              if (exportJob.current === job && result === 'cancelled')
+                                setFileActionNotice(copy.exportCancelled)
+                            })
+                            .catch((reason) => {
+                              if (exportJob.current === job) setFileActionError(String(reason))
+                            })
+                            .finally(() => {
+                              if (exportJob.current !== job) return
+                              exportJob.current = null
+                              setExportBusy(false)
+                              setExportProgress(null)
+                            })
                         } catch (reason) {
                           setFileActionError(String(reason))
                         }
@@ -1437,6 +1475,18 @@ export function App() {
       </section>
       <div ref={setContextualOverlayMount} className="contextual-overlay-layer" />
       <ExportLinkConfirmation links={exportLinks} copy={copy} onDecision={resolveExportLinks} />
+      {exportProgress ? (
+        <ExportProgress
+          progress={exportProgress}
+          copy={copy}
+          onCancel={() => {
+            const job = exportJob.current
+            if (!job || job.committing) return
+            job.controller.abort()
+            resolveExportLinks(false)
+          }}
+        />
+      ) : null}
       <PreferencesDialog
         appearance={settings.appearance}
         copy={{

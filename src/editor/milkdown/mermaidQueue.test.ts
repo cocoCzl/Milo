@@ -72,3 +72,28 @@ it('finishes a running render serially, ignores its retired result, and recovers
   await expect(renderMermaid('bad', 'light')).rejects.toThrow('invalid diagram')
   expect(await renderMermaid('recovered', 'light')).toContain('recovered')
 })
+
+it('cancels only the signalled export queue slot and never interrupts library execution', async () => {
+  let complete!: (value: { svg: string }) => void
+  library.render.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        complete = resolve
+      }),
+  )
+  const running = renderMermaid('running blocker', 'light')
+  await vi.waitFor(() => expect(complete).toBeTypeOf('function'))
+  const controller = new AbortController()
+  const cancelled = renderMermaid('queued cancelled export', 'dark', { signal: controller.signal })
+  const rejection = expect(cancelled).rejects.toMatchObject({ name: 'AbortError' })
+  controller.abort()
+  await rejection
+  const next = renderMermaid('unrelated export', 'warm')
+  complete({ svg: '<svg>blocker</svg>' })
+  await running
+  expect(await next).toContain('unrelated export')
+  expect(library.render.mock.calls.map(([, source]) => source)).toEqual([
+    'running blocker',
+    'unrelated export',
+  ])
+})

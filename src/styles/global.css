@@ -4838,3 +4838,28 @@ body:has(.preferences-dialog__portal) .milo-tooltip {
   overflow: auto;
   overflow-wrap: anywhere;
 }
+
+.export-progress {
+  position: fixed;
+  z-index: var(--overlay-floating-editor);
+  right: 24px;
+  bottom: 24px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  max-width: min(460px, calc(100vw - 48px));
+  padding: 10px 14px;
+  color: var(--text-primary);
+  background: var(--surface-raised);
+  border: 1px solid var(--border-default);
+  border-radius: 9px;
+  font-size: var(--ui-font-sm);
+}
+.export-progress small {
+  flex-basis: 100%;
+  color: var(--text-secondary);
+}
+.export-progress button {
+  padding: 3px 8px;
+}

@@ -133,6 +133,7 @@ async function open({
         writes: [],
         exports: [],
         printRequests: [],
+        exportImageReads: [],
         reads: [],
         browseCalls: [],
         settingsWrites: [],
@@ -201,7 +202,8 @@ async function open({
             test.pickCalls++
             return test.pickedFolder
           }
-          if (cmd === 'plugin:dialog|save') return test.savePath ?? null
+          if (cmd === 'plugin:dialog|save')
+            return test.exportSave ? test.exportSave(args) : (test.savePath ?? null)
           if (cmd === 'browse_markdown_folder') {
             test.browseCalls.push(args)
             if (test.browse) return test.browse(args)
@@ -230,12 +232,24 @@ async function open({
           )
             return null
           if (cmd === 'write_document_export') {
+            if (test.exportOutput) await test.exportOutput(args)
             test.exports.push(args)
             return null
           }
           if (cmd === 'print_document_export') {
+            if (test.exportOutput) await test.exportOutput(args)
             test.printRequests.push(args)
             return null
+          }
+          if (cmd === 'read_document_export_image') {
+            test.exportImageReads.push(args.path)
+            if (test.readExportImage) return test.readExportImage(args)
+            return Array.from(
+              atob(
+                'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0ZkAAAAASUVORK5CYII=',
+              ),
+              (c) => c.charCodeAt(0),
+            )
           }
           if (cmd === 'save_application_settings') {
             test.settingsWrites.push(args.settings)

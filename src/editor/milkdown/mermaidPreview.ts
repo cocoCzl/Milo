@@ -7,6 +7,8 @@ type Task = {
   source: string
   theme: string
   preview?: PreviewRequest
+  signal?: AbortSignal
+  cleanup?: () => void
   resolve: (svg: string | null) => void
   reject: (error: unknown) => void
 }
@@ -27,7 +29,8 @@ async function drain() {
     while ((task = pending.shift())) {
       const current = task
       if (current.preview) owners.delete(current.preview.owner)
-      const valid = () => !current.preview || current.preview.isCurrent()
+      const valid = () =>
+        !current.signal?.aborted && (!current.preview || current.preview.isCurrent())
       try {
         if (!valid()) {
           current.resolve(null)
@@ -61,6 +64,8 @@ async function drain() {
         current.resolve(svg)
       } catch (error) {
         current.reject(error)
+      } finally {
+        current.cleanup?.()
       }
     }
   } finally {
@@ -71,13 +76,21 @@ export function renderMermaid(source: string, theme: string): Promise<string>
 export function renderMermaid(
   source: string,
   theme: string,
+  options: { signal?: AbortSignal },
+): Promise<string>
+export function renderMermaid(
+  source: string,
+  theme: string,
   preview: PreviewRequest,
 ): Promise<string | null>
 export function renderMermaid(
   source: string,
   theme: string,
-  preview?: PreviewRequest,
+  request?: PreviewRequest | { signal?: AbortSignal },
 ): Promise<string | null> {
+  const preview = request && 'owner' in request ? request : undefined
+  const signal = request && 'signal' in request ? request.signal : undefined
+  if (signal?.aborted) return Promise.reject(new DOMException('Export cancelled', 'AbortError'))
   if (source.length > 50_000)
     return Promise.reject(new Error('Mermaid source exceeds 50,000 characters.'))
   if (/%%\s*\{/.test(source) || /^\s*---/.test(source))
@@ -90,7 +103,17 @@ export function renderMermaid(
       old.resolve(null)
       Object.assign(old, { source, theme, preview, resolve, reject })
     } else {
-      const task = { source, theme, preview, resolve, reject }
+      const task: Task = { source, theme, preview, signal, resolve, reject }
+      if (signal) {
+        const abort = () => {
+          const index = pending.indexOf(task)
+          if (index >= 0) pending.splice(index, 1)
+          task.cleanup?.()
+          reject(new DOMException('Export cancelled', 'AbortError'))
+        }
+        task.cleanup = () => signal.removeEventListener('abort', abort)
+        signal.addEventListener('abort', abort, { once: true })
+      }
       pending.push(task)
       if (preview) owners.set(preview.owner, task)
     }
