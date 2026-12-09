@@ -10,6 +10,17 @@
 - 全部 Windows 实机验证完成且没有阻塞问题后，才准备 `0.5.0`：统一更新 `package.json`、`package-lock.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src-tauri/tauri.conf.json` 及其他版本来源，新增 `0.5.0` release notes，同步 README、安装说明和平台支持范围，并生成 macOS 与 Windows 发布候选包。
 - 候选完成全部发布前检查后，等待维护者最终确认。维护者明确确认前，不打标签，不创建正式 Release，不推送发布包；开发提交及 CI 授权不等于发布授权。
 
+## Windows 安装包构建准备清单（尚未启用）
+
+当前 macOS 应用／DMG 由 macOS runner 生成；Windows 应用由 Windows runner 生成。现有 Windows CI 仅执行 `tauri build --debug --no-bundle`，没有 NSIS／MSI 构建、安装验收或 Windows Release 资产。本清单只记录后续工作，不授权运行现有 release workflow、创建标签或发布附件。
+
+1. **分平台配置。** 后续新增 `src-tauri/tauri.windows.conf.json`，在 Windows 覆盖 `bundle.targets` 为 `nsis` 或 `msi`，保留现有 macOS DMG 配置及发布流程。先选择一种格式做内部构建验证，不复制应用实现。
+2. **图标与安装信息。** 将已存在的 `icons/icon.ico` 纳入 Windows `bundle.icon`，核验应用、安装器与卸载器图标；校验产品名、应用标识、许可证和安装目录。NSIS 可配置 `bundle.windows.nsis.installMode`、`languages`、`displayLanguageSelector`；MSI 使用 `bundle.windows.wix`，确定升级标识及版本映射，避免后续升级产生另一份安装。
+3. **WebView2 与签名。** 明确 `bundle.windows.webviewInstallMode` 和最低 WebView2 版本，选择联网引导或离线部署方式并验收无运行时场景。明确内部未签名预览的限制；正式签名证书、摘要与时间戳配置另行准备，不借用 macOS 的 ad-hoc 签名说明宣称 Windows 已受信任。
+4. **文件关联与启动。** 验证现有 `.md`／`.markdown` 关联在所选安装器中的注册、卸载和用户选择，不能强行改变默认编辑器。先完成既定的路径、监听、相对链接、单实例与覆盖保存修复，再验证首次打开及第二实例路径交接，保留 macOS Opened／OpenQueue 语义。
+5. **独立 Windows 构建作业。** 在 `windows-latest` 安装 MSVC Rust target 与所选打包工具，按锁文件安装依赖；通过检查后，使用显式配置和 `--bundles nsis` 或 `--bundles msi` 构建。安装器来自 Windows runner，macOS Universal 包继续来自 macOS runner。校验对应 `target/.../release/bundle/nsis` 或 `msi` 产物、架构、版本和 SHA-256；若需要内部测试产物，使用独立 CI artifact，不能自动上传为 Release 附件。
+6. **安装与升级验收。** Windows 实机检查安装／卸载／升级、中文和空格路径、盘符／UNC、首次／重复启动、文件关联及默认应用选择，再覆盖打开、保存、外部监听、中文输入、打印与高 DPI。构建成功不等于安装或原生交互通过，结果未齐全时继续标记“需要 Windows 实机验证”。全部验证无阻塞后才统一准备 `0.5.0` 候选，最终发布仍等待维护者确认。
+
 ## 发布前检查
 
 - 取得维护者对版本升级、正常推送、创建标签、触发工作流及公开发布的明确授权；历史授权和预算豁免不适用于未来版本。

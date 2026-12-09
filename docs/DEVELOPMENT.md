@@ -70,6 +70,21 @@ CI 的独立 `windows-latest` 作业检查锁文件安装、版本一致性、�
 
 开发版本暂留 `0.4.0`，不创建 `0.4.x` 发布标签或正式安装包。Windows 全部实机验证通过且没有阻塞问题后，再统一准备 `0.5.0` 候选，并等待维护者最终发布确认；完整约定见[发布指南](RELEASE.md#windows-开发与-050-版本策略)。
 
+### 构建宿主与当前产物
+
+| 检查或产物           | 构建宿主                                     | 当前范围                                                                           |
+| -------------------- | -------------------------------------------- | ---------------------------------------------------------------------------------- |
+| macOS CI             | `macos-latest` runner                        | 前端／Rust 检查、Chromium／WebKit 回归、macOS debug 构建                           |
+| macOS Universal DMG  | `macos-latest` runner，现有 release workflow | 两个 Apple Rust target，macOS ad-hoc 签名及 DMG／SHA-256；只在获准发布时执行       |
+| Windows readiness CI | `windows-latest` runner                      | 前端／Rust 检查及 `tauri build --debug --no-bundle`，只生成 Windows 应用可执行文件 |
+| Windows NSIS／MSI    | 尚未配置                                     | 当前 CI 没有 Windows 安装包构建，也没有可供安装验收的 Windows 安装包               |
+
+macOS 与 Windows 原生应用分别在对应系统的 runner 生成；前端构建通过不等于桌面应用或另一平台的安装包通过。本机隔离 `.app` 冒烟与 GitHub runner 构建也须分别记录，不能混为发行包验收。后续安装包配置清单见[发布指南](RELEASE.md#windows-安装包构建准备清单尚未启用)。
+
+### 第一阶段 CI 的首次失败与重跑
+
+源码 `0916243079ffffaf13c64bb1f4fd2c50c5934f4d` 的[CI 运行 48250831053](https://github.com/cocoCzl/Milo/actions/runs/48250831053)必须保留两次结果：第一次 macOS 作业在 `test-outline-browser.mjs:289` 的 `outline did not return to its top` 断言失败，[首次日志与截图](https://github.com/cocoCzl/Milo/actions/runs/48250831053/attempts/1)不能被重跑成功替代。只重跑失败的 macOS 作业，未修改源码或放宽断言；同 SHA 的[第二次尝试](https://github.com/cocoCzl/Milo/actions/runs/48250831053/attempts/2)通过 Chromium／WebKit、720 个前端测试、50 个 Rust 测试及原生构建。Windows 作业通过 720 个前端测试、31 个 Rust 测试、格式／类型／lint／Clippy 与无安装包构建。大纲门禁仍有一次未归因的失败，后续通过不等于其根因已修复。
+
 ## 编辑与交互约束
 
 - 每个编辑回调、保存、监测事件及延迟任务都绑定原文档和版本；切标签不得改变旧任务目标。内容、修改状态、选区、滚动及浮层按标签隔离。启动只读取活动标签的正文，未访问标签延迟恢复、检查和监听；当前已访问视图保留撤销和插件状态，不能用丢弃未保存内容、清空撤销或破坏选区来换取内存数字。
