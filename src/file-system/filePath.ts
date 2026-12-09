@@ -49,8 +49,20 @@ function ordinaryWindowsNames(path: FilePath): boolean {
       part !== '..' &&
       !/[. ]$/.test(part) &&
       !/[<>:"|?*]/.test(part) &&
-      !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part),
+      !isDOSDeviceName(part),
   )
+}
+
+function isDOSDeviceName(part: string): boolean {
+  const stem = part.split('.')[0].replace(/ +$/, '')
+  return /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])$/i.test(stem)
+}
+
+function localFilePath(path: FilePath): string | null {
+  // Ordinary Win32 names such as CON.md still address devices, even with an
+  // extension. Verbatim namespaces and POSIX filenames have different semantics.
+  if (path.kind !== 'posix' && !path.extended && path.parts.some(isDOSDeviceName)) return null
+  return formatPath(path)
 }
 
 export function isAbsoluteFilePath(path: string): boolean {
@@ -133,6 +145,7 @@ export function watchEventMayAffect(eventPath: string, watchedPath: string): boo
 export function filePathToURL(path: string): string | null {
   const parsed = parsePath(path)
   if (!parsed) return null
+  if (localFilePath(parsed) === null) return null
   // URL's dot-segment normalization cannot represent literal verbatim dots.
   if (parsed.extended && parsed.parts.some((part) => part === '.' || part === '..')) return null
   try {
@@ -179,7 +192,7 @@ export function fileURLToPath(value: string | URL, contextPath?: string | null):
         contextURL && new URL(contextURL).hostname === url.hostname
           ? context!.root[0]
           : url.hostname
-      return formatPath({
+      return localFilePath({
         kind: 'unc',
         root: [server, parts[0]],
         parts: parts.slice(1),
@@ -189,7 +202,7 @@ export function fileURLToPath(value: string | URL, contextPath?: string | null):
     if (windows) {
       if (!/^[a-z]:$/i.test(parts[0] ?? '') || parts.slice(1).some((part) => part.includes(':')))
         return null
-      return formatPath({
+      return localFilePath({
         kind: 'drive',
         root: [parts[0].toUpperCase()],
         parts: parts.slice(1),
@@ -212,8 +225,10 @@ export function resolveLocalFileReference(
   if (!reference || hasControl(reference)) return null
   try {
     const native = parsePath(reference)
-    if (options.allowWindowsPath && native && native.kind !== 'posix')
-      return { path: formatPath(native), hash: '', anchor: '' }
+    if (options.allowWindowsPath && native && native.kind !== 'posix') {
+      const path = localFilePath(native)
+      return path === null ? null : { path, hash: '', anchor: '' }
+    }
     const scheme = /^[a-z][\w+.-]*:/i.test(reference)
     if (scheme && !(options.allowFileURL && /^file:/i.test(reference))) return null
     if (!scheme && /^[\\/]{2}/.test(reference)) return null
@@ -245,7 +260,7 @@ export function resolveLocalFileReference(
         parts.slice(1).some((part) => part.includes(':'))
       )
         return null
-      path = formatPath({ ...base, parts: parts.slice(1) })
+      path = localFilePath({ ...base, parts: parts.slice(1) })
     } else {
       if (!scheme && url.hostname) return null
       path = fileURLToPath(url, documentPath)

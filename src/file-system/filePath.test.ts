@@ -115,6 +115,49 @@ describe('filesystem / file URL conversion', () => {
 })
 
 describe('local URI references', () => {
+  it.each(['CON.md', 'NUL.png', 'con .md', 'LPT1.png', 'COM¹.md'])(
+    'does not resolve an ordinary Windows DOS device as a document/image file: %s',
+    (name) => {
+      expect(resolveLocalFileReference(encodeURIComponent(name), 'C:/Notes/start.md')).toBeNull()
+      expect(
+        resolveLocalFileReference(
+          encodeURIComponent(name),
+          String.raw`\\server\share\Notes\start.md`,
+        ),
+      ).toBeNull()
+      expect(
+        resolveLocalFileReference(`C:/Notes/${name}`, null, { allowWindowsPath: true }),
+      ).toBeNull()
+      expect(fileURLToPath(`file:///C:/Notes/${encodeURIComponent(name)}`)).toBeNull()
+      expect(resolveLocalFileReference(encodeURIComponent(name), '/notes/start.md')?.path).toBe(
+        `/notes/${name}`,
+      )
+      expect(
+        resolveLocalFileReference(encodeURIComponent(name), String.raw`\\?\C:\Notes\start.md`)
+          ?.path,
+      ).toBe(`\\\\?\\C:\\Notes\\${name}`)
+    },
+  )
+  it('does not confuse valid names or UNC share names with DOS devices', () => {
+    expect(resolveLocalFileReference('CON%20file.md', 'C:/Notes/start.md')?.path).toBe(
+      String.raw`C:\Notes\CON file.md`,
+    )
+    expect(resolveLocalFileReference('./a.md', String.raw`\\server\CON\start.md`)?.path).toBe(
+      String.raw`\\server\CON\a.md`,
+    )
+  })
+  it('retains an extended path longer than MAX_PATH without truncating the name or root', () => {
+    const path =
+      '\\\\?\\C:\\' +
+      Array.from({ length: 7 }, (_, i) => `中文${i}-${'a'.repeat(40)}`).join('\\') +
+      '\\a#100%.md'
+    expect(path.length).toBeGreaterThan(260)
+    expect(fileName(path)).toBe('a#100%.md')
+    expect(fileURLToPath(filePathToURL(path)!, path)).toBe(path)
+    expect(resolveLocalFileReference('./b%23%25.md#标题', path)?.path).toBe(
+      parentPath(path)! + '\\b#%.md',
+    )
+  })
   it.each([
     [
       String.raw`C:\中文 #100%\start.md`,

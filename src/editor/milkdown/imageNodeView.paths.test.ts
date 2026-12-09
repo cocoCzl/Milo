@@ -91,7 +91,7 @@ describe('native image path conversion', () => {
       `https://asset.localhost/${encodeURIComponent(String.raw`C:\Notes\a#b.svg`)}#part`,
     )
   })
-  it.each(['./bad%.png', './a%2Fb.png', './a%5Cb.png', 'javascript:alert(1)'])(
+  it.each(['./bad%.png', './a%2Fb.png', './a%5Cb.png', './NUL.png', 'javascript:alert(1)'])(
     'keeps malformed or non-local references inert: %s',
     (src) => {
       const root = imageView(src, 'C:/Notes/start.md')

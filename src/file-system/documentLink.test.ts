@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { isSupportedLink, resolveDocumentLink } from './documentLink'
 describe('document link boundary', () => {
+  it('rejects ordinary Windows DOS device references while retaining POSIX files', () => {
+    expect(resolveDocumentLink('./CON.md', 'C:/Notes/start.md')).toBeNull()
+    expect(resolveDocumentLink('./CON.md', '/notes/start.md')).toEqual({
+      kind: 'document',
+      path: '/notes/CON.md',
+      anchor: '',
+    })
+  })
   it.each([
     [
       String.raw`C:\中文 #100%\start.md`,
