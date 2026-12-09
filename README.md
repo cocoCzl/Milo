@@ -4,6 +4,8 @@
 
 Milo 是面向 macOS 的本地 Markdown 编辑器，支持可视化写作、源码编辑和阅读，文档始终保存在你自己的 Markdown 文件中。
 
+当前 `master` 源码为 **0.4.1 未发布开发版本**，暂无该版本安装包。公开下载仍为下方 v0.4.0；0.5.0 是计划正式支持 Windows 的版本，当前 Windows 支持仍在开发和验证中。
+
 ## 下载 v0.4.0 预发布版
 
 [Universal DMG](https://github.com/cocoCzl/Milo/releases/download/v0.4.0/Milo_0.4.0_universal.dmg) · [SHA-256 校验文件](https://github.com/cocoCzl/Milo/releases/download/v0.4.0/Milo_0.4.0_universal.dmg.sha256) · [发布页面](https://github.com/cocoCzl/Milo/releases/tag/v0.4.0) · [版本说明](docs/RELEASE_NOTES_0.4.0.md)

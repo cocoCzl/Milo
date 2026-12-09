@@ -5,7 +5,7 @@
 ## Windows 开发与 0.5.0 版本策略
 
 - 现有 `v0.4.0` 保持不变，不移动或覆盖标签，不重新发布或替换现有资产。
-- Windows 支持、跨平台 BUG 修复、CI 和测试直接以小提交进入 `master`，不创建长期 Windows 分支。开发期间不创建 `0.4.x` 发布标签，不发布新的 `0.4.x` 正式安装包；package／Cargo／Tauri 等版本来源暂时保留 `0.4.0`，不随开发提交反复升级版本号。
+- Windows 支持、跨平台 BUG 修复、CI 和测试直接以小提交进入 `master`，不创建长期 Windows 分支。开发期间不创建 `0.4.x` 发布标签，不发布新的 `0.4.x` 正式安装包；package／Cargo／Tauri 等版本来源统一为 **`0.4.1` 未发布开发版本**。本次源码版本升级不代表发布，公开下载继续指向既有 `v0.4.0`；不新增 `0.4.1` 下载链接，不随每个开发提交反复升级版本号。
 - Windows CI 通过只代表对应提交的自动化检查通过。文件打开、保存、外部修改监听、中文输入、文件关联、打印、高 DPI 和重复启动均**需要 Windows 实机验证**，逐项保留结果和阻塞问题；不能据 CI 将 README 改成“Windows 正式支持”。
 - 全部 Windows 实机验证完成且没有阻塞问题后，才准备 `0.5.0`：统一更新 `package.json`、`package-lock.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src-tauri/tauri.conf.json` 及其他版本来源，新增 `0.5.0` release notes，同步 README、安装说明和平台支持范围，并生成 macOS 与 Windows 发布候选包。
 - 候选完成全部发布前检查后，等待维护者最终确认。维护者明确确认前，不打标签，不创建正式 Release，不推送发布包；开发提交及 CI 授权不等于发布授权。
