@@ -1,4 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog'
+import { fileName } from '../file-system/filePath'
 import { flushSync } from 'react-dom'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -240,7 +241,7 @@ export function QuickOpen({
           {busy ? <p role="status">{loading}</p> : null}
           {opening ? (
             <p role="status">
-              {loading} · {opening.split('/').at(-1)}
+              {loading} · {fileName(opening)}
             </p>
           ) : null}
           {error ? (

@@ -3,6 +3,58 @@ const browse = vi.hoisted(() => vi.fn())
 vi.mock('./nativeMarkdownFile', () => ({ browseMarkdownFolder: browse }))
 import { collectFolderFiles, filterFolderFiles } from './folderSearch'
 beforeEach(() => browse.mockReset())
+it.each([
+  ['C:\\', String.raw`C:\中文 #%.md`, '中文 #%.md'],
+  ['C:\\Notes\\', 'C:/Notes/子目录/中文 #%.md', '子目录/中文 #%.md'],
+  ['\\\\server\\share\\', String.raw`\\server\share\子目录\中文.md`, '子目录/中文.md'],
+  [String.raw`\\?\C:\Notes`, String.raw`C:\Notes\a.md`, 'a.md'],
+  [String.raw`\\?\UNC\server\share\Notes`, String.raw`\\server\share\Notes\a.md`, 'a.md'],
+])(
+  'collects paths under %s without slicing root separators or decoding names',
+  async (root, path, expected) => {
+    browse.mockResolvedValue({
+      children: [{ path, name: '中文 #%.md', isDirectory: false, children: [] }],
+    })
+    const result = await collectFolderFiles(root, new AbortController().signal)
+    expect(result.incomplete).toBe(false)
+    expect(result.files).toEqual([{ path, name: '中文 #%.md', relativePath: expected }])
+  },
+)
+
+it('does not coalesce case-sensitive Windows entries or scan paths outside the chosen component boundary', async () => {
+  const entry = (path: string, isDirectory = false) => ({
+    path,
+    name: path.slice(path.lastIndexOf('/') + 1),
+    isDirectory,
+    children: [],
+  })
+  browse.mockImplementation(async (path: string) => ({
+    children:
+      path === 'C:/Notes'
+        ? [
+            entry('C:/Notes/A.md'),
+            entry('C:/Notes/a.md'),
+            entry('C:/Notes/Dir', true),
+            entry('C:/Notes/dir', true),
+            entry('C:/Notes-other/outside.md'),
+            entry('C:/Notes-other/dir', true),
+          ]
+        : [entry(`${path}/file.md`)],
+  }))
+  const result = await collectFolderFiles('C:/Notes', new AbortController().signal)
+  expect(result.files.map((file) => file.relativePath)).toEqual([
+    'A.md',
+    'a.md',
+    'Dir/file.md',
+    'dir/file.md',
+  ])
+  expect(result.incomplete).toBe(true)
+  expect(browse.mock.calls.map(([path]) => path)).toEqual([
+    'C:/Notes',
+    'C:/Notes/Dir',
+    'C:/Notes/dir',
+  ])
+})
 it('stays within the chosen folder, follows pages serially and returns filename plus relative path', async () => {
   const file = (path: string) => ({
     path,

@@ -1,4 +1,5 @@
 import type { LineEnding } from '../file-system/nativeMarkdownFile'
+import { fileName } from '../file-system/filePath'
 
 type DocumentActivity = 'idle' | 'unloaded' | 'opening' | 'saving'
 
@@ -99,7 +100,7 @@ export function createTab(document: DocumentSession): DocumentTab {
 }
 
 export function titleFromPath(path: string): string {
-  return path.split(/[\\/]/).at(-1) ?? path
+  return fileName(path)
 }
 export function createDocumentState(id: number): DocumentSession {
   return {

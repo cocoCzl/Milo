@@ -1,4 +1,5 @@
 import { Channel, isTauri, Resource, invoke } from '@tauri-apps/api/core'
+import { filePathKey, parentPath, watchEventMayAffect } from './filePath'
 
 type NativeWatchEvent = {
   paths: string[]
@@ -28,14 +29,20 @@ export async function watchMarkdownFile(path: string, onChange: () => void): Pro
   // Native reads/saves return canonical absolute paths. The already-authorized
   // parent is non-recursively watched, with exact-file routing in this process.
   // One notify debouncer/FSEvents resource per directory instead of per tab.
-  const directory = path.slice(0, path.lastIndexOf('/')) || '/'
-  let watch = directories.get(directory)
+  const directory = parentPath(path)
+  if (!directory) throw new Error('File watching requires an absolute filesystem path.')
+  const key = filePathKey(directory)
+  let watch = directories.get(key)
   if (!watch) {
     const subscriptions = new Set<Subscription>()
     const eventChannel = new Channel<NativeWatchEvent>((event) => {
-      const paths = new Set(event.paths)
       for (const entry of [...subscriptions]) {
-        if (paths.has(entry.path) || paths.has(directory)) entry.onChange()
+        if (
+          event.paths.some(
+            (path) => watchEventMayAffect(path, entry.path) || watchEventMayAffect(path, directory),
+          )
+        )
+          entry.onChange()
       }
     })
     const ready = invoke<number>('plugin:fs|watch', {
@@ -44,7 +51,7 @@ export async function watchMarkdownFile(path: string, onChange: () => void): Pro
       onEvent: eventChannel,
     }).then((rid) => new Resource(rid))
     watch = { subscriptions, ready }
-    directories.set(directory, watch)
+    directories.set(key, watch)
   }
   const owned = watch
   const subscription = { path, onChange }
@@ -54,7 +61,7 @@ export async function watchMarkdownFile(path: string, onChange: () => void): Pro
     watcher = await owned.ready
   } catch (reason) {
     owned.subscriptions.delete(subscription)
-    if (directories.get(directory) === owned) directories.delete(directory)
+    if (directories.get(key) === owned) directories.delete(key)
     throw reason
   }
   let stopped = false
@@ -63,7 +70,7 @@ export async function watchMarkdownFile(path: string, onChange: () => void): Pro
     stopped = true
     owned.subscriptions.delete(subscription)
     if (!owned.subscriptions.size) {
-      if (directories.get(directory) === owned) directories.delete(directory)
+      if (directories.get(key) === owned) directories.delete(key)
       await watcher.close()
     }
   }

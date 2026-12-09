@@ -2,6 +2,38 @@ import { describe, expect, it } from 'vitest'
 import { isSupportedLink, resolveDocumentLink } from './documentLink'
 describe('document link boundary', () => {
   it.each([
+    [
+      String.raw`C:\中文 #100%\start.md`,
+      './指南%20%23%2520.MD#%E6%A0%87%E9%A2%98',
+      String.raw`C:\中文 #100%\指南 #%20.MD`,
+      '标题',
+    ],
+    ['C:/中文/start.md', String.raw`..\README.md#part`, String.raw`C:\README.md`, 'part'],
+    ['C:\\start.md', '../README.md', String.raw`C:\README.md`, ''],
+    [
+      String.raw`\\server\share\中文\start.md`,
+      './子目录/指南.md#标题',
+      String.raw`\\server\share\中文\子目录\指南.md`,
+      '标题',
+    ],
+    [
+      String.raw`\\server\share\start.md`,
+      '../../../root.md',
+      String.raw`\\server\share\root.md`,
+      '',
+    ],
+    [String.raw`\\?\C:\中文 #100%\start.md`, '../README.md', String.raw`\\?\C:\README.md`, ''],
+    [
+      String.raw`\\?\UNC\server\share\中文\start.md`,
+      '../README.md#part',
+      String.raw`\\?\UNC\server\share\README.md`,
+      'part',
+    ],
+    ['/notes/a#100%/start.md', './a%23b%2520.md#part-%232', '/notes/a#100%/a#b%20.md', 'part-#2'],
+  ])('resolves a relative Markdown URI from Windows/POSIX base %s', (base, href, path, anchor) => {
+    expect(resolveDocumentLink(href, base)).toEqual({ kind: 'document', path, anchor })
+  })
+  it.each([
     ['./guide.md', '/notes/中文目录/guide.md', ''],
     ['../README.md', '/notes/README.md', ''],
     ['./中文%20文件.md#%E6%A0%87%E9%A2%98', '/notes/中文目录/中文 文件.md', '标题'],

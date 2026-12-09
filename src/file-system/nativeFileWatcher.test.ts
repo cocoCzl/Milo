@@ -85,3 +85,84 @@ it('removes a failed pending watch, retries, and keeps distinct subscribers for 
   await stopB()
   expect(mocks.close).toHaveBeenCalledOnce()
 })
+
+it.each([
+  [String.raw`C:\中文 空格\a#100%.md`, String.raw`C:\中文 空格`, 'c:/中文 空格/A#100%.MD'],
+  ['C:\\root.md', 'C:\\', 'c:/ROOT.MD'],
+  [
+    String.raw`\\server\share\中文\a.md`,
+    String.raw`\\server\share\中文`,
+    String.raw`\\SERVER\SHARE\中文\A.MD`,
+  ],
+  [String.raw`\\?\C:\Notes\a.md`, String.raw`\\?\C:\Notes`, 'c:/NOTES/A.MD'],
+  [
+    String.raw`\\?\UNC\server\share\Notes\a.md`,
+    String.raw`\\?\UNC\server\share\Notes`,
+    String.raw`\\SERVER\share\NOTES\A.MD`,
+  ],
+])(
+  'watches the native parent of %s and invalidates Windows case variants',
+  async (path, directory, event) => {
+    const { watchMarkdownFile, watchResourceCounts } = await import('./nativeFileWatcher')
+    const changed = vi.fn()
+    const stop = await watchMarkdownFile(path, changed)
+    expect(mocks.invoke).toHaveBeenCalledWith(
+      'plugin:fs|watch',
+      expect.objectContaining({ paths: [directory] }),
+    )
+    mocks.channels[0].onmessage({ paths: [event] })
+    expect(changed).toHaveBeenCalledOnce()
+    mocks.channels[0].onmessage({ paths: [directory + '\\unrelated.md'] })
+    expect(changed).toHaveBeenCalledOnce()
+    mocks.channels[0].onmessage({ paths: [directory] })
+    expect(changed).toHaveBeenCalledTimes(2)
+    await stop()
+    expect(watchResourceCounts()).toEqual({ directories: 0, subscriptions: 0 })
+  },
+)
+
+it('retains case-sensitive Windows directories and files as distinct subscriptions', async () => {
+  const { watchMarkdownFile, watchResourceCounts } = await import('./nativeFileWatcher')
+  const upper = vi.fn(),
+    lower = vi.fn(),
+    otherDirectory = vi.fn()
+  const stops = await Promise.all([
+    watchMarkdownFile('C:/Notes/A.md', upper),
+    watchMarkdownFile('C:/Notes/a.md', lower),
+    watchMarkdownFile('C:/notes/A.md', otherDirectory),
+  ])
+  expect(watchResourceCounts()).toEqual({ directories: 2, subscriptions: 3 })
+  expect(mocks.invoke).toHaveBeenCalledTimes(2)
+  // Without native case metadata both candidates may need a disk read, but
+  // neither the subscriptions nor the two directory resources are merged.
+  mocks.channels[0].onmessage({ paths: ['C:/Notes/a.md'] })
+  expect(upper).toHaveBeenCalledOnce()
+  expect(lower).toHaveBeenCalledOnce()
+  expect(otherDirectory).not.toHaveBeenCalled()
+  await stops[0]()
+  expect(watchResourceCounts()).toEqual({ directories: 2, subscriptions: 2 })
+  mocks.channels[0].onmessage({ paths: ['C:/Notes/A.md'] })
+  expect(upper).toHaveBeenCalledOnce()
+  expect(lower).toHaveBeenCalledTimes(2)
+  await stops[1]()
+  await stops[2]()
+  expect(watchResourceCounts()).toEqual({ directories: 0, subscriptions: 0 })
+})
+
+it('preserves POSIX case sensitivity and literal backslashes and rejects relative watch paths', async () => {
+  const { watchMarkdownFile } = await import('./nativeFileWatcher')
+  const changed = vi.fn()
+  const stop = await watchMarkdownFile('/notes/A\\B.md', changed)
+  expect(mocks.invoke).toHaveBeenCalledWith(
+    'plugin:fs|watch',
+    expect.objectContaining({ paths: ['/notes'] }),
+  )
+  mocks.channels[0].onmessage({ paths: ['/notes/a\\b.md', '/notes/A/B.md'] })
+  expect(changed).not.toHaveBeenCalled()
+  mocks.channels[0].onmessage({ paths: ['/notes/A\\B.md'] })
+  expect(changed).toHaveBeenCalledOnce()
+  await stop()
+  await expect(watchMarkdownFile('relative.md', changed)).rejects.toThrow(
+    'absolute filesystem path',
+  )
+})

@@ -32,6 +32,26 @@ beforeEach(() => {
   browse.mockResolvedValue({ children: [file('/root/中文.md')], nextOffset: null })
 })
 afterEach(cleanup)
+it('shows a Windows filename rather than the entire native path while opening', async () => {
+  const path = String.raw`\\?\UNC\server\share\中文\图 #100%.md`
+  browse.mockResolvedValue({
+    children: [{ path, name: '图 #100%.md', isDirectory: false, children: [] }],
+    nextOffset: null,
+  })
+  const p = props()
+  let finish!: (ok: boolean) => void
+  p.onOpen.mockImplementation(
+    () =>
+      new Promise<boolean>((resolve) => {
+        finish = resolve
+      }),
+  )
+  render(<QuickOpen {...p} folder={String.raw`\\?\UNC\server\share\中文`} />)
+  fireEvent.click(await screen.findByRole('option', { name: /图 #100%.md/ }))
+  expect(screen.getByRole('status')).toHaveTextContent('仍在搜索 · 图 #100%.md')
+  expect(screen.getByRole('status')).not.toHaveTextContent('server')
+  await act(async () => finish(true))
+})
 it('restores focus during cancellation before the next key and avoids a delayed second restore', async () => {
   const restored = vi.fn(() => document.getElementById('return-target')?.focus())
   function Harness() {

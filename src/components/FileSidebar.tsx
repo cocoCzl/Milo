@@ -1,4 +1,5 @@
 import { DirectoryRows } from './directoryRows'
+import { fileName } from '../file-system/filePath'
 import { WindowedDirectoryTree } from './WindowedDirectoryTree'
 import { appendDirectoryChildren } from './mergeDirectoryPage'
 import {
@@ -388,10 +389,6 @@ function FileSidebarView({
       />
     </aside>
   )
-}
-
-function fileName(path: string) {
-  return path.split(/[\\/]/).at(-1) ?? path
 }
 
 type TreeProps = {

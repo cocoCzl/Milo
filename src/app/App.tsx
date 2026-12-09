@@ -13,6 +13,7 @@ import { emitRuntimeSnapshot } from '../diagnostics/openProfile'
 import { markLifecycle } from '../diagnostics/profileClock'
 import { installInputTrace } from '../diagnostics/inputTrace'
 import { resolveDocumentLink, type NavigationTarget } from '../file-system/documentLink'
+import { fileName, parentPath } from '../file-system/filePath'
 import { openExternalLink } from '../file-system/externalLink'
 import { listenForNativeClose, createNativeCloseHandler } from '../hooks/nativeClose'
 import {
@@ -1018,7 +1019,7 @@ export function App() {
                     tabIndex={tab.id === session.activeTabId ? 0 : -1}
                     aria-selected={tab.id === session.activeTabId}
                     aria-controls={`document-panel-${tab.id}`}
-                    aria-label={`${displayDocumentTitle(tab, copy)}${session.tabs.some((other) => other.id !== tab.id && other.document.title === tab.document.title) && tab.document.path ? ` ${tab.document.path.split('/').slice(-2, -1)[0]}` : ''}`}
+                    aria-label={`${displayDocumentTitle(tab, copy)}${session.tabs.some((other) => other.id !== tab.id && other.document.title === tab.document.title) && tab.document.path ? ` ${fileName(parentPath(tab.document.path) ?? tab.document.path)}` : ''}`}
                     title={tab.document.path ?? copy.untitled}
                     onClick={() => selectTab(tab.id)}
                     onKeyDown={(event) => {
@@ -1070,7 +1071,7 @@ export function App() {
                           other.id !== tab.id && other.document.title === tab.document.title,
                       ) && tab.document.path ? (
                         <small className="document-tab__path">
-                          {tab.document.path.split('/').slice(-2, -1)[0]}
+                          {fileName(parentPath(tab.document.path) ?? tab.document.path)}
                         </small>
                       ) : null}
                     </span>

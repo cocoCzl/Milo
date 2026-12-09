@@ -1,5 +1,6 @@
 import type { DocumentTab } from '../hooks/documentSessionModel'
 import type { InterfaceCopy } from './interfaceCopy'
+export { fileName } from '../file-system/filePath'
 
 export function displayDocumentTitle(
   tab: Pick<DocumentTab, 'document'>,
@@ -19,10 +20,6 @@ export function statusTone(tab: DocumentTab): 'saved' | 'dirty' | 'error' {
   if (tab.document.isDirty || tab.activity === 'saving' || tab.activity === 'opening')
     return 'dirty'
   return 'saved'
-}
-
-export function fileName(path: string): string {
-  return path.split(/[\\/]/).at(-1) ?? path
 }
 
 export function documentStatus(tab: DocumentTab, copy: InterfaceCopy): string {

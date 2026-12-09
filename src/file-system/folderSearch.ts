@@ -1,5 +1,8 @@
 import { browseMarkdownFolder } from './nativeMarkdownFile'
+import { filePathKey, relativeFilePath } from './filePath'
 
+// path is a native filesystem string; relativePath is a '/'-separated display
+// value, not a URL. Names containing # or % remain literal here.
 export type FolderMatch = { path: string; relativePath: string; name: string }
 export type FolderSearchResult = {
   files: FolderMatch[]
@@ -18,7 +21,7 @@ export async function collectFolderFiles(
   const files: FolderMatch[] = []
   const directories = [root]
   const seenFiles = new Set<string>()
-  const seenDirectories = new Set([root])
+  const seenDirectories = new Set([filePathKey(root)])
   let visited = 0
   let incomplete = false
   const snapshot = (): FolderSearchResult => ({
@@ -43,16 +46,22 @@ export async function collectFolderFiles(
         signal.throwIfAborted()
         const batch: FolderMatch[] = []
         for (const entry of page.children) {
+          const relativePath = relativeFilePath(root, entry.path)
+          if (relativePath === null) {
+            incomplete = true
+            continue
+          }
+          const key = filePathKey(entry.path)
           if (entry.isDirectory) {
-            if (!seenDirectories.has(entry.path)) {
-              seenDirectories.add(entry.path)
+            if (!seenDirectories.has(key)) {
+              seenDirectories.add(key)
               directories.push(entry.path)
             }
-          } else if (!seenFiles.has(entry.path)) {
-            seenFiles.add(entry.path)
+          } else if (!seenFiles.has(key)) {
+            seenFiles.add(key)
             const file = {
               path: entry.path,
-              relativePath: entry.path.slice(root.replace(/\/$/, '').length + 1),
+              relativePath,
               name: entry.name,
             }
             files.push(file)
