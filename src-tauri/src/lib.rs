@@ -271,6 +271,7 @@ fn launch_markdown_file_from_arguments(
     })
 }
 
+#[cfg(any(target_os = "macos", test))]
 fn markdown_path_from_file_url(url: &tauri::Url) -> Option<String> {
     if url.scheme() != "file" {
         return None;
@@ -314,12 +315,13 @@ mod tests {
 
     #[test]
     fn accepts_only_local_markdown_file_urls() {
-        let markdown_url = tauri::Url::parse("file:///Users/milo/Notes/with%20spaces.md").unwrap();
+        let path = std::env::temp_dir().join("Milo 中文目录/with spaces.md");
+        let markdown_url = tauri::Url::from_file_path(&path).unwrap();
         let remote_url = tauri::Url::parse("https://milo.example/welcome.md").unwrap();
 
         assert_eq!(
             markdown_path_from_file_url(&markdown_url).as_deref(),
-            Some("/Users/milo/Notes/with spaces.md")
+            path.to_str()
         );
         assert_eq!(markdown_path_from_file_url(&remote_url), None);
     }

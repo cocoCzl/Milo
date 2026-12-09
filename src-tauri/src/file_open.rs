@@ -12,6 +12,8 @@ pub struct OpenQueue(Mutex<Pending>);
 
 #[derive(Default)]
 struct Pending {
+    // Only macOS Opened events currently feed the queue in production.
+    #[cfg(any(target_os = "macos", test))]
     next_id: u64,
     requests: Vec<OpenRequest>,
 }
@@ -25,6 +27,7 @@ impl OpenQueue {
         self.0.lock().unwrap().requests.retain(|r| r.id != id);
     }
 
+    #[cfg(any(target_os = "macos", test))]
     pub fn enqueue(&self, path: String) {
         let mut state = self.0.lock().unwrap();
         if state.requests.iter().any(|request| request.path == path) {

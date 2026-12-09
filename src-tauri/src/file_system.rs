@@ -26,6 +26,9 @@ pub struct MarkdownWriteRequest {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+// Keep the complete IPC payload validated on every platform. The non-macOS
+// command rejects Safe Save V2 without consuming its macOS-only write fields.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub struct SafeMarkdownWriteRequest {
     path: String,
     markdown: String,
