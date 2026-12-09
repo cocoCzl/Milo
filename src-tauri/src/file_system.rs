@@ -836,7 +836,7 @@ mod tests {
         LineEnding,
     };
     use std::{
-        fs::{self, File},
+        fs,
         path::PathBuf,
         time::{SystemTime, UNIX_EPOCH},
     };
@@ -1136,10 +1136,7 @@ mod tests {
         fs::write(directory.join("new.md"), "# Added").unwrap();
         // Force a distinct directory mtime even on coarse filesystems.
         let now = SystemTime::now() + std::time::Duration::from_secs(2);
-        fs::File::open(&directory)
-            .unwrap()
-            .set_modified(now)
-            .unwrap();
+        set_directory_modified(&directory, now);
         assert!(
             read_markdown_directory(&directory, &excluded, 200, first.snapshot_id.as_deref())
                 .unwrap_err()
@@ -1149,6 +1146,23 @@ mod tests {
         assert_eq!(fresh.children.len(), 200);
         assert!(read_markdown_directory(&directory.join("missing"), &excluded, 0, None).is_err());
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    fn set_directory_modified(path: &std::path::Path, modified: SystemTime) {
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            // Directory handles require BACKUP_SEMANTICS; SetFileTime also
+            // requires WRITE_ATTRIBUTES rather than File::open's read access.
+            const FILE_WRITE_ATTRIBUTES: u32 = 0x0100;
+            const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+            options
+                .access_mode(FILE_WRITE_ATTRIBUTES)
+                .custom_flags(FILE_FLAG_BACKUP_SEMANTICS);
+        }
+        options.open(path).unwrap().set_modified(modified).unwrap();
     }
 
     fn paging_fixture(label: &str, count: usize) -> PathBuf {
@@ -1175,10 +1189,7 @@ mod tests {
         // Even an undetected/coarse-mtime change cannot turn an old offset into
         // a slice of a newly scanned list: the original snapshot is immutable.
         fs::write(path.join("00000-before.md"), "").unwrap();
-        File::open(&path)
-            .unwrap()
-            .set_modified(original_modified)
-            .unwrap();
+        set_directory_modified(&path, original_modified);
         let second =
             super::read_directory_with_cache(&path, &[], 200, first.snapshot_id.as_deref(), &cache)
                 .unwrap();
@@ -1230,11 +1241,8 @@ mod tests {
         assert!(super::read_directory_with_cache(&path, &[], usize::MAX, id, &cache).is_err());
         fs::create_dir(path.join("other")).unwrap();
         let modified = cache.lock().unwrap().get(id.unwrap()).unwrap().modified;
-        File::open(&path).unwrap().set_modified(modified).unwrap();
-        File::open(path.join("other"))
-            .unwrap()
-            .set_modified(modified)
-            .unwrap();
+        set_directory_modified(&path, modified);
+        set_directory_modified(&path.join("other"), modified);
         assert!(
             super::read_directory_with_cache(&path.join("other"), &[], 200, id, &cache).is_err()
         );
@@ -1286,10 +1294,7 @@ mod tests {
             "cache eviction must not invalidate unchanged cached rows"
         );
         fs::write(path.join("new.md"), "").unwrap();
-        File::open(&path)
-            .unwrap()
-            .set_modified(SystemTime::now() + std::time::Duration::from_secs(2))
-            .unwrap();
+        set_directory_modified(&path, SystemTime::now() + std::time::Duration::from_secs(2));
         assert!(!validate().unwrap());
         fs::remove_dir_all(&path).unwrap();
         assert!(validate().is_err());
