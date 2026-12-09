@@ -145,6 +145,12 @@ describe('local URI references', () => {
     expect(resolveLocalFileReference('./a.md', String.raw`\\server\CON\start.md`)?.path).toBe(
       String.raw`\\server\CON\a.md`,
     )
+    expect(filePathKey(String.raw`\\server\CON\Notes\a.md`)).toBe(
+      filePathKey(String.raw`\\?\UNC\server\CON\Notes\a.md`),
+    )
+    expect(
+      relativeFilePath(String.raw`\\server\CON\Notes`, String.raw`\\?\UNC\server\CON\Notes\a.md`),
+    ).toBe('a.md')
   })
   it('retains an extended path longer than MAX_PATH without truncating the name or root', () => {
     const path =

@@ -27,7 +27,8 @@ export async function watchMarkdownFile(path: string, onChange: () => void): Pro
   }
 
   // Native reads/saves return canonical absolute paths. The already-authorized
-  // parent is non-recursively watched, with exact-file routing in this process.
+  // parent is non-recursively watched, with per-file invalidation in this process
+  // (Windows case variants may conservatively wake more than one subscriber).
   // One notify debouncer/FSEvents resource per directory instead of per tab.
   const directory = parentPath(path)
   if (!directory) throw new Error('File watching requires an absolute filesystem path.')

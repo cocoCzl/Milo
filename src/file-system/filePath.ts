@@ -43,13 +43,12 @@ function formatPath(path: FilePath): string {
 }
 
 function ordinaryWindowsNames(path: FilePath): boolean {
-  return [...path.root.slice(path.kind === 'unc' ? 0 : 1), ...path.parts].every(
-    (part) =>
-      part !== '.' &&
-      part !== '..' &&
-      !/[. ]$/.test(part) &&
-      !/[<>:"|?*]/.test(part) &&
-      !isDOSDeviceName(part),
+  return (
+    [...path.root.slice(path.kind === 'unc' ? 0 : 1), ...path.parts].every(
+      (part) => part !== '.' && part !== '..' && !/[. ]$/.test(part) && !/[<>:"|?*]/.test(part),
+    ) &&
+    // UNC server/share names are not DOS device components.
+    path.parts.every((part) => !isDOSDeviceName(part))
   )
 }
 
