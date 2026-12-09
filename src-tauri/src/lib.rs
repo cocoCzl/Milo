@@ -315,7 +315,9 @@ mod tests {
 
     #[test]
     fn accepts_only_local_markdown_file_urls() {
-        let path = std::env::temp_dir().join("Milo 中文目录/with spaces.md");
+        let path = std::env::temp_dir()
+            .join("Milo 中文目录")
+            .join("with spaces.md");
         let markdown_url = tauri::Url::from_file_path(&path).unwrap();
         let remote_url = tauri::Url::parse("https://milo.example/welcome.md").unwrap();
 

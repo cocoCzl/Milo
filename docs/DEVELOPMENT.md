@@ -44,6 +44,12 @@ npm run tauri -- build --debug
 
 Markdown 被全仓 Prettier 配置排除，修改文档时显式检查，例如 `npx prettier --check --ignore-path /dev/null README.md README.en.md README.zh-CN.md CONTEXT.md 'docs/*.md'`。测试 fixture 的精确文本仍应保持不变。默认测试并发失败与低并发重跑须分别记录，不放宽断言或随意延长超时来掩盖问题。
 
+### Windows readiness（第一阶段）
+
+CI 的独立 `windows-latest` 作业检查锁文件安装、版本一致性、前端格式／类型／测试／lint／构建，以及 Rust fmt／严格 Clippy／测试，最后执行 `npm run tauri -- build --debug --no-bundle`。检出时禁用 CRLF 自动转换，保留补丁、fixture 与快照的精确字节。直接推送 master、PR 或手动 CI 会运行该作业；release 传入 `source_ref` 复用的现有 macOS 门禁保持原样。
+
+此阶段只验证 Windows runner 的自动化测试和无安装包构建，不表示 Windows 正式支持或原生交互已通过。路径比较、文件监听、Markdown 相对链接、单实例与文件关联、已有文件覆盖及安装包按后续阶段分别处理。中文／UNC 路径、资源授权、真实外部修改、重复打开与窗口聚焦、保存及导出均**需要 Windows 实机验证**。不以 macOS Safe Save V2 测试代替 Windows 保存验收；第一阶段不更改其运行时语义，也不生成 NSIS／MSI 包。
+
 浏览器回归需先安装锁定版本的 Playwright 浏览器，再在另一终端保持开发服务器运行：
 
 ```sh

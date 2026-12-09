@@ -1,4 +1,4 @@
-import { act, renderHook, waitFor } from '@testing-library/react'
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -84,6 +84,9 @@ describe('useDocumentSession', () => {
   })
 
   afterEach(() => {
+    // Vitest globals are disabled, so Testing Library cannot register its
+    // automatic cleanup. Unmount before restoring timers to isolate sessions.
+    cleanup()
     vi.useRealTimers()
   })
 
