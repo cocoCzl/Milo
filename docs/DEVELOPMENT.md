@@ -44,12 +44,6 @@ npm run tauri -- build --debug
 
 Markdown 被全仓 Prettier 配置排除，修改文档时显式检查，例如 `npx prettier --check --ignore-path /dev/null README.md README.en.md README.zh-CN.md CONTEXT.md 'docs/*.md'`。测试 fixture 的精确文本仍应保持不变。默认测试并发失败与低并发重跑须分别记录，不放宽断言或随意延长超时来掩盖问题。
 
-### Windows readiness（第一阶段）
-
-CI 的独立 `windows-latest` 作业检查锁文件安装、版本一致性、前端格式／类型／测试／lint／构建，以及 Rust fmt／严格 Clippy／测试，最后执行 `npm run tauri -- build --debug --no-bundle`。检出时禁用 CRLF 自动转换，保留补丁、fixture 与快照的精确字节。直接推送 master、PR 或手动 CI 会运行该作业；release 传入 `source_ref` 复用的现有 macOS 门禁保持原样。
-
-此阶段只验证 Windows runner 的自动化测试和无安装包构建，不表示 Windows 正式支持或原生交互已通过。路径比较、文件监听、Markdown 相对链接、单实例与文件关联、已有文件覆盖及安装包按后续阶段分别处理。中文／UNC 路径、资源授权、真实外部修改、重复打开与窗口聚焦、保存及导出均**需要 Windows 实机验证**。不以 macOS Safe Save V2 测试代替 Windows 保存验收；第一阶段不更改其运行时语义，也不生成 NSIS／MSI 包。
-
 浏览器回归需先安装锁定版本的 Playwright 浏览器，再在另一终端保持开发服务器运行：
 
 ```sh
@@ -67,6 +61,14 @@ MILO_OUTLINE_ARTIFACTS=/private/tmp/milo-browser-check-webkit MILO_BROWSER=webki
 其余交互脚本按受影响功能选择，名称与 CI 保持一致。 `test-navigation-ui-browser.mjs` 覆盖菜单图标／分组、长标签、侧栏 Quick Open、独立大纲滚动与指针／键盘调宽，在三主题、90%/120%/140% 界面缩放及 1600/1150/720px 窗口下运行；另检查未保存内容、视图身份、撤销／重做、保存及同名文件提示。`test-presentation-browser.mjs` 检查 Edit→Source 不请求 Mermaid、后台 Read 忽略主题变化、阅读恢复及后台块控件监听数量，并在窄窗、普通窗口、不同缩放和专注模式下比较六类块的按钮与文字范围，验证菜单键盘操作。两个浏览器引擎均纳入 CI，截图和 JSON 写入 `MILO_OUTLINE_ARTIFACTS` 指定的仓库外目录。`test-ui-residuals-browser.mjs` 另覆盖专注控件与正文滚动视口隔离、顶部／滚动标题、缩放、键盘退出、选区／历史／完整保存，以及分数打印宽度下表格外框余量。专注控件占用正文视口外的顶部空间；打印表格宽度预留 2px，避免 WKWebView 舍入后的裁剪边界吞掉折叠边框。浏览器检查不能代替实际系统 PDF 的绘制／渲染与分页对照。`tests/fixtures/outline-long.md` 和源码内 fixtures 是合成回归材料，应保留。`npm run test:performance` 提供浏览器开发样本，不是原生性能预算签核。
 
 呈现监听的开发构建检查以已访问标签重新激活为边界。WebKit 开发 StrictMode 首次异步挂载曾出现句柄仍显示、resize 监听已被清理的差异；生产前端同一路径未复现，本轮未改动该开发生命周期问题。对普通生产前端额外设置 `MILO_PRESENTATION_FIRST_MOUNT=1` 运行 `test-presentation-browser.mjs`，直接检查首次挂载的订阅，而不先执行标签重新激活。
+
+### Windows readiness（第一阶段）
+
+CI 的独立 `windows-latest` 作业检查锁文件安装、版本一致性、前端格式／类型／测试／lint／构建，以及 Rust fmt／严格 Clippy／测试，最后执行 `npm run tauri -- build --debug --no-bundle`。检出时禁用 CRLF 自动转换，保留补丁、fixture 与快照的精确字节。直接推送 master、PR 或手动 CI 会运行该作业；release 传入 `source_ref` 复用的现有 macOS 门禁保持原样。
+
+此阶段只验证 Windows runner 的自动化测试和无安装包构建，不表示 Windows 正式支持或原生交互已通过。路径比较、文件监听、Markdown 相对链接、单实例与文件关联、已有文件覆盖及安装包按后续阶段分别处理。中文／UNC 路径、资源授权、真实外部修改、重复打开与窗口聚焦、保存及导出均**需要 Windows 实机验证**。不以 macOS Safe Save V2 测试代替 Windows 保存验收；第一阶段不更改其运行时语义，也不生成 NSIS／MSI 包。
+
+开发版本暂留 `0.4.0`，不创建 `0.4.x` 发布标签或正式安装包。Windows 全部实机验证通过且没有阻塞问题后，再统一准备 `0.5.0` 候选，并等待维护者最终发布确认；完整约定见[发布指南](RELEASE.md#windows-开发与-050-版本策略)。
 
 ## 编辑与交互约束
 
