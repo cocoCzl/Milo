@@ -2,6 +2,40 @@ import assert from 'node:assert/strict'
 import { writeFile } from 'node:fs/promises'
 import { open, settle, browser, errors, output } from './browserHarness.mjs'
 const results = []
+// Exact case selection skips Home and unrelated application checks. It never retries.
+const focusedCase = process.env.MILO_OUTLINE_CASE
+const traceEnabled = process.env.MILO_OUTLINE_TRACE !== '0'
+let checkpoint = 'home'
+
+function caseName(options) {
+  return `${options.width}x${options.height}-${options.theme}-${options.uiZoom || 100}${options.docZoom ? `-doc${options.docZoom}` : ''}${options.sidebar ? '-sidebar' : ''}`
+}
+
+async function recordScrollEvents(page) {
+  if (!traceEnabled) return
+  await page.evaluate(() => {
+    const body = document.querySelector('.editor-outline__body')
+    const stage = document.querySelector('.document-stage')
+    window.__miloOutlineScrollEvents = []
+    const record = (event) => {
+      const events = window.__miloOutlineScrollEvents
+      events.push({
+        type: event.type,
+        at: performance.now(),
+        bodyScrollTop: body.scrollTop,
+        stageScrollTop: stage.scrollTop,
+        deltaY: event.deltaY,
+        target: event.target?.className,
+        active: document.activeElement?.className,
+      })
+      if (events.length > 240) events.shift()
+    }
+    body.addEventListener('wheel', record, { capture: true, passive: true })
+    body.addEventListener('scroll', record)
+    body.addEventListener('scrollend', record)
+    body.addEventListener('focusin', record)
+  })
+}
 
 async function showOutline(page) {
   await settle(page)
@@ -212,15 +246,17 @@ function centeredHome(m) {
   }
 }
 
-try {
+async function run() {
   const homes = []
-  for (const [width, height] of [
-    [1440, 900],
-    [1920, 1080],
-    [1280, 800],
-    [1024, 600],
-    [800, 600],
-  ]) {
+  for (const [width, height] of focusedCase
+    ? []
+    : [
+        [1440, 900],
+        [1920, 1080],
+        [1280, 800],
+        [1024, 600],
+        [800, 600],
+      ]) {
     for (const theme of ['light', 'dark', 'warm']) {
       for (const uiZoom of [100, 140]) {
         const page = await open({ width, height, theme, uiZoom, home: true })
@@ -258,14 +294,20 @@ try {
   cases.push({ width: 1440, height: 900, theme: 'light', uiZoom: 140, docZoom: 160 })
   cases.push({ width: 1024, height: 600, theme: 'dark', uiZoom: 140, docZoom: 160 })
   cases.push({ width: 1440, height: 600, theme: 'warm', sidebar: true, uiZoom: 120 })
-  for (const options of cases) {
+  const selectedCases = focusedCase
+    ? cases.filter((options) => caseName(options) === focusedCase)
+    : cases
+  assert(selectedCases.length, `Unknown MILO_OUTLINE_CASE: ${focusedCase}`)
+  for (const options of selectedCases) {
     const page = await open(options)
-    const name = `${options.width}x${options.height}-${options.theme}-${options.uiZoom || 100}${options.docZoom ? `-doc${options.docZoom}` : ''}${options.sidebar ? '-sidebar' : ''}`
+    const name = caseName(options)
+    checkpoint = name
     await settle(page)
     if (!(await page.locator('.editor-outline').count()))
       await page.getByRole('button', { name: '打开大纲', exact: true }).click()
     await depthControl(page, name)
     assert.equal(await page.locator('.editor-outline__item').count(), 101)
+    await recordScrollEvents(page)
     const top = await metrics(page)
     assert(top.headerHit)
     await page.screenshot({ path: `${output}/${name}-top.png` })
@@ -284,8 +326,12 @@ try {
     await wheel(page, -100000)
     await wheel(page, -1000)
     const back = await metrics(page)
-    // Native wheel delivery can leave a one-pixel residual at the scroll
-    // boundary on macOS Chromium. Treat that rounding residue as the top.
+    await writeFile(
+      `${output}/${name}-metrics.json`,
+      JSON.stringify({ top, bottom, back }, null, 2),
+    )
+    // Preserve the existing one-pixel tolerance. Historical failure offsets
+    // were not recorded; the fixed wheel delay is still under investigation.
     assert(Math.abs(back.bodyScrollTop) <= 1, 'outline did not return to its top')
     assert.equal(back.stageScrollTop, 0)
     await wheel(page, 100000)
@@ -318,10 +364,21 @@ try {
       destination.scroll,
       'navigation scroll bounced',
     )
-    results.push({ name, top, bottom, destination })
+    const scrollEvents = await page.evaluate(() => window.__miloOutlineScrollEvents)
+    results.push({ name, top, bottom, back, destination, scrollEvents })
     await page.close()
   }
 
+  if (focusedCase) {
+    assert.deepEqual(errors, [])
+    await writeFile(
+      `${output}/results.json`,
+      JSON.stringify({ cases: results, pageErrors: errors }, null, 2) + '\n',
+    )
+    console.log(`PASS: focused Outline case ${focusedCase}. Artifacts: ${output}`)
+    return
+  }
+  checkpoint = 'application-interactions'
   const page = await open()
   await showOutline(page)
   // Real keyboard traversal reaches every item without scrolling the article.
@@ -740,6 +797,27 @@ try {
   console.log(
     `PASS: ${homes.length} Home geometry cases, ${results.length} Outline layout cases and application interaction regressions. Artifacts: ${output}`,
   )
+}
+
+try {
+  await run()
+} catch (reason) {
+  const pages = browser.contexts().flatMap((context) => context.pages())
+  const page = pages.at(-1)
+  const failure = {
+    checkpoint,
+    error: String(reason),
+    completedCases: results.map(({ name }) => name),
+  }
+  if (page) {
+    failure.metrics = await metrics(page).catch(() => null)
+    failure.scrollEvents = await page
+      .evaluate(() => window.__miloOutlineScrollEvents)
+      .catch(() => null)
+    await page.screenshot({ path: `${output}/outline-failure.png` }).catch(() => {})
+  }
+  await writeFile(`${output}/outline-failure.json`, JSON.stringify(failure, null, 2) + '\n')
+  throw reason
 } finally {
   await browser.close()
 }
