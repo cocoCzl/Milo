@@ -8,6 +8,7 @@ import { miloTableAlignmentSchema } from '../editor/milkdown/tableAlignment'
 import { miloEmptyTableCellSerializer } from '../editor/milkdown/tableEmptyCellSerializer'
 import { miloSafariCompositionHardbreakSchema } from '../editor/milkdown/safariCompositionHardbreak'
 import { renderMermaid } from '../editor/milkdown/mermaidPreview'
+import { fileName, isAbsoluteFilePath, resolveLocalFileReference } from '../file-system/filePath'
 
 export type DocumentSnapshot = {
   source: string
@@ -46,22 +47,21 @@ const mime: Record<string, string> = {
 function imageLocation(src: string, documentPath: string | null) {
   if (/^data:image\/(png|jpeg|gif|webp|avif);base64,/i.test(src)) return null
   if (/^(https?:)?\/\//i.test(src)) throw new Error(`Export does not support remote images: ${src}`)
-  if (!src || /^[a-z][a-z\d+.-]*:/i.test(src))
+  if (!src || (/^[a-z][a-z\d+.-]*:/i.test(src) && !/^file:/i.test(src) && !isAbsoluteFilePath(src)))
     throw new Error(`Export requires a local or embedded image: ${src}`)
-  if (!documentPath && !src.startsWith('/'))
+  if (!documentPath && !isAbsoluteFilePath(src) && !/^file:/i.test(src))
     throw new Error('Save the document location before exporting relative images.')
-  const parts = documentPath?.split('/').slice(0, -1) ?? []
-  if (src.startsWith('/')) parts.length = 0
-  for (const part of decodeURIComponent(src).split('/')) {
-    if (part === '..') parts.pop()
-    else if (part && part !== '.') parts.push(part)
-  }
-  const path = '/' + parts.filter(Boolean).join('/')
-  const extension = path.split('.').at(-1)?.toLowerCase()
+  const resolved = resolveLocalFileReference(src, documentPath, {
+    allowFileURL: true,
+    allowWindowsPath: true,
+  })
+  if (!resolved) throw new Error(`Export requires a local or embedded image: ${src}`)
+  const { path, hash } = resolved
+  const extension = fileName(path).split('.').at(-1)?.toLowerCase()
   if (!extension || !Object.prototype.hasOwnProperty.call(mime, extension))
     throw new Error(`Unsupported image: ${src}`)
   if (!isTauri()) throw new Error('Local image export requires the desktop application.')
-  return { path, mime: mime[extension] }
+  return { path, hash, mime: mime[extension] }
 }
 async function encodeImage(bytes: Uint8Array, type: string, signal?: AbortSignal) {
   checkExportCancelled(signal)
@@ -266,7 +266,7 @@ export async function exportDocumentHTML(
           })()
           imageCache.set(location.path, cached)
         }
-        image.src = await awaitExport(cached, signal)
+        image.src = (await awaitExport(cached, signal)) + location.hash
       } else {
         await decodeImage(src, image.alt, signal)
         image.src = src

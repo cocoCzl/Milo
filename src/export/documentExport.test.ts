@@ -170,3 +170,45 @@ it('assigns distinct heading targets and preserves encoded fragment links', asyn
       doc.getElementById(decodeURIComponent(link.getAttribute('href')!.slice(1))),
     ).not.toBeNull()
 })
+
+it.each([
+  [
+    String.raw`C:\中文 #100%\note.md`,
+    './assets/图%20%23%2520.png',
+    String.raw`C:\中文 #100%\assets\图 #%20.png`,
+  ],
+  [
+    String.raw`\\server\share\Notes\note.md`,
+    '../assets/图%20片.png',
+    String.raw`\\server\share\assets\图 片.png`,
+  ],
+  [String.raw`\\?\C:\Notes\note.md`, '../assets/a.png', String.raw`\\?\C:\assets\a.png`],
+  [
+    String.raw`\\?\UNC\server\share\Notes\note.md`,
+    '../assets/a.png',
+    String.raw`\\?\UNC\server\share\assets\a.png`,
+  ],
+  ['/notes/中文 #100%/note.md', './a%23b%2520.png', '/notes/中文 #100%/a#b%20.png'],
+  [null, 'file:///C:/Images/a%23100%25.png', String.raw`C:\Images\a#100%.png`],
+])(
+  'exports a local image from %s using a native path, without confusing URL delimiters',
+  async (path, src, expected) => {
+    vi.clearAllMocks()
+    vi.mocked(isTauri).mockReturnValue(true)
+    vi.mocked(invoke).mockResolvedValue([137, 80, 78, 71])
+    try {
+      const html = await exportDocumentHTML({
+        source: `![local](<${src}>)`,
+        path,
+        title: 'Paths',
+        revision: 0,
+      })
+      expect(invoke).toHaveBeenCalledExactlyOnceWith('read_document_export_image', {
+        path: expected,
+      })
+      expect(html).toContain('data:image/png;base64,iVBORw==')
+    } finally {
+      vi.mocked(isTauri).mockReturnValue(false)
+    }
+  },
+)

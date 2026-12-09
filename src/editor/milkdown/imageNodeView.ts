@@ -2,6 +2,7 @@ import { convertFileSrc, isTauri } from '@tauri-apps/api/core'
 import type { NodeViewConstructor } from '@milkdown/prose/view'
 import type { MutableRefObject } from 'react'
 import { isExternalHttpUrl } from '../../file-system/externalLink'
+import { resolveLocalFileReference } from '../../file-system/filePath'
 import type { EditorCopy } from './editorCopy'
 
 type ImageCopy = Pick<
@@ -119,10 +120,17 @@ export function createImageNodeView(
         showPlaceholder('error', token)
       }
       root.replaceChildren(image)
-      image.src =
-        documentPathRef.current && isTauri()
-          ? convertFileSrc(resolveDocumentPath(documentPathRef.current, nextSource))
-          : nextSource
+      if (isTauri() && !/^data:image\//i.test(nextSource)) {
+        const resolved = resolveLocalFileReference(nextSource, documentPathRef.current, {
+          allowFileURL: true,
+          allowWindowsPath: true,
+        })
+        if (!resolved) {
+          showPlaceholder('error', token)
+          return
+        }
+        image.src = convertFileSrc(resolved.path) + resolved.hash
+      } else image.src = nextSource
     }
 
     render()
@@ -228,15 +236,4 @@ function createRemoteImageView(node: Parameters<NodeViewConstructor>[0], copy: I
       container.replaceChildren()
     },
   }
-}
-
-function resolveDocumentPath(documentPath: string, relativePath: string) {
-  if (/^[\\/]/.test(relativePath)) return relativePath
-  const base = documentPath.split(/[\\/]/).slice(0, -1)
-  for (const segment of relativePath.split(/[\\/]/)) {
-    if (!segment || segment === '.') continue
-    if (segment === '..') base.pop()
-    else base.push(segment)
-  }
-  return base.join('/')
 }
