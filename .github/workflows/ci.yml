@@ -1,6 +1,7 @@
 name: CI
 
 on:
+  workflow_dispatch:
   workflow_call:
     inputs:
       source_ref:
@@ -15,6 +16,39 @@ permissions:
   contents: read
 
 jobs:
+  verify-windows:
+    name: Verify Windows build (readiness)
+    runs-on: windows-latest
+    steps:
+      # Preserve fixture, snapshot and dependency-patch bytes on Windows.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: npm ci
+      - name: Check application version consistency
+        run: |
+          $version = node -p "require('./package.json').version"
+          node scripts/check-release-version.mjs "v$version"
+      - run: npm run format:check
+      - run: npm run typecheck
+      - run: npm run test
+      - run: npm run lint -- --max-warnings=0
+      - run: npm run build
+      - run: cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
+      - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
+      # Build the Windows application without producing an installer or using
+      # the macOS-only DMG target. Native interaction needs separate validation.
+      - run: npm run tauri -- build --debug --no-bundle
+
   verify:
     name: Verify macOS build
     runs-on: macos-latest
