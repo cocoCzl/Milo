@@ -18,6 +18,9 @@ permissions:
 jobs:
   verify-windows:
     name: Verify Windows build (readiness)
+    # Release reuses this workflow with source_ref as its existing macOS gate.
+    # Keep Windows readiness on direct CI runs without changing that release gate.
+    if: ${{ !inputs.source_ref }}
     runs-on: windows-latest
     steps:
       # Preserve fixture, snapshot and dependency-patch bytes on Windows.
