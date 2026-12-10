@@ -1185,3 +1185,34 @@ it('ignores native workspace commands while composing or reviewing a dirty close
   fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }))
   expect(screen.getByRole('textbox')).toHaveAttribute('data-markdown', 'Retain local changes')
 })
+
+it('opens Windows O accelerators from WebView focus once, sharing picker ownership with the native menu', async () => {
+  const host = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Win32')
+  let cancelFile!: (path: string | null) => void
+  const file = vi.spyOn(nativeFiles, 'pickMarkdownFile').mockImplementation(
+    () =>
+      new Promise((done) => {
+        cancelFile = done
+      }),
+  )
+  const folder = vi.spyOn(nativeFiles, 'pickMarkdownFolder').mockResolvedValue(null)
+  try {
+    render(<App />)
+    fireEvent.keyDown(window, { key: 'o', ctrlKey: true })
+    act(() => commandMocks.receive?.('open-document'))
+    fireEvent.keyDown(window, { key: 'O', ctrlKey: true, shiftKey: true })
+    expect(file).toHaveBeenCalledOnce()
+    expect(folder).not.toHaveBeenCalled()
+    await act(async () => cancelFile(null))
+    fireEvent.keyDown(window, { key: 'O', ctrlKey: true, shiftKey: true })
+    expect(folder).toHaveBeenCalledOnce()
+    await act(async () => {})
+    fireEvent.keyDown(window, { key: 'o', ctrlKey: true, altKey: true })
+    fireEvent.keyDown(window, { key: 'o', ctrlKey: true, isComposing: true })
+    expect(file).toHaveBeenCalledOnce()
+  } finally {
+    host.mockRestore()
+    file.mockRestore()
+    folder.mockRestore()
+  }
+})

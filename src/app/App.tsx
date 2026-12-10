@@ -654,6 +654,7 @@ export function App() {
       recentFolders: current.recentFolders.filter((folder) => folder !== path),
     }))
 
+  const fileChoosing = useRef(false)
   const chooseCurrentFolder = async () => {
     const folder = await pickMarkdownFolder()
     if (!folder) return
@@ -661,11 +662,22 @@ export function App() {
   }
 
   const createNewDocument = () => session.createNewDocument()
+  // Windows WebView focus does not always deliver O accelerators to the
+  // native menu. Both entry points share one pending picker, not a time debounce.
+  const chooseFileAction = async (action: () => Promise<unknown>) => {
+    if (fileChoosing.current || quickChoosing.current) return
+    fileChoosing.current = true
+    try {
+      await action()
+    } finally {
+      fileChoosing.current = false
+    }
+  }
   const openDocument = () => {
-    void session.openDocument()
+    void chooseFileAction(session.openDocument)
   }
   const openFolder = () => {
-    void chooseCurrentFolder()
+    void chooseFileAction(chooseCurrentFolder)
   }
   const saveActiveDocument = () => {
     if (activeTabId !== null) void session.saveDocument(activeTabId)
@@ -761,7 +773,14 @@ export function App() {
       ?.focus()
   }
   const openQuick = async () => {
-    if (quickOpen || quickChoosing.current || preferencesOpen || session.closePending) return
+    if (
+      quickOpen ||
+      quickChoosing.current ||
+      fileChoosing.current ||
+      preferencesOpen ||
+      session.closePending
+    )
+      return
     quickChoosing.current = true
     quickReturnFocus.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -800,6 +819,17 @@ export function App() {
         event.preventDefault()
         void openQuick()
       }
+      if (
+        /Win/i.test(navigator.platform) &&
+        event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey &&
+        event.key.toLowerCase() === 'o'
+      ) {
+        event.preventDefault()
+        if (event.shiftKey) openFolder()
+        else openDocument()
+      }
       if (event.ctrlKey && event.key === 'Tab' && session.tabs.length) {
         if (quickOpen) return
         event.preventDefault()
@@ -816,7 +846,14 @@ export function App() {
   })
 
   useNativeCommandListener((command) => {
-    if (shortcutBlocked() || activeTab?.isComposing || preferencesOpen || session.closePending)
+    if (
+      shortcutBlocked() ||
+      activeTab?.isComposing ||
+      preferencesOpen ||
+      session.closePending ||
+      fileChoosing.current ||
+      quickChoosing.current
+    )
       return
     switch (command) {
       case 'quick-open':
