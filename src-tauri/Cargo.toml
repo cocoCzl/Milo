@@ -14,7 +14,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 default = []
 diagnostics = []
 native-test = []
-instance-test = []
+instance-test = ["tauri/unstable"]
 
 [[example]]
 name = "windows_instance_probe"

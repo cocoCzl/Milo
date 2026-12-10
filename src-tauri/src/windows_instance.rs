@@ -128,7 +128,13 @@ fn enqueue(
 }
 
 pub fn show_main(app: &tauri::AppHandle) {
-    if let Some(window) = app.get_window("main") {
+    // Production uses the stable WebviewWindow API. Only the explicit native
+    // probe feature enables Tauri's non-WebView window builder/lookup.
+    #[cfg(feature = "instance-test")]
+    let window = app.get_window("main");
+    #[cfg(not(feature = "instance-test"))]
+    let window = app.get_webview_window("main");
+    if let Some(window) = window {
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();

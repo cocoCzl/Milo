@@ -30,6 +30,8 @@ Windows 原生协调器记录激活代次；关闭提交前发现新激活或未
 
 Windows 原生结果由对应 SHA 的 CI 实际执行结果决定，不能用 macOS 本机通过或探针源代码存在代替。日志／JSON 由 CI `windows-instance-native` artifact 保留；前端回归仍由 `browser-regression` artifact 保留。原生探针失败时保留结果，只有明确错误修复后才重新验证，不重跑直到变绿。
 
+探针 feature 单独启用 `tauri/unstable`，仅用于创建无 WebView 的原生测试窗口；普通产品构建不启用该 feature，显示／恢复窗口使用稳定的 WebviewWindow API。它不增加另一套产品窗口实现。
+
 ## 仍需 Windows 实机验证
 
 - 实际 WebView 完整启动／设置恢复较慢时连续打开、多文件和脏标签复用；真实关闭确认中收到请求的保存／放弃／取消，以及退出边界交错。
