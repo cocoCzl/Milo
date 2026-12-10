@@ -84,6 +84,7 @@ jobs:
         with:
           name: windows-save-native
           path: ${{ runner.temp }}/milo-windows-save
+          include-hidden-files: true
 
   verify:
     name: Verify macOS build

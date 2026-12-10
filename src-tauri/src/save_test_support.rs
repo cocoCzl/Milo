@@ -45,6 +45,9 @@ impl Drop for Fixture {
             return;
         }
         #[cfg(windows)]
+        // Windows toggles the readonly attribute; this function is never
+        // compiled on Unix, where set_readonly(false) broadens mode bits.
+        #[allow(clippy::permissions_set_readonly_false)]
         fn clear_readonly(path: &Path) {
             for item in fs::read_dir(path).unwrap() {
                 let item = item.unwrap();

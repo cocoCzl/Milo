@@ -206,14 +206,14 @@ mod tests {
         let fixture = crate::save_test_support::Fixture::new("html-native-failures");
         let path = fixture.directory.join("只读 HTML #%25.html");
         fs::write(&path, b"<!doctype html>original").unwrap();
-        let mut permissions = fs::metadata(&path).unwrap().permissions();
+        let original_permissions = fs::metadata(&path).unwrap().permissions();
+        let mut permissions = original_permissions.clone();
         permissions.set_readonly(true);
         fs::set_permissions(&path, permissions.clone()).unwrap();
         let readonly_error = super::write_html(path.clone(), "<!doctype html>new").unwrap_err();
         assert_eq!(fs::read(&path).unwrap(), b"<!doctype html>original");
         assert!(crate::save_test_support::temporary_files(&fixture.directory).is_empty());
-        permissions.set_readonly(false);
-        fs::set_permissions(&path, permissions).unwrap();
+        fs::set_permissions(&path, original_permissions).unwrap();
         let blocker = OpenOptions::new()
             .read(true)
             .share_mode(0x1 | 0x2)
