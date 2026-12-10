@@ -423,8 +423,11 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
   )
 
   const openDocumentAtPath = useCallback(
-    async (path: string, options?: { signal?: AbortSignal; reportError?: boolean }) => {
-      const cancelled = () => options?.signal?.aborted === true
+    async (
+      path: string,
+      options?: { signal?: AbortSignal; reportError?: boolean; shouldDefer?: () => boolean },
+    ) => {
+      const cancelled = () => options?.signal?.aborted === true || options?.shouldDefer?.() === true
       if (cancelled()) return false
       if (options?.reportError !== false) setOpenError(null)
       const existingTab = tabsRef.current.find((tab) => tab.document.path === path)
@@ -482,6 +485,19 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
     const path = await pickMarkdownFile()
     if (path) await openDocumentAtPath(path)
   }, [openDocumentAtPath])
+
+  const openNativeDocumentAtPath = useCallback(
+    async (path: string) => {
+      const closing = () => Boolean(closeAllRef.current || closingRef.current !== null)
+      if (closing()) return 'deferred' as const
+      let deferred = false
+      const opened = await openDocumentAtPath(path, {
+        shouldDefer: () => (deferred ||= closing()),
+      })
+      return deferred || closing() ? ('deferred' as const) : opened
+    },
+    [openDocumentAtPath],
+  )
 
   const restoreStartupSession = useCallback(
     async (startupSession: StartupSession, launchPath: string | null = null) => {
@@ -1658,6 +1674,7 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
     openError,
     openDocument,
     openDocumentAtPath,
+    openNativeDocumentAtPath,
     captureDocument,
     overwriteExternalChange,
     pasteImage,

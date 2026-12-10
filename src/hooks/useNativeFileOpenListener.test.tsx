@@ -7,7 +7,7 @@ vi.mock('@tauri-apps/api/core', () => ({ isTauri: mocks.isTauri, invoke: mocks.i
 vi.mock('@tauri-apps/api/event', () => ({ listen: mocks.listen }))
 import { useNativeFileOpenListener } from './useNativeFileOpenListener'
 
-type Request = { id: number; path: string }
+type Request = { id: number; path: string; error?: string }
 function deferred<T>() {
   let resolve!: (value: T) => void
   const promise = new Promise<T>((done) => {
@@ -174,5 +174,42 @@ describe('retained native file-open queue', () => {
     mocks.isTauri.mockReturnValue(false)
     renderHook(() => useNativeFileOpenListener(vi.fn()))
     expect(mocks.listen).not.toHaveBeenCalled()
+  })
+
+  it('keeps requests unacknowledged when close protection defers opening, then drains after cancellation', async () => {
+    queue = [
+      { id: 1, path: '/unsaved.md' },
+      { id: 2, path: '/second.md' },
+    ]
+    const open = vi.fn().mockResolvedValueOnce('deferred').mockResolvedValue(true)
+    const hook = renderHook(({ ready }) => useNativeFileOpenListener(open, ready), {
+      initialProps: { ready: true },
+    })
+    await waitFor(() => expect(open).toHaveBeenCalledOnce())
+    expect(queue).toHaveLength(2)
+    expect(mocks.invoke).not.toHaveBeenCalledWith(
+      'acknowledge_markdown_open_request',
+      expect.anything(),
+    )
+    hook.rerender({ ready: false })
+    act(() => wake())
+    expect(open).toHaveBeenCalledOnce()
+    hook.rerender({ ready: true })
+    await waitFor(() => expect(queue).toEqual([]))
+    expect(open.mock.calls).toEqual([['/unsaved.md'], ['/unsaved.md'], ['/second.md']])
+  })
+
+  it('surfaces unsupported or missing launch paths and consumes them without blocking valid files', async () => {
+    queue = [
+      { id: 1, path: '--unsupported', error: 'Unsupported launch option.' },
+      { id: 2, path: '/missing.md', error: 'File not found.' },
+      { id: 3, path: '/valid.md' },
+    ]
+    const open = vi.fn().mockResolvedValue(true)
+    const hook = renderHook(() => useNativeFileOpenListener(open))
+    await waitFor(() => expect(queue).toEqual([]))
+    expect(open).toHaveBeenCalledExactlyOnceWith('/valid.md')
+    expect(hook.result.current).toContain('--unsupported: Unsupported launch option.')
+    expect(hook.result.current).toContain('/missing.md: File not found.')
   })
 })

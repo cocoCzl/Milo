@@ -2,7 +2,7 @@ import { invoke, isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { useEffect, useRef, useState } from 'react'
 
-type OpenRequest = { id: number; path: string }
+type OpenRequest = { id: number; path: string; error?: string }
 
 export function useNativeFileOpenListener(onOpenPath: (path: string) => unknown, ready = true) {
   const onOpenPathRef = useRef(onOpenPath)
@@ -20,18 +20,22 @@ export function useNativeFileOpenListener(onOpenPath: (path: string) => unknown,
       if (running || stopped) return
       running = true
       try {
+        const inputErrors: string[] = []
         while (requested && !stopped) {
           requested = false
           const requests = await invoke<OpenRequest[]>('pending_markdown_open_requests')
           for (const request of requests) {
             if (stopped) return
-            await onOpenPathRef.current(request.path)
+            if (request.error) {
+              inputErrors.push(`${request.path}: ${request.error}`)
+              setError(inputErrors.join('\n'))
+            } else if ((await onOpenPathRef.current(request.path)) === 'deferred') return
             if (stopped) return
             // A visible read error is also consumed, so later files can open.
             await invoke('acknowledge_markdown_open_request', { id: request.id })
           }
         }
-        if (!stopped) setError(null)
+        if (!stopped) setError(inputErrors.length ? inputErrors.join('\n') : null)
       } catch (reason) {
         if (!stopped) setError(`Could not receive file-open requests: ${String(reason)}`)
       } finally {

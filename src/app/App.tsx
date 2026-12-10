@@ -146,7 +146,7 @@ export function App() {
       captureDocument,
     ],
   )
-  const { openDocumentAtPath, restoreStartupSession } = session
+  const { restoreStartupSession } = session
   const closeSessionRef = useRef(session)
   const flushSettingsRef = useRef(flushSettings)
   closeSessionRef.current = session
@@ -851,7 +851,10 @@ export function App() {
     }
   })
 
-  const nativeOpenError = useNativeFileOpenListener(openDocumentAtPath, startupSessionRestored)
+  const nativeOpenError = useNativeFileOpenListener(
+    session.openNativeDocumentAtPath,
+    startupSessionRestored && !session.closePending && session.closingTabId === null,
+  )
 
   useEffect(() => {
     const handleZoomShortcut = (event: KeyboardEvent) => {

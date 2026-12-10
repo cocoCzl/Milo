@@ -1740,6 +1740,93 @@ describe('useDocumentSession', () => {
     expect(session.result.current.activeTabId).toBe(fileTab.id)
   })
 
+  it('reuses a dirty native-open tab without reading or replacing unsaved content, and keeps other files independent', async () => {
+    const session = renderHook(() => useDocumentSession())
+    await act(async () => {
+      await session.result.current.openNativeDocumentAtPath(path)
+    })
+    const originalId = session.result.current.activeTabId!
+    act(() =>
+      session.result.current.updateMarkdown(
+        originFor(session, originalId),
+        '# unsaved native-open content',
+      ),
+    )
+    const reads = mocks.recoverAndReadMarkdownFile.mock.calls.length
+    await act(async () => {
+      await session.result.current.openNativeDocumentAtPath(path)
+    })
+    expect(session.result.current.activeTabId).toBe(originalId)
+    expect(session.result.current.document.markdown).toBe('# unsaved native-open content')
+    expect(session.result.current.document.isDirty).toBe(true)
+    expect(mocks.recoverAndReadMarkdownFile).toHaveBeenCalledTimes(reads)
+    mocks.recoverAndReadMarkdownFile.mockResolvedValueOnce({
+      path: '/tmp/second.md',
+      markdown: '# second',
+      lineEnding: 'lf',
+      hasBom: false,
+    })
+    await act(async () => {
+      await session.result.current.openNativeDocumentAtPath('/tmp/second.md')
+    })
+    expect(session.result.current.tabs).toHaveLength(2)
+    expect(
+      session.result.current.tabs.find((tab) => tab.id === originalId)!.document.markdown,
+    ).toBe('# unsaved native-open content')
+    expect(session.result.current.document.markdown).toBe('# second')
+  })
+
+  it('defers native opens during a decision and cancels a pending read if close starts before publication', async () => {
+    const session = renderHook(() => useDocumentSession())
+    act(() => {
+      session.result.current.createNewDocument()
+    })
+    act(() =>
+      session.result.current.updateMarkdown(
+        originFor(session, session.result.current.activeTabId!),
+        '# keep this unsaved document',
+      ),
+    )
+    let resolveRead!: (file: {
+      path: string
+      markdown: string
+      lineEnding: 'lf'
+      hasBom: boolean
+    }) => void
+    mocks.recoverAndReadMarkdownFile.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveRead = resolve
+        }),
+    )
+    let opening!: Promise<boolean | 'deferred'>
+    act(() => {
+      opening = session.result.current.openNativeDocumentAtPath(path)
+    })
+    const complete = vi.fn().mockResolvedValue(undefined)
+    act(() => {
+      session.result.current.requestCloseAll(complete)
+    })
+    await act(async () => {
+      resolveRead({ path, markdown: '# disk', lineEnding: 'lf', hasBom: false })
+      expect(await opening).toBe('deferred')
+    })
+    expect(session.result.current.tabs).toHaveLength(1)
+    expect(session.result.current.document.markdown).toBe('# keep this unsaved document')
+    await act(async () => {
+      expect(await session.result.current.openNativeDocumentAtPath('/tmp/later.md')).toBe(
+        'deferred',
+      )
+    })
+    expect(complete).not.toHaveBeenCalled()
+    act(() => session.result.current.cancelCloseTab())
+    await act(async () => {
+      expect(await session.result.current.openNativeDocumentAtPath(path)).toBe(true)
+    })
+    expect(session.result.current.tabs).toHaveLength(2)
+    expect(session.result.current.tabs[0].document.markdown).toBe('# keep this unsaved document')
+  })
+
   it('opens a saved file into an empty workspace without creating an untitled tab', async () => {
     mocks.readMarkdownFile.mockImplementation(async (requestedPath) => ({
       path: requestedPath,
