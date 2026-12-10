@@ -15,7 +15,7 @@ npm run tauri -- build --config src-tauri/tauri.windows.conf.json --target x86_6
 
 没有 `--debug`、`instance-test`、`diagnostics` 或 `native-test`；构建脚本额外检查实际 Cargo 产品 fingerprint。安装验收在另一个全新 Windows runner 下载该安装包进行，不启动原生探针。普通双平台 CI 继续独立执行。该 workflow 只有 contents:read，没有发布权限、标签触发或 Release 上传步骤；不调用现有 release workflow。
 
-构建脚本保留源码 SHA、完整命令、CLI/Rust 版本、普通应用/安装器的版本资源、PE 架构、图标、签名状态、字节大小和 SHA-256、实际生成的 NSIS 脚本及许可证。NSIS 的安装器引擎本身可为 x86，**安装的应用必须是 AMD64 (0x8664)**；不能仅凭安装器 PE 头推断应用架构。
+构建脚本保留源码 SHA、完整命令、CLI/Rust 版本、普通应用/安装器的版本资源、PE 架构、图标、签名状态、字节大小和 SHA-256、实际生成的 NSIS 脚本及许可证。普通 Release 应用必须为 GUI 子系统，避免附带控制台。锁定 Tauri 打包器临时将普通 exe 的唯一 `__TAURI_BUNDLE_TYPE_VAR_UNK` 标记改为 `NSS` 放入安装器，再还原构建目录 exe；因此脚本用 runner 现有 7-Zip 提取真实包内应用，逐字节哈希核对它与普通构建仅有该标记差异，安装后哈希必须等于实际包内应用，不能拿还原后的 exe 哈希误报。NSIS 的安装器引擎本身可为 x86，**安装的应用必须是 AMD64 (0x8664)**；不能仅凭安装器 PE 头推断应用架构。
 
 ## 文件关联：候选而不是默认编辑器
 

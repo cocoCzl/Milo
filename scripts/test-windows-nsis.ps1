@@ -55,7 +55,9 @@ function Check-ProtectedState {
 
 function Check-Installed([string] $Stage) {
     $exe = Join-Path $install 'milo.exe'
-    Assert-Check ((Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant() -eq $build.application.sha256) 'Installed application differs from ordinary Release product'
+    $installedHash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+    $observations.Add([ordered]@{ stage = "$Stage-payload-hash"; installedSha256 = $installedHash; expectedPayloadSha256 = $build.application.sha256 })
+    Assert-Check ($installedHash -eq $build.application.sha256) 'Installed application differs from audited ordinary Release NSIS payload'
     $key = $registry.OpenSubKey($commandKey)
     try { $command = $key.GetValue('') } finally { if ($key) { $key.Dispose() } }
     Assert-Check ($command -ceq ('"' + $exe + '" "%1"')) 'Association command is missing or incorrectly quoted'
