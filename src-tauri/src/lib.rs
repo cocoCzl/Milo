@@ -3,6 +3,10 @@ mod document_export;
 mod draft_recovery;
 mod file_open;
 mod file_system;
+#[cfg(all(target_os = "windows", feature = "instance-test"))]
+mod instance_probe;
+#[cfg(any(target_os = "windows", test))]
+mod launch_arguments;
 #[cfg(target_os = "macos")]
 mod macos_commands;
 #[cfg(target_os = "macos")]
@@ -14,6 +18,8 @@ mod native_menu;
 mod native_test;
 mod open_profile;
 mod settings;
+#[cfg(target_os = "windows")]
+mod windows_instance;
 
 use tauri::{Emitter, Manager};
 
@@ -24,10 +30,29 @@ struct CloseState {
     pending: Option<String>,
     approved_exit: bool,
     frontend_ready: bool,
+    #[cfg(any(target_os = "windows", test))]
+    activation_generation: u64,
+    #[cfg(any(target_os = "windows", test))]
+    close_generation: u64,
+    #[cfg(any(target_os = "windows", test))]
+    exit_interrupted: bool,
     #[cfg(feature = "diagnostics")]
     trace_sequence: u64,
     #[cfg(feature = "diagnostics")]
     trace_id: String,
+}
+
+#[cfg(any(target_os = "windows", test))]
+impl CloseState {
+    fn receive_activation(&mut self) {
+        self.activation_generation += 1;
+        self.exit_interrupted |= self.approved_exit;
+        self.approved_exit = false;
+    }
+
+    fn open_requests_block_close(&self, queue: &file_open::OpenQueue) -> bool {
+        self.activation_generation != self.close_generation || queue.has_pending()
+    }
 }
 
 fn request_close(app: &tauri::AppHandle, kind: &str, source: &str) {
@@ -51,6 +76,10 @@ fn request_close(app: &tauri::AppHandle, kind: &str, source: &str) {
         "closeId": close_trace_id(&state)}),
     );
     state.pending = Some(kind.to_owned());
+    #[cfg(target_os = "windows")]
+    {
+        state.close_generation = state.activation_generation;
+    }
     if state.frontend_ready {
         emit_close(app, &state, kind);
     }
@@ -120,6 +149,10 @@ fn complete_close(app: tauri::AppHandle, kind: String) -> Result<(), String> {
     if state.pending.as_deref() != Some(kind.as_str()) {
         return Err("No matching close request.".into());
     }
+    #[cfg(target_os = "windows")]
+    if state.open_requests_block_close(&app.state::<file_open::OpenQueue>()) {
+        return Err("A launch request arrived while closing. Close was cancelled; review the opened files before closing again.".into());
+    }
     #[cfg(feature = "diagnostics")]
     let _ = open_profile::record(
         &app,
@@ -144,9 +177,12 @@ struct LaunchMarkdownFile(Option<String>);
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     open_profile::start_process_clock();
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .manage(CloseCoordinator::default())
-        .manage(file_open::OpenQueue::default())
+        .manage(file_open::OpenQueue::default());
+    #[cfg(target_os = "windows")]
+    let builder = windows_instance::configure(builder);
+    let app = builder
         .on_window_event(|window, event| {
             if window.label() == "main" {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -160,6 +196,8 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
         .setup(move |app| {
+            #[cfg(target_os = "windows")]
+            windows_instance::enqueue_initial(app.handle());
             #[cfg(feature = "diagnostics")]
             {
                 let handle = app.handle().clone();
@@ -214,6 +252,11 @@ pub fn run() {
 
     app.run(|app, event| {
         if let tauri::RunEvent::ExitRequested { ref api, .. } = event {
+            #[cfg(target_os = "windows")]
+            if windows_instance::prevent_exit(app) {
+                api.prevent_exit();
+                return;
+            }
             if !app
                 .state::<CloseCoordinator>()
                 .0
@@ -255,9 +298,18 @@ fn initial_launch_markdown_file(file: tauri::State<'_, LaunchMarkdownFile>) -> O
 }
 
 fn launch_markdown_file() -> Option<String> {
-    launch_markdown_file_from_arguments(std::env::args().skip(1))
+    // Windows initial arguments use the retained multi-file queue instead.
+    #[cfg(target_os = "windows")]
+    {
+        None
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        launch_markdown_file_from_arguments(std::env::args().skip(1))
+    }
 }
 
+#[cfg(any(not(target_os = "windows"), test))]
 fn launch_markdown_file_from_arguments(
     arguments: impl IntoIterator<Item = String>,
 ) -> Option<String> {
@@ -291,6 +343,27 @@ fn markdown_path_from_file_url(url: &tauri::Url) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{launch_markdown_file_from_arguments, markdown_path_from_file_url};
+
+    #[test]
+    fn windows_activations_invalidate_old_close_approval_and_keep_queued_files() {
+        let mut state = super::CloseState {
+            approved_exit: true,
+            ..Default::default()
+        };
+        let queue = super::file_open::OpenQueue::default();
+        state.receive_activation();
+        assert!(!state.approved_exit);
+        assert!(state.exit_interrupted);
+        assert!(state.open_requests_block_close(&queue));
+        state.close_generation = state.activation_generation;
+        assert!(!state.open_requests_block_close(&queue));
+        queue.enqueue("a.md".into());
+        assert!(state.open_requests_block_close(&queue));
+        queue.acknowledge(queue.pending()[0].id);
+        assert!(!state.open_requests_block_close(&queue));
+        state.receive_activation(); // No-file activation also invalidates close.
+        assert!(state.open_requests_block_close(&queue));
+    }
 
     #[test]
     fn accepts_markdown_launch_arguments_case_insensitively() {
@@ -327,4 +400,10 @@ mod tests {
         );
         assert_eq!(markdown_path_from_file_url(&remote_url), None);
     }
+}
+
+#[cfg(all(target_os = "windows", feature = "instance-test"))]
+#[doc(hidden)]
+pub fn run_windows_instance_probe() {
+    instance_probe::run();
 }

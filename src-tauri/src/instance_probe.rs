@@ -1,0 +1,135 @@
+//! Explicit instance-test build only: no WebView, user settings, editor or saves.
+//! Real Tauri event loop/window and production Single Instance/OpenQueue adapter.
+use crate::{file_open::OpenQueue, windows_instance, CloseCoordinator};
+use std::{
+    fs,
+    path::PathBuf,
+    time::{Duration, Instant},
+};
+use tauri::Manager;
+
+pub fn run() {
+    let directory =
+        PathBuf::from(std::env::var_os("MILO_INSTANCE_PROBE_DIR").expect("probe directory"));
+    assert!(directory.is_absolute());
+    let mut context = tauri::generate_context!();
+    context.config_mut().identifier =
+        std::env::var("MILO_INSTANCE_PROBE_ID").expect("isolated probe identifier");
+    assert!(context
+        .config()
+        .identifier
+        .starts_with("io.github.milo.instance-probe-"));
+    context.config_mut().app.windows.clear();
+    let app = windows_instance::configure(
+        tauri::Builder::default()
+            .manage(CloseCoordinator::default())
+            .manage(OpenQueue::default()),
+    )
+    .setup(|app| {
+        tauri::WindowBuilder::new(app, "main")
+            .title("Milo synthetic instance probe")
+            .visible(false)
+            .build()?;
+        windows_instance::enqueue_initial(app.handle());
+        Ok(())
+    })
+    .build(context)
+    .expect("build native instance probe");
+    app.run(move |app, event| {
+        if let tauri::RunEvent::ExitRequested { ref api, .. } = event {
+            if windows_instance::prevent_exit(app) {
+                api.prevent_exit();
+            }
+        }
+        if matches!(event, tauri::RunEvent::Ready) {
+            publish(app, &directory, 0, None);
+            let app = app.clone();
+            let directory = directory.clone();
+            std::thread::spawn(move || {
+                let started = Instant::now();
+                let mut previous = 0;
+                while started.elapsed() < Duration::from_secs(120) {
+                    let command = fs::read(directory.join("command.json"))
+                        .ok()
+                        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
+                    if let Some(command) = command {
+                        let id = command["id"].as_u64().unwrap();
+                        if id > previous {
+                            previous = id;
+                            let handle = app.clone();
+                            let directory = directory.clone();
+                            app.run_on_main_thread(move || {
+                                let window = handle.get_window("main").unwrap();
+                                let action = command["action"].as_str().unwrap();
+                                let mut close_result = None;
+                                match action {
+                                    "snapshot" => {}
+                                    "hide" => window.hide().unwrap(),
+                                    "minimize" => {
+                                        window.show().unwrap();
+                                        window.minimize().unwrap();
+                                    }
+                                    "ack" => handle
+                                        .state::<OpenQueue>()
+                                        .acknowledge(command["requestId"].as_u64().unwrap()),
+                                    "begin-close" => {
+                                        crate::request_close(&handle, "quit", "instance-probe")
+                                    }
+                                    "complete-close" => {
+                                        close_result = Some(
+                                            crate::complete_close(handle.clone(), "quit".into())
+                                                .err()
+                                                .unwrap_or_else(|| "approved".into()),
+                                        );
+                                    }
+                                    "cancel-close" => {
+                                        crate::cancel_close(handle.state::<CloseCoordinator>())
+                                    }
+                                    "shutdown" => {
+                                        assert!(!handle.state::<OpenQueue>().has_pending());
+                                    }
+                                    _ => panic!("unknown probe action"),
+                                }
+                                publish(&handle, &directory, id, close_result);
+                                if action == "shutdown" {
+                                    crate::request_close(&handle, "quit", "probe-shutdown");
+                                    crate::complete_close(handle.clone(), "quit".into()).unwrap();
+                                }
+                            })
+                            .unwrap();
+                        }
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                let _ = fs::write(
+                    directory.join("timeout"),
+                    "Native probe exceeded 120 seconds.",
+                );
+                app.exit(3);
+            });
+        }
+    });
+}
+
+fn publish(
+    app: &tauri::AppHandle,
+    directory: &std::path::Path,
+    command: u64,
+    close_result: Option<String>,
+) {
+    let window = app.get_window("main").unwrap();
+    let close = app.state::<CloseCoordinator>();
+    let close = close.0.lock().unwrap();
+    let snapshot = serde_json::json!({
+        "pid": std::process::id(), "command": command,
+        "requests": app.state::<OpenQueue>().pending(),
+        "visible": window.is_visible().unwrap(), "minimized": window.is_minimized().unwrap(),
+        "activationGeneration": close.activation_generation, "pendingClose": close.pending,
+        "closeResult": close_result,
+    });
+    fs::write(
+        directory.join("state.json"),
+        serde_json::to_vec_pretty(&snapshot).unwrap(),
+    )
+    .unwrap();
+}
