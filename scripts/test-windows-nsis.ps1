@@ -22,6 +22,21 @@ $progId = 'io.github.milo.editor.Markdown'
 $commandKey = "Software\Classes\$progId\shell\open\command"
 $uninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\Milo'
 $registry = [Microsoft.Win32.Registry]::CurrentUser
+Add-Type @'
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+public static class MiloInstallerUi {
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern IntPtr GetMenu(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern IntPtr GetSubMenu(IntPtr menu, int index);
+    [DllImport("user32.dll")] public static extern int GetMenuItemCount(IntPtr menu);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetMenuString(IntPtr menu, uint item, StringBuilder text, int max, uint flags);
+    [DllImport("user32.dll")] public static extern uint GetMenuItemID(IntPtr menu, int index);
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, UIntPtr wParam, IntPtr lParam);
+}
+'@
+
 Assert-Check ($null -eq $registry.OpenSubKey("Software\Classes\$progId")) 'Refuse to touch existing Milo ProgID'
 New-Item -ItemType Directory $root | Out-Null
 [IO.File]::WriteAllText($document, "# Synthetic NSIS test`r`n`r`n仅合成文件。 #%`r`n", [Text.UTF8Encoding]::new($true))
@@ -30,7 +45,7 @@ $observations = [Collections.Generic.List[object]]::new()
 $defaults = @{}
 $userChoices = @{}
 $process = $null
-$report = [ordered]@{ sourceSha = $build.sourceSha; version = $build.version; installerSha256 = $build.installer.sha256; passed = $false; observations = $observations; limitations = @('Same-version reinstall only; no cross-version upgrade acceptance', 'Native window/WebView startup and clean close are not full editing GUI acceptance', 'Existing runner WebView2 does not test missing-runtime download or offline deployment', 'Unsigned; SmartScreen trust and interactive installer pages need real desktop validation') }
+$report = [ordered]@{ sourceSha = $build.sourceSha; version = $build.version; installerSha256 = $build.installer.sha256; passed = $false; observations = $observations; limitations = @('Same-version reinstall only; no cross-version upgrade acceptance', 'Native window/WebView startup, hide/restore and menu quit are not full editing GUI acceptance', 'Existing runner WebView2 does not test missing-runtime download or offline deployment', 'Unsigned; SmartScreen trust and interactive installer pages need real desktop validation') }
 
 function Snapshot-Values([string] $Key) {
     $keyObject = $registry.OpenSubKey($Key)
@@ -135,8 +150,36 @@ try {
         try { $graphics.CopyFromScreen([int]$bounds.X, [int]$bounds.Y, 0, 0, $bitmap.Size); $bitmap.Save("$Output/installed-window.png") } finally { $graphics.Dispose(); $bitmap.Dispose() }
     } catch { $report.optionalGuiEvidenceError = $_.Exception.Message }
     Assert-Check ($process.CloseMainWindow()) 'Could not request normal window close'
-    Wait-Observed { $process.HasExited } 'normal clean close via product frontend' 45
-    $observations.Add([ordered]@{ stage = 'normal-close'; exitCode = $process.ExitCode })
+    # Product complete_close("window") intentionally hides; it does not quit.
+    Wait-Observed { -not [MiloInstallerUi]::IsWindowVisible($handle) } 'normal window-close hides installed product' 45
+    Assert-Check (-not $process.HasExited) 'Window close unexpectedly terminated the resident app'
+    $observations.Add([ordered]@{ stage = 'normal-window-close'; hidden = $true; resident = $true })
+    $activate = [Diagnostics.ProcessStartInfo]::new((Join-Path $install 'milo.exe'))
+    $activate.UseShellExecute = $false
+    $second = [Diagnostics.Process]::Start($activate)
+    Assert-Check ($second.WaitForExit(30000)) 'Ordinary installed second process did not exit'
+    Assert-Check ($second.ExitCode -eq 0) 'Ordinary installed second process failed'
+    Wait-Observed { [MiloInstallerUi]::IsWindowVisible($handle) } 'duplicate startup restores original main window' 30
+    $observations.Add([ordered]@{ stage = 'ordinary-installed-repeat-launch'; originalPid = $process.Id; secondaryPid = $second.Id; secondaryExitCode = $second.ExitCode; originalWindowRestored = $true })
+    # Invoke the real native Quit menu with WM_COMMAND. No custom product IPC,
+    # diagnostic feature or probe; this goes through normal exit protection.
+    $menu = [MiloInstallerUi]::GetSubMenu([MiloInstallerUi]::GetMenu($handle), 0)
+    Assert-Check ($menu -ne [IntPtr]::Zero) 'Installed native Milo menu not found'
+    $quitId = [uint32]::MaxValue
+    $quitLabel = ''
+    for ($index = 0; $index -lt [MiloInstallerUi]::GetMenuItemCount($menu); $index++) {
+        $text = [Text.StringBuilder]::new(256)
+        [void][MiloInstallerUi]::GetMenuString($menu, $index, $text, $text.Capacity, 0x400)
+        if ($text.ToString() -match 'Quit Milo|退出 Milo') {
+            $quitId = [MiloInstallerUi]::GetMenuItemID($menu, $index)
+            $quitLabel = $text.ToString()
+            break
+        }
+    }
+    Assert-Check ($quitId -ne [uint32]::MaxValue) 'Actual Quit Milo menu action not found'
+    Assert-Check ([MiloInstallerUi]::PostMessage($handle, 0x111, [UIntPtr]::new($quitId), [IntPtr]::Zero)) 'Could not invoke installed Quit menu'
+    Wait-Observed { $process.HasExited } 'normal native-menu quit via product frontend' 45
+    $observations.Add([ordered]@{ stage = 'normal-menu-quit'; label = $quitLabel; exitCode = $process.ExitCode })
     Assert-Check ($process.ExitCode -eq 0) 'Installed product exited with error'
     Run-Installer $installer "/S /D=$install" 'same-version-reinstall'
     Check-Installed 'same-version-reinstall-inspection'
