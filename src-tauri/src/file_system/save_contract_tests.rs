@@ -176,7 +176,7 @@ fn rejects_external_change_between_frontend_preflight_and_product_write() {
 }
 
 #[cfg(windows)]
-thread_local! { static EXTERNAL_BYTES: std::cell::RefCell<Option<Vec<u8>>> = std::cell::RefCell::new(None); }
+thread_local! { static EXTERNAL_BYTES: std::cell::RefCell<Option<Vec<u8>>> = const { std::cell::RefCell::new(None) }; }
 
 #[cfg(windows)]
 pub(super) fn apply_external_interference(destination: &Path) {
