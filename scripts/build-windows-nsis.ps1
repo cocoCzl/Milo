@@ -31,7 +31,10 @@ Assert-Check ($script -match '!define BUNDLEID "io.github.milo.editor"') 'NSIS a
 Assert-Check ($script -notmatch '!insertmacro APP_ASSOCIATE "') 'Installer would replace default extension association'
 Assert-Check ($script -match 'MUI_PAGE_LICENSE') 'License page missing'
 Assert-Check ((Get-Content "$release/nsis/x64/license_file" -Raw) -ceq (Get-Content LICENSE -Raw)) 'Packaged license differs from repository GPLv3 license'
-$fingerprints = @(Get-ChildItem "$release/.fingerprint/milo-*/lib-milo_lib.json")
+# Cargo internals can be hidden on Windows or live in a separate build-dir.
+# Discover the actual fresh product fingerprint; never infer enabled features.
+$fingerprints = @(Get-ChildItem 'src-tauri/target' -Recurse -Force -Filter lib-milo_lib.json)
+@($fingerprints | Select-Object FullName, Attributes) | ConvertTo-Json | Set-Content "$Output/cargo-fingerprint-paths.json" -Encoding utf8
 Assert-Check ($fingerprints.Count -eq 1) 'Expected one ordinary library build fingerprint in fresh build job'
 $features = Get-Content $fingerprints[0] -Raw | ConvertFrom-Json
 Assert-Check ($features.features -notmatch 'instance-test|diagnostics|native-test') 'Test/diagnostic features entered the product'
