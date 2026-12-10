@@ -260,3 +260,16 @@ it('counts literal Unicode case matches and refreshes results without taking que
   fireEvent.input(field, { target: { value: '中文' } })
   expect(view.getByRole('status')).toHaveTextContent('1 / 1')
 })
+
+it.each(['metaKey', 'ctrlKey'] as const)(
+  'does not steal Focus Mode or Alt-modified Find from Source (%s)',
+  (modifier) => {
+    const view = render(<SourceEditor {...sourceProps} />)
+    for (const flags of [{ shiftKey: true }, { altKey: true }, { repeat: true }]) {
+      fireEvent.keyDown(window, { key: 'f', [modifier]: true, ...flags })
+      expect(view.queryByRole('textbox', { name: 'Find' })).not.toBeInTheDocument()
+    }
+    fireEvent.keyDown(window, { key: 'f', [modifier]: true })
+    expect(view.getByRole('textbox', { name: 'Find' })).toHaveFocus()
+  },
+)

@@ -140,6 +140,9 @@ export function SourceEditor({
       if (
         (event.metaKey || event.ctrlKey) &&
         event.key.toLowerCase() === 'f' &&
+        !event.shiftKey &&
+        !event.altKey &&
+        !event.repeat &&
         !event.isComposing &&
         !composing.current &&
         !pending.current
