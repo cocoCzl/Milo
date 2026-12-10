@@ -113,6 +113,17 @@ it('explains known permission failures in Chinese while preserving original diag
   expect(screen.getByText('保留的正文')).toBeVisible()
 })
 
+it('shows the captured Windows replacement error with retained content and explicit recovery actions', () => {
+  const error = 'Could not replace Markdown file safely: Access is denied. (os error 5)'
+  const { actions } = setup({ saveError: error, errorSource: 'save' })
+  expect(screen.getByRole('alert')).toHaveTextContent(error)
+  expect(screen.getByRole('alert')).toHaveTextContent(copy.saveChangesRetained)
+  expect(screen.getByRole('button', { name: copy.tryAgain })).toBeVisible()
+  expect(screen.getByRole('button', { name: copy.saveAs })).toBeVisible()
+  expect(screen.getByText('保留的正文')).toBeVisible()
+  expect(actions.retrySave).not.toHaveBeenCalled()
+})
+
 it('docks recovery outside the scrolling editor while preserving original-tab actions', () => {
   const footer = document.createElement('div')
   document.body.append(footer)

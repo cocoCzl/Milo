@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   invoke: vi.fn(),
@@ -15,6 +15,8 @@ import {
   writeMarkdownFile,
   writeMarkdownFileSafely,
 } from './nativeMarkdownFile'
+
+afterEach(() => vi.restoreAllMocks())
 
 describe('ensureMarkdownExtension', () => {
   beforeEach(() => {
@@ -54,6 +56,38 @@ describe('ensureMarkdownExtension', () => {
       },
     )
   })
+
+  it('sends an exact Windows disk baseline without normalizing mixed newlines or BOM metadata', async () => {
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Win32')
+    const expected = {
+      path: 'C:\\中文 #%25.md',
+      markdown: 'before\r\nmixed\nlast\r',
+      lineEnding: 'crlf' as const,
+      hasBom: true,
+    }
+    const next = { ...expected, markdown: 'after\n' }
+    await writeMarkdownFile(next, expected)
+    expect(mocks.invoke).toHaveBeenCalledExactlyOnceWith('write_markdown_document', {
+      request: { ...next, expectedDisk: { markdown: expected.markdown, hasBom: true } },
+    })
+  })
+
+  it.each(['MacIntel', 'Linux x86_64'])(
+    'does not change the ordinary IPC payload on %s',
+    async (platform) => {
+      vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform)
+      const document = {
+        path: '/notes/a.md',
+        markdown: 'after\n',
+        lineEnding: 'lf' as const,
+        hasBom: false,
+      }
+      await writeMarkdownFile(document, { ...document, markdown: 'before\n' })
+      expect(mocks.invoke).toHaveBeenCalledExactlyOnceWith('write_markdown_document', {
+        request: document,
+      })
+    },
+  )
 
   it('recovers an ordinary macOS document before reading and sends its expected disk version to safe save', async () => {
     const expected = {

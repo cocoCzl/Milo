@@ -37,6 +37,10 @@ export function usesMacOSSafeSaveV2(): boolean {
   return macOSSafeSaveV2
 }
 
+export function usesWindowsSaveGuard(): boolean {
+  return typeof navigator !== 'undefined' && /Win/i.test(navigator.platform)
+}
+
 const markdownFilter = [{ name: 'Markdown', extensions: ['md', 'markdown'] }]
 
 export async function pickMarkdownFile(): Promise<string | null> {
@@ -84,9 +88,19 @@ export async function recoverAndReadMarkdownFile(
   return readMarkdownFile(path)
 }
 
-export async function writeMarkdownFile(document: MarkdownFile): Promise<MarkdownFile> {
+export async function writeMarkdownFile(
+  document: MarkdownFile,
+  expectedDisk: MarkdownFile | null = null,
+): Promise<MarkdownFile> {
+  const request =
+    usesWindowsSaveGuard() && expectedDisk
+      ? {
+          ...document,
+          expectedDisk: { markdown: expectedDisk.markdown, hasBom: expectedDisk.hasBom },
+        }
+      : document
   return measureRuntimeAsync('save-ipc', () =>
-    invoke<MarkdownFile>('write_markdown_document', { request: document }),
+    invoke<MarkdownFile>('write_markdown_document', { request }),
   )
 }
 

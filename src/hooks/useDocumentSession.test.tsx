@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   recoverAndReadMarkdownFile: vi.fn(),
   readMarkdownFile: vi.fn(),
   usesMacOSSafeSaveV2: vi.fn(),
+  usesWindowsSaveGuard: vi.fn(),
   watchMarkdownFile: vi.fn(),
   writeImageAsset: vi.fn(),
   writeMarkdownFile: vi.fn(),
@@ -22,6 +23,7 @@ vi.mock('../file-system/nativeMarkdownFile', () => ({
   recoverAndReadMarkdownFile: mocks.recoverAndReadMarkdownFile,
   readMarkdownFile: mocks.readMarkdownFile,
   usesMacOSSafeSaveV2: mocks.usesMacOSSafeSaveV2,
+  usesWindowsSaveGuard: mocks.usesWindowsSaveGuard,
   writeImageAsset: mocks.writeImageAsset,
   writeMarkdownFile: mocks.writeMarkdownFile,
   writeMarkdownFileSafely: mocks.writeMarkdownFileSafely,
@@ -65,6 +67,7 @@ describe('useDocumentSession', () => {
       mocks.readMarkdownFile(requestedPath),
     )
     mocks.usesMacOSSafeSaveV2.mockReturnValue(false)
+    mocks.usesWindowsSaveGuard.mockReturnValue(false)
     mocks.writeMarkdownFile.mockImplementation(async (document) => {
       fileOnDisk = document.markdown
       return { ...document }
@@ -852,6 +855,96 @@ describe('useDocumentSession', () => {
     )
     expect(mocks.writeMarkdownFile).not.toHaveBeenCalled()
     expect(session.result.current.document.isDirty).toBe(false)
+  })
+
+  it.each(['manual', 'autosave'])(
+    'passes the persisted Windows disk version for %s',
+    async (kind) => {
+      mocks.usesWindowsSaveGuard.mockReturnValue(true)
+      const session = await openSavedDocument()
+      if (kind === 'autosave') vi.useFakeTimers()
+      act(() => updateActive(session, '# Windows local\n'))
+      await act(async () => {
+        if (kind === 'autosave') await vi.advanceTimersByTimeAsync(1100)
+        else expect(await session.result.current.saveDocument()).toBe(true)
+      })
+      expect(mocks.writeMarkdownFile).toHaveBeenCalledWith(
+        { path, markdown: '# Windows local\n', lineEnding: 'lf', hasBom: false },
+        { path, markdown: '# Before\n', lineEnding: 'lf', hasBom: false },
+      )
+      expect(mocks.writeMarkdownFileSafely).not.toHaveBeenCalled()
+      expect(session.result.current.document.isDirty).toBe(false)
+    },
+  )
+
+  it('keeps Windows native conflicts dirty and refreshes the disk version for explicit overwrite', async () => {
+    mocks.usesWindowsSaveGuard.mockReturnValue(true)
+    const session = await openSavedDocument()
+    act(() => updateActive(session, '# Local\n'))
+    mocks.writeMarkdownFile.mockRejectedValueOnce(
+      new Error(
+        'Markdown external change conflict: disk bytes no longer match the session version.',
+      ),
+    )
+    await act(async () => {
+      expect(await session.result.current.saveDocument()).toBe(false)
+    })
+    expect(session.result.current.externalChange).toBe('pending')
+    expect(session.result.current.document.markdown).toBe('# Local\n')
+    expect(session.result.current.document.persistedMarkdown).toBe('# Before\n')
+    expect(session.result.current.document.isDirty).toBe(true)
+    expect(session.result.current.saveError).toBeNull()
+    fileOnDisk = '# External\n'
+    await act(async () => {
+      expect(await session.result.current.overwriteExternalChange()).toBe(true)
+    })
+    expect(mocks.writeMarkdownFile).toHaveBeenLastCalledWith(
+      { path, markdown: '# Local\n', lineEnding: 'lf', hasBom: false },
+      { path, markdown: '# External\n', lineEnding: 'lf', hasBom: false },
+    )
+    expect(session.result.current.externalChange).toBeNull()
+  })
+
+  it('keeps explicit Windows Save As separate from an existing document baseline', async () => {
+    mocks.usesWindowsSaveGuard.mockReturnValue(true)
+    const session = await openSavedDocument()
+    act(() => updateActive(session, '# Selected target\n'))
+    mocks.pickMarkdownSavePath.mockResolvedValueOnce('/tmp/selected-target.md')
+    await act(async () => {
+      expect(await session.result.current.saveAsDocument()).toBe(true)
+    })
+    expect(mocks.writeMarkdownFile).toHaveBeenLastCalledWith(
+      {
+        path: '/tmp/selected-target.md',
+        markdown: '# Selected target\n',
+        lineEnding: 'lf',
+        hasBom: false,
+      },
+      null,
+    )
+    expect(session.result.current.document.path).toBe('/tmp/selected-target.md')
+  })
+
+  it('surfaces the actual Windows replacement error and retains dirty content and exit protection', async () => {
+    mocks.usesWindowsSaveGuard.mockReturnValue(true)
+    const session = await openSavedDocument()
+    act(() => updateActive(session, '# Keep unsaved\n'))
+    const error = 'Could not replace Markdown file safely: Access is denied. (os error 5)'
+    mocks.writeMarkdownFile.mockRejectedValueOnce(error)
+    await act(async () => {
+      expect(await session.result.current.saveDocument()).toBe(false)
+    })
+    expect(session.result.current.saveError).toBe(error)
+    expect(session.result.current.document.markdown).toBe('# Keep unsaved\n')
+    expect(session.result.current.document.isDirty).toBe(true)
+    const complete = vi.fn().mockResolvedValue(undefined)
+    act(() => {
+      session.result.current.requestCloseAll(complete)
+    })
+    expect(session.result.current.closingTabId).toBe(session.result.current.activeTabId)
+    expect(complete).not.toHaveBeenCalled()
+    act(() => session.result.current.cancelCloseTab())
+    expect(session.result.current.document.isDirty).toBe(true)
   })
 
   it('recovers an ordinary macOS document before load and autosaves it with the persisted disk version', async () => {

@@ -30,6 +30,7 @@ import {
   recoverAndReadMarkdownFile,
   type PastedImage,
   usesMacOSSafeSaveV2,
+  usesWindowsSaveGuard,
   writeImageAsset,
   writeMarkdownFile,
   writeMarkdownFileSafely,
@@ -700,6 +701,7 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
           (!savedSnapshot.recoveryId || (await clearRecoveryCopy(origin, savedSnapshot.recoveryId)))
         )
       const safeSaveEnabled = usesMacOSSafeSaveV2()
+      const windowsSaveEnabled = usesWindowsSaveGuard()
       let expectedDisk =
         savedSnapshot.path !== path || savedSnapshot.persistedMarkdown === null
           ? null
@@ -747,7 +749,7 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
       }
 
       if (!getOriginTab(origin) || getOriginTab(origin)?.isComposing) return false
-      if (safeSaveEnabled && allowExternalOverwrite) {
+      if ((safeSaveEnabled || windowsSaveEnabled) && allowExternalOverwrite) {
         try {
           expectedDisk = await recoverAndReadMarkdownFile(path)
         } catch {
@@ -776,22 +778,17 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
           text: scopedInputText(isInputTraceDocument(savedSnapshot.path), serializedMarkdown),
           length: serializedMarkdown.length,
         })
+        const writeSnapshot = {
+          path,
+          markdown: serializedMarkdown,
+          lineEnding: savedSnapshot.lineEnding,
+          hasBom: savedSnapshot.hasBom,
+        }
         const savedFile = safeSaveEnabled
-          ? await writeMarkdownFileSafely(
-              {
-                path,
-                markdown: serializedMarkdown,
-                lineEnding: savedSnapshot.lineEnding,
-                hasBom: savedSnapshot.hasBom,
-              },
-              expectedDisk,
-            )
-          : await writeMarkdownFile({
-              path,
-              markdown: serializedMarkdown,
-              lineEnding: savedSnapshot.lineEnding,
-              hasBom: savedSnapshot.hasBom,
-            })
+          ? await writeMarkdownFileSafely(writeSnapshot, expectedDisk)
+          : windowsSaveEnabled
+            ? await writeMarkdownFile(writeSnapshot, expectedDisk)
+            : await writeMarkdownFile(writeSnapshot)
         traceInput('session:write-complete', {
           ...saveTrace,
           latestRevision: getOriginTab(origin)?.document.revision ?? -1,
@@ -843,7 +840,8 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
       } catch (reason) {
         traceInput('session:write-failed', { ...saveTrace })
         const externalConflict =
-          safeSaveEnabled && String(reason).includes('Safe Save external change conflict')
+          (safeSaveEnabled && String(reason).includes('Safe Save external change conflict')) ||
+          (windowsSaveEnabled && String(reason).includes('Markdown external change conflict:'))
         if (getOriginTab(origin))
           replaceTab(origin.tabId, (tab) => ({
             ...tab,
