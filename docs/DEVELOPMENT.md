@@ -83,6 +83,8 @@ Windows 单实例与文件请求现复用 OpenQueue；首次启动支持多个�
 
 macOS 与 Windows 原生应用分别在对应系统的 runner 生成；前端构建通过不等于桌面应用或另一平台的安装包通过。本机隔离 `.app` 冒烟与 GitHub runner 构建也须分别记录，不能混为发行包验收。当前 Windows 测试安装包配置、构建入口与验收边界见 [NSIS 测试说明](WINDOWS_NSIS_TESTING.md)。
 
+Windows 快捷键的显示/ARIA、事件与 accelerator 对照及原生按键验证边界见[快捷键说明](WINDOWS_SHORTCUTS.md)；后续[完整 Windows GUI 人工清单](WINDOWS_GUI_ACCEPTANCE.md)只使用合成文档，不重复 macOS 全量清单。
+
 ### 第一阶段 CI 的首次失败与重跑
 
 源码 `0916243079ffffaf13c64bb1f4fd2c50c5934f4d` 的[CI 运行 48250831053](https://github.com/cocoCzl/Milo/actions/runs/48250831053)必须保留两次结果：第一次 macOS 作业在 `test-outline-browser.mjs:289` 的 `outline did not return to its top` 断言失败，[首次日志与截图](https://github.com/cocoCzl/Milo/actions/runs/48250831053/attempts/1)不能被重跑成功替代。只重跑失败的 macOS 作业，未修改源码或放宽断言；同 SHA 的[第二次尝试](https://github.com/cocoCzl/Milo/actions/runs/48250831053/attempts/2)通过 Chromium／WebKit、720 个前端测试、50 个 Rust 测试及原生构建。Windows 作业通过 720 个前端测试、31 个 Rust 测试、格式／类型／lint／Clippy 与无安装包构建。大纲门禁仍有一次未归因的失败，后续通过不等于其根因已修复。

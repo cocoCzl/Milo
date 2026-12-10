@@ -36,8 +36,15 @@ async function open({
   folder = null,
   recentFiles = [],
   recentFolders = [],
+  platform,
 } = {}) {
   const page = await browser.newPage({ viewport: { width, height } })
+  if (platform)
+    await page.addInitScript(
+      (host) =>
+        Object.defineProperty(navigator, 'platform', { configurable: true, get: () => host }),
+      platform,
+    )
   if (instrument)
     await page.addInitScript(() => {
       const registrations = new Map()

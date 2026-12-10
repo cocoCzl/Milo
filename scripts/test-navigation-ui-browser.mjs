@@ -104,7 +104,12 @@ try {
         // Quick Open is the same dialog; cancel returns to the discoverable entry.
         if (width <= 900) await page.locator('.application-bar__sidebar-toggle').click()
         const quick = page.getByRole('button', { name: 'Quick open', exact: true })
-        assert.equal(await quick.locator('kbd').innerText(), '⌘P')
+        assert.equal(
+          await quick.locator('kbd').innerText(),
+          (await page.evaluate(() => /Mac|iPhone|iPad|iPod/i.test(navigator.platform)))
+            ? '⌘P'
+            : 'Ctrl+P',
+        )
         await quick.focus()
         await page.keyboard.press('Enter')
         const dialog = page.getByRole('dialog', { name: 'Quick open', exact: true })

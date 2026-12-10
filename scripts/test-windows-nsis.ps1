@@ -149,6 +149,8 @@ try {
         $graphics = [Drawing.Graphics]::FromImage($bitmap)
         try { $graphics.CopyFromScreen([int]$bounds.X, [int]$bounds.Y, 0, 0, $bitmap.Size); $bitmap.Save("$Output/installed-window.png") } finally { $graphics.Dispose(); $bitmap.Dispose() }
     } catch { $report.optionalGuiEvidenceError = $_.Exception.Message }
+    . "$PSScriptRoot/test-windows-shortcuts.ps1"
+    Test-InstalledShortcuts -Handle $handle -Output $Output -Report $report
     Assert-Check ($process.CloseMainWindow()) 'Could not request normal window close'
     # Product complete_close("window") intentionally hides; it does not quit.
     Wait-Observed { -not [MiloInstallerUi]::IsWindowVisible($handle) } 'normal window-close hides installed product' 45
