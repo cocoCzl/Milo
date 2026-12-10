@@ -1,3 +1,4 @@
+import { shortcutBlocked } from '../lib/shortcut'
 import { startOpenProfile, profileAsync, stageOpenProfile } from '../diagnostics/openProfile'
 import {
   inputTraceEnabled,
@@ -1646,7 +1647,14 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
 
   useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.key.toLowerCase() !== 's')
+      if (
+        shortcutBlocked(event) ||
+        closeAllRef.current ||
+        closingRef.current !== null ||
+        !(event.metaKey || event.ctrlKey) ||
+        event.altKey ||
+        event.key.toLowerCase() !== 's'
+      )
         return
       event.preventDefault()
       if (event.shiftKey) void saveAsDocument()

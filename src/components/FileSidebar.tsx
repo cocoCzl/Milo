@@ -1,3 +1,4 @@
+import { shortcut } from '../lib/shortcut'
 import { DirectoryRows } from './directoryRows'
 import { fileName } from '../file-system/filePath'
 import { WindowedDirectoryTree } from './WindowedDirectoryTree'
@@ -189,12 +190,13 @@ function FileSidebarView({
           tabIndex={0}
           className="file-sidebar__quick-open"
           aria-label={quickOpenLabel}
-          aria-keyshortcuts="Meta+P Control+P"
+          aria-keyshortcuts={shortcut('P').aria}
+          title={`${quickOpenLabel} (${shortcut('P').label})`}
           onClick={onQuickOpen}
         >
           <Search aria-hidden="true" size={14} />
           <span>{quickOpenLabel}</span>
-          <kbd aria-hidden="true">⌘P</kbd>
+          <kbd aria-hidden="true">{shortcut('P').label}</kbd>
         </button>
       ) : null}
       <div

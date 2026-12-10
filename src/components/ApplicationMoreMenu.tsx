@@ -1,3 +1,4 @@
+import { shortcut } from '../lib/shortcut'
 import { FolderOpen, FolderTree, Save, Settings2 } from 'lucide-react'
 import { ActionMenu, type MenuAction } from './ActionMenu'
 
@@ -45,18 +46,21 @@ export function ApplicationMoreMenu({
           label: labels.open,
           icon: <FolderOpen aria-hidden="true" size={15} />,
           shortcut: shortcuts.open,
+          ariaShortcut: shortcut('O').aria,
           onSelect: onOpen,
         },
         {
           label: labels.openFolder,
           icon: <FolderTree aria-hidden="true" size={15} />,
           shortcut: shortcuts.openFolder,
+          ariaShortcut: shortcut('O', { shift: true }).aria,
           onSelect: onOpenFolder,
         },
         {
           label: labels.saveAs,
           icon: <Save aria-hidden="true" size={15} />,
           shortcut: shortcuts.saveAs,
+          ariaShortcut: shortcut('S', { shift: true }).aria,
           disabled: saveAsDisabled,
           onSelect: onSaveAs,
         },

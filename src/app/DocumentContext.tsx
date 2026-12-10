@@ -1,3 +1,4 @@
+import { shortcut } from '../lib/shortcut'
 import { AlertCircle, FileText, Save } from 'lucide-react'
 import { IconButton } from '../components/IconButton'
 import type { DocumentTab } from '../hooks/documentSessionModel'
@@ -71,7 +72,12 @@ export function DocumentContext({
           className="document-context__save"
           disabled={saveDisabled}
           label={copy.saveDocument}
-          title={document.protectionReason ? copy.protectedSave : undefined}
+          title={
+            document.protectionReason
+              ? copy.protectedSave
+              : `${copy.saveDocument} (${shortcut('S').label})`
+          }
+          aria-keyshortcuts={shortcut('S').aria}
           onClick={onSave}
         >
           <Save aria-hidden="true" size={15} strokeWidth={1.7} />

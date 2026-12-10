@@ -1,6 +1,13 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+const commandMocks = vi.hoisted(() => ({ receive: null as ((command: string) => void) | null }))
+vi.mock('../hooks/useNativeCommandListener', () => ({
+  useNativeCommandListener: (receive: (command: string) => void) => {
+    commandMocks.receive = receive
+  },
+}))
+
 const nativeCloseMocks = vi.hoisted(() => ({
   receive: null as ((kind: 'window' | 'quit') => void) | null,
 }))
@@ -1088,4 +1095,93 @@ describe('App', () => {
     expect(screen.getByRole('tab', { name: '未命名' })).toBeVisible()
     expect(screen.getByRole('textbox', { name: '未命名 Markdown 文档' })).toBeVisible()
   })
+})
+
+it.each([
+  ['MacIntel', '⌘P', '⌘O', '⇧⌘O', '⇧⌘S', '⇧⌘F', 'Meta'],
+  ['Win32', 'Ctrl+P', 'Ctrl+O', 'Ctrl+Shift+O', 'Ctrl+Shift+S', 'Ctrl+Shift+F', 'Control'],
+])(
+  'uses consistent %s menu, tooltip and accessible shortcut labels',
+  async (platform, quick, open, folder, saveAs, focus, modifier) => {
+    const host = vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform)
+    try {
+      render(<App />)
+      const quickButton = screen.getByRole('button', { name: 'Quick open' })
+      expect(quickButton).toHaveTextContent(quick)
+      expect(quickButton).toHaveAttribute('aria-keyshortcuts', `${modifier}+P`)
+      fireEvent.click(screen.getByRole('button', { name: 'New document' }))
+      const focusButton = screen.getByRole('button', { name: 'Enter focus mode' })
+      expect(focusButton).toHaveAttribute('aria-keyshortcuts', `${modifier}+Shift+F`)
+      fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
+      expect(screen.getByRole('menuitem', { name: 'Open document…' })).toHaveTextContent(open)
+      expect(screen.getByRole('menuitem', { name: 'Open folder…' })).toHaveTextContent(folder)
+      expect(screen.getByRole('menuitem', { name: 'Save As…' })).toHaveTextContent(saveAs)
+      expect(screen.getByRole('menuitem', { name: 'Enter focus mode' })).toHaveTextContent(focus)
+      expect(screen.getByRole('menuitem', { name: 'Save As…' })).toHaveAttribute(
+        'aria-keyshortcuts',
+        `${modifier}+Shift+S`,
+      )
+    } finally {
+      host.mockRestore()
+    }
+  },
+)
+
+it.each(['metaKey', 'ctrlKey'] as const)(
+  'toggles focus once and preserves dialog/composition boundaries (%s; simulated)',
+  async (modifier) => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'New document' }))
+    const shell = screen.getByRole('main', { name: 'Milo Markdown editor' })
+    const focusKey = (extra = {}) =>
+      fireEvent.keyDown(window, { key: 'F', shiftKey: true, [modifier]: true, ...extra })
+    focusKey()
+    expect(shell).toHaveClass('app-shell--focus-mode')
+    focusKey({ repeat: true })
+    expect(shell).toHaveClass('app-shell--focus-mode')
+    focusKey()
+    expect(shell).not.toHaveClass('app-shell--focus-mode')
+    for (const extra of [{ isComposing: true }, { keyCode: 229 }, { altKey: true }]) {
+      focusKey(extra)
+      expect(shell).not.toHaveClass('app-shell--focus-mode')
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Settings…' }))
+    await screen.findByRole('dialog')
+    focusKey()
+    act(() => commandMocks.receive?.('toggle-focus-mode'))
+    act(() => commandMocks.receive?.('new-document'))
+    expect(shell).not.toHaveClass('app-shell--focus-mode')
+    expect(screen.getAllByRole('tab', { hidden: true })).toHaveLength(1)
+    fireEvent.keyDown(window, { key: '+', [modifier]: true })
+    expect(preferenceMocks.save).not.toHaveBeenCalledWith(
+      expect.objectContaining({ documentZoom: 110 }),
+    )
+  },
+)
+
+it('ignores native workspace commands while composing or reviewing a dirty close (simulated)', async () => {
+  render(<App />)
+  fireEvent.click(screen.getByRole('button', { name: 'New document' }))
+  act(() => editorMocks.compositionChanges.values().next().value?.({ phase: 'composing' }))
+  act(() => commandMocks.receive?.('new-document'))
+  act(() => commandMocks.receive?.('toggle-focus-mode'))
+  expect(screen.getAllByRole('tab')).toHaveLength(1)
+  expect(screen.getByRole('main')).not.toHaveClass('app-shell--focus-mode')
+  await act(async () =>
+    editorMocks.compositionChanges
+      .values()
+      .next()
+      .value?.({ phase: 'settled', markdown: 'Retain local changes' }),
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Close Untitled' }))
+  expect(screen.getByRole('alertdialog')).toBeVisible()
+  act(() => commandMocks.receive?.('new-document'))
+  act(() => commandMocks.receive?.('toggle-focus-mode'))
+  fireEvent.keyDown(window, { key: 'F', ctrlKey: true, shiftKey: true })
+  fireEvent.keyDown(window, { key: 'S', ctrlKey: true, shiftKey: true })
+  expect(screen.getAllByRole('tab')).toHaveLength(1)
+  expect(screen.getByRole('main')).not.toHaveClass('app-shell--focus-mode')
+  fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }))
+  expect(screen.getByRole('textbox')).toHaveAttribute('data-markdown', 'Retain local changes')
 })

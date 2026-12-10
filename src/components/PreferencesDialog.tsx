@@ -1,3 +1,4 @@
+import { shortcut } from '../lib/shortcut'
 import * as Dialog from '@radix-ui/react-dialog'
 import { Minus, Plus, X } from 'lucide-react'
 import { useRef, type CSSProperties, type RefObject } from 'react'
@@ -248,7 +249,9 @@ export function PreferencesDialog({
                 </div>
               </section>
               <footer className="preferences-dialog__footer">
-                <span className="preferences-dialog__shortcut">⌘+ · ⌘− · ⌘0</span>
+                <span className="preferences-dialog__shortcut">
+                  {shortcut('+').label} · {shortcut('-').label} · {shortcut('0').label}
+                </span>
                 {error ? (
                   <span className="preferences-dialog__error" role="status">
                     {error}

@@ -8,6 +8,7 @@ export type MenuAction = {
   label: string
   icon?: ReactNode
   shortcut?: string
+  ariaShortcut?: string
   disabled?: boolean
   checked?: boolean
   description?: string
@@ -152,6 +153,7 @@ export function ActionMenu({
                     role={action.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
                     aria-checked={action.checked}
                     aria-label={action.label}
+                    aria-keyshortcuts={action.ariaShortcut}
                     aria-describedby={action.description ? `${id}-${index}` : undefined}
                     className="application-more-menu__item"
                     disabled={action.disabled}

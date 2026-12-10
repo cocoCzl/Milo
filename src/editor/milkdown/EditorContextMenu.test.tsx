@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { EditorContextMenu, type EditorContextMenuCopy } from './EditorContextMenu'
@@ -101,4 +101,20 @@ describe('EditorContextMenu keyboard semantics', () => {
     expect(ui.onDismiss).toHaveBeenCalledOnce()
     expect(ui.onCommand).not.toHaveBeenCalled()
   })
+})
+
+it.each([
+  ['MacIntel', '⌘B', 'Meta+B'],
+  ['Win32', 'Ctrl+B', 'Control+B'],
+])('formats %s context actions with matching accessible keys', (platform, label, aria) => {
+  const host = vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform)
+  try {
+    renderMenu()
+    const bold = screen.getByRole('menuitem', { name: copy.bold })
+    expect(bold).toHaveTextContent(label)
+    expect(bold).toHaveAttribute('aria-keyshortcuts', aria)
+    expect(bold.querySelector('kbd')).toHaveAttribute('aria-hidden', 'true')
+  } finally {
+    host.mockRestore()
+  }
 })

@@ -1,3 +1,4 @@
+import { shortcut, shortcutBlocked } from '../lib/shortcut'
 import { ExportLinkConfirmation } from '../export/ExportLinkConfirmation'
 import { ExportProgress } from '../export/ExportProgress'
 import { flushSync } from 'react-dom'
@@ -783,9 +784,19 @@ export function App() {
   }
   useEffect(() => {
     const shortcuts = (event: KeyboardEvent) => {
-      if (event.isComposing || event.keyCode === 229 || preferencesOpen || session.closePending)
+      if (
+        shortcutBlocked(event) ||
+        activeTab?.isComposing ||
+        preferencesOpen ||
+        session.closePending
+      )
         return
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'p') {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === 'p'
+      ) {
         event.preventDefault()
         void openQuick()
       }
@@ -805,6 +816,8 @@ export function App() {
   })
 
   useNativeCommandListener((command) => {
+    if (shortcutBlocked() || activeTab?.isComposing || preferencesOpen || session.closePending)
+      return
     switch (command) {
       case 'quick-open':
         void openQuick()
@@ -858,7 +871,14 @@ export function App() {
 
   useEffect(() => {
     const handleZoomShortcut = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.altKey) return
+      if (
+        shortcutBlocked(event) ||
+        activeTab?.isComposing ||
+        session.closePending ||
+        !(event.metaKey || event.ctrlKey) ||
+        event.altKey
+      )
+        return
       if (event.key === '0') {
         event.preventDefault()
         setDocumentZoom(100)
@@ -872,11 +892,17 @@ export function App() {
     }
     window.addEventListener('keydown', handleZoomShortcut)
     return () => window.removeEventListener('keydown', handleZoomShortcut)
-  }, [setDocumentZoom, settings.documentZoom])
+  }, [activeTab?.isComposing, session.closePending, setDocumentZoom, settings.documentZoom])
 
   useEffect(() => {
     const handleFocusShortcut = (event: KeyboardEvent) => {
-      if (preferencesOpen) return
+      if (
+        shortcutBlocked(event) ||
+        activeTab?.isComposing ||
+        session.closePending ||
+        preferencesOpen
+      )
+        return
       if (event.key === 'Escape' && focusMode) {
         event.preventDefault()
         if (activeOutlineOpen) {
@@ -886,7 +912,12 @@ export function App() {
         }
         exitFocusMode()
       }
-      if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === 'f') {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        !event.altKey &&
+        event.shiftKey &&
+        event.key.toLowerCase() === 'f'
+      ) {
         event.preventDefault()
         toggleFocusMode()
       }
@@ -895,6 +926,8 @@ export function App() {
     return () => window.removeEventListener('keydown', handleFocusShortcut)
   }, [
     activeOutlineOpen,
+    activeTab?.isComposing,
+    session.closePending,
     closeActiveOutline,
     exitFocusMode,
     focusMode,
@@ -1167,6 +1200,8 @@ export function App() {
               aria-expanded={sidebarResponsiveHidden ? sidebarDrawerOpen : undefined}
               aria-haspopup={sidebarResponsiveHidden ? 'dialog' : undefined}
               label={sidebarVisible ? copy.hideSidebar : copy.showSidebar}
+              title={`${sidebarVisible ? copy.hideSidebar : copy.showSidebar} (${shortcut('\\').label})`}
+              aria-keyshortcuts={shortcut('\\').aria}
               onClick={toggleSidebar}
             >
               {sidebarVisible ? (
@@ -1197,6 +1232,8 @@ export function App() {
                 aria-pressed={focusMode}
                 className="application-bar__focus-toggle"
                 label={focusMode ? copy.exitFocusMode : copy.enterFocusMode}
+                title={`${focusMode ? copy.exitFocusMode : copy.enterFocusMode} (${shortcut('F', { shift: true }).label})`}
+                aria-keyshortcuts={shortcut('F', { shift: true }).aria}
                 onClick={toggleFocusMode}
               >
                 <Focus aria-hidden="true" size={16} strokeWidth={1.7} />
@@ -1315,7 +1352,8 @@ export function App() {
                       {
                         label: focusMode ? copy.exitFocusMode : copy.enterFocusMode,
                         icon: <Focus aria-hidden="true" size={15} />,
-                        shortcut: '⇧⌘F',
+                        shortcut: shortcut('F', { shift: true }).label,
+                        ariaShortcut: shortcut('F', { shift: true }).aria,
                         onSelect: toggleFocusMode,
                       },
                     ]
@@ -1336,7 +1374,11 @@ export function App() {
               saveAsDisabled={
                 !hasActiveDocument || session.activity !== 'idle' || activeDocumentIsProtected
               }
-              shortcuts={{ open: '⌘O', openFolder: '⇧⌘O', saveAs: '⇧⌘S' }}
+              shortcuts={{
+                open: shortcut('O').label,
+                openFolder: shortcut('O', { shift: true }).label,
+                saveAs: shortcut('S', { shift: true }).label,
+              }}
             />
           </div>
         </div>

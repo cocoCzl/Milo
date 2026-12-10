@@ -1,3 +1,4 @@
+import { shortcut as platformShortcut } from '../../lib/shortcut'
 import { Bold, Copy, Italic, Link2, MousePointer2, Scissors } from 'lucide-react'
 import { forwardRef, useLayoutEffect, useRef } from 'react'
 
@@ -109,40 +110,40 @@ export const EditorContextMenu = forwardRef<HTMLDivElement, EditorContextMenuPro
           disabled={!hasSelection}
           icon={<Scissors />}
           label={copy.cut}
-          shortcut="⌘X"
+          shortcut={platformShortcut('X')}
           onClick={() => onCommand('cut')}
         />
         <MenuButton
           disabled={!hasSelection}
           icon={<Copy />}
           label={copy.copy}
-          shortcut="⌘C"
+          shortcut={platformShortcut('C')}
           onClick={() => onCommand('copy')}
         />
         <span className="editor-context-menu__divider" aria-hidden="true" />
         <MenuButton
           icon={<Bold />}
           label={copy.bold}
-          shortcut="⌘B"
+          shortcut={platformShortcut('B')}
           onClick={() => onCommand('bold')}
         />
         <MenuButton
           icon={<Italic />}
           label={copy.italic}
-          shortcut="⌘I"
+          shortcut={platformShortcut('I')}
           onClick={() => onCommand('italic')}
         />
         <MenuButton
           icon={<Link2 />}
           label={linkLabel}
-          shortcut="⌘K"
+          shortcut={platformShortcut('K')}
           onClick={() => onCommand('link')}
         />
         <span className="editor-context-menu__divider" aria-hidden="true" />
         <MenuButton
           icon={<MousePointer2 />}
           label={copy.selectAll}
-          shortcut="⌘A"
+          shortcut={platformShortcut('A')}
           onClick={() => onCommand('select-all')}
         />
         {inTable ? (
@@ -188,12 +189,13 @@ function MenuButton({
   icon?: React.ReactNode
   label: string
   onClick: () => void
-  shortcut?: string
+  shortcut?: ReturnType<typeof platformShortcut>
 }) {
   return (
     <button
       className={danger ? 'editor-context-menu__danger' : undefined}
       aria-disabled={disabled || undefined}
+      aria-keyshortcuts={shortcut?.aria}
       disabled={disabled}
       role="menuitem"
       tabIndex={-1}
@@ -204,7 +206,7 @@ function MenuButton({
         {icon}
       </span>
       <span>{label}</span>
-      {shortcut ? <kbd>{shortcut}</kbd> : null}
+      {shortcut ? <kbd aria-hidden="true">{shortcut.label}</kbd> : null}
     </button>
   )
 }

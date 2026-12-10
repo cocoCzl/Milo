@@ -188,3 +188,17 @@ describe('PreferencesDialog', () => {
     )
   })
 })
+
+it.each([
+  ['MacIntel', '⌘+ · ⌘− · ⌘0'],
+  ['Win32', 'Ctrl++ · Ctrl+- · Ctrl+0'],
+])('shows %s document zoom hints', (platform, expected) => {
+  const host = vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform)
+  try {
+    const { container } = renderDialog()
+    expect(document.querySelector('.preferences-dialog__shortcut')).toHaveTextContent(expected)
+    expect(container).toBeInTheDocument()
+  } finally {
+    host.mockRestore()
+  }
+})
