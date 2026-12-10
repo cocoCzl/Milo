@@ -59,6 +59,19 @@ jobs:
         env:
           MILO_INSTANCE_ARTIFACTS: ${{ runner.temp }}/milo-windows-instance
         run: node scripts/test-windows-instance.mjs
+      - name: Preserve native probe manifest
+        if: always()
+        shell: pwsh
+        run: |
+          $probe = Join-Path $PWD 'src-tauri/target/debug/examples/windows_instance_probe.exe'
+          $output = Join-Path $env:RUNNER_TEMP 'milo-windows-instance'
+          New-Item -ItemType Directory -Force $output | Out-Null
+          $mt = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/bin/*/x64/mt.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          if ((Test-Path $probe) -and $mt) {
+            & $mt.FullName "-inputresource:$probe;#1" "-out:$output/probe-manifest.xml"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if ((Get-Content -Raw "$output/probe-manifest.xml") -notmatch 'Microsoft.Windows.Common-Controls') { throw 'Probe manifest lacks Common Controls v6' }
+          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

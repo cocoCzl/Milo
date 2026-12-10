@@ -32,6 +32,8 @@ Windows 原生结果由对应 SHA 的 CI 实际执行结果决定，不能用 ma
 
 探针 feature 单独启用 `tauri/unstable`，仅用于创建无 WebView 的原生测试窗口；普通产品构建不启用该 feature，显示／恢复窗口使用稳定的 WebviewWindow API。它不增加另一套产品窗口实现。
 
+探针 example 另以 MSVC 链接选项嵌入 Common Controls v6 清单，CI 保留实际嵌入的 XML。Tauri 默认资源仅链接产品 binaries，不能假定 Cargo examples 自动继承。首次原生探针曾以加载器状态 `0xC0000139` 在就绪前退出，未执行任何转发检查；失败证据保留，不能当成产品打开失败或转发验证通过。
+
 ## 仍需 Windows 实机验证
 
 - 实际 WebView 完整启动／设置恢复较慢时连续打开、多文件和脏标签复用；真实关闭确认中收到请求的保存／放弃／取消，以及退出边界交错。

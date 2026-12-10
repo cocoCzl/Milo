@@ -100,7 +100,14 @@ try {
   await mkdir(join(cwdB, 'directory.md'))
   const directory = await mkdtemp(join(root, 'ordered-'))
   const primary = launch(directory, cwdA, [first, second])
-  const initial = await waitFor(() => state(directory), 'primary native readiness')
+  const initial = await waitFor(() => {
+    if (primary.record.error || primary.record.code !== undefined) {
+      throw new Error(
+        `Primary probe exited before native readiness: ${JSON.stringify(primary.record)}`,
+      )
+    }
+    return state(directory)
+  }, 'primary native readiness')
   assert.equal(initial.pid, primary.child.pid)
   assert.equal(initial.requests.length, 2, 'initial multiple-file arguments were lost')
   assert.equal(initial.visible, false)
