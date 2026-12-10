@@ -22,6 +22,18 @@ pub struct MarkdownWriteRequest {
     markdown: String,
     line_ending: LineEnding,
     has_bom: bool,
+    #[cfg_attr(not(windows), allow(dead_code))]
+    expected_disk: Option<ExpectedDiskVersion>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(not(windows), allow(dead_code))]
+struct ExpectedDiskVersion {
+    // Exact decoded disk text, including its original newline bytes. Do NOT
+    // normalize this baseline through encode_markdown before comparing it.
+    markdown: String,
+    has_bom: bool,
 }
 
 #[derive(Deserialize)]
@@ -261,6 +273,14 @@ fn write_markdown_document_impl(
 ) -> Result<MarkdownDocument, String> {
     let bytes = encode_markdown(&request.markdown, request.line_ending, request.has_bom);
 
+    #[cfg(windows)]
+    write_atomically_with_check(&path, &bytes, || {
+        if let Some(expected) = &request.expected_disk {
+            verify_expected_disk(&path, expected)?;
+        }
+        Ok(())
+    })?;
+    #[cfg(not(windows))]
     write_atomically(&path, &bytes)?;
 
     // Save dialogs can return /tmp while reads resolve /private/tmp (and
@@ -763,6 +783,14 @@ fn encode_markdown(markdown: &str, line_ending: LineEnding, has_bom: bool) -> Ve
 }
 
 pub(crate) fn write_atomically(destination: &Path, contents: &[u8]) -> Result<(), String> {
+    write_atomically_with_check(destination, contents, || Ok(()))
+}
+
+fn write_atomically_with_check(
+    destination: &Path,
+    contents: &[u8],
+    before_replace: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
     let parent = destination
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
@@ -791,6 +819,9 @@ pub(crate) fn write_atomically(destination: &Path, contents: &[u8]) -> Result<()
             })?;
         }
 
+        #[cfg(all(windows, test))]
+        save_contract_tests::apply_external_interference(destination);
+        before_replace()?;
         fs::rename(&temporary_path, destination)
             .map_err(|error| format!("Could not replace Markdown file safely: {error}"))
     })();
@@ -800,6 +831,31 @@ pub(crate) fn write_atomically(destination: &Path, contents: &[u8]) -> Result<()
     }
 
     result
+}
+
+#[cfg(windows)]
+fn verify_expected_disk(destination: &Path, expected: &ExpectedDiskVersion) -> Result<(), String> {
+    let actual = fs::read(destination).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            "Markdown external change conflict: the expected file was removed.".to_owned()
+        } else {
+            format!("Could not verify Markdown disk version before saving: {error}")
+        }
+    })?;
+    let mut expected_bytes = Vec::with_capacity(expected.markdown.len() + 3);
+    if expected.has_bom {
+        expected_bytes.extend_from_slice(&[0xef, 0xbb, 0xbf]);
+    }
+    expected_bytes.extend_from_slice(expected.markdown.as_bytes());
+    if actual != expected_bytes {
+        return Err(
+            "Markdown external change conflict: disk bytes no longer match the session version."
+                .into(),
+        );
+    }
+    // This check narrows the IPC/queue/temp-write window. It is NOT an atomic
+    // filesystem compare-and-swap against an uncooperative external writer.
+    Ok(())
 }
 
 fn create_temporary_file(parent: &Path, file_name: &str) -> Result<(PathBuf, File), String> {
@@ -915,6 +971,7 @@ mod tests {
                 markdown: "# Updated\n".into(),
                 line_ending: super::LineEnding::Lf,
                 has_bom: false,
+                expected_disk: None,
             },
         )
         .unwrap();
