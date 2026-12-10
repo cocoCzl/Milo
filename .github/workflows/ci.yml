@@ -51,6 +51,19 @@ jobs:
       # Build the Windows application without producing an installer or using
       # the macOS-only DMG target. Native interaction needs separate validation.
       - run: npm run tauri -- build --debug --no-bundle
+      - name: Build native Windows instance probe
+        run: |
+          cargo clippy --manifest-path src-tauri/Cargo.toml --features instance-test --example windows_instance_probe --locked -- -D warnings
+          cargo build --manifest-path src-tauri/Cargo.toml --features instance-test --example windows_instance_probe --locked
+      - name: Real Windows two-process forwarding
+        env:
+          MILO_INSTANCE_ARTIFACTS: ${{ runner.temp }}/milo-windows-instance
+        run: node scripts/test-windows-instance.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-instance-native
+          path: ${{ runner.temp }}/milo-windows-instance
 
   verify:
     name: Verify macOS build
@@ -88,6 +101,7 @@ jobs:
           node scripts/test-writing-tools-browser.mjs
           node scripts/test-quick-open-browser.mjs
           node scripts/test-close-recovery-browser.mjs
+          node scripts/test-native-open-browser.mjs
           node scripts/test-ui-polish-browser.mjs
           node scripts/test-sidebar-toolbar-browser.mjs
           node scripts/test-navigation-ui-browser.mjs
@@ -115,6 +129,7 @@ jobs:
           node --input-type=module -e 'for (let i=0;i<100;i++) { try { await fetch("http://127.0.0.1:1420"); process.exit(0) } catch {} await new Promise(r=>setTimeout(r,100)) } process.exit(1)'
           node scripts/test-tab-input-browser.mjs
           node scripts/test-quick-open-browser.mjs
+          node scripts/test-native-open-browser.mjs
           node scripts/test-sidebar-toolbar-browser.mjs
           node scripts/test-navigation-ui-browser.mjs
           node scripts/test-code-header-browser.mjs

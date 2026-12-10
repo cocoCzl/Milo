@@ -143,6 +143,7 @@ async function open({
         commands: [],
         command: (payload) => emit('milo://command', payload),
         requestClose: (kind = 'quit') => emit('milo://request-close', kind),
+        pendingOpenRequests: () => openRequests.map((request) => ({ ...request })),
         open: (path) => {
           openRequests.push({ id: ++openId, path })
           emit('milo://open-file', null)
