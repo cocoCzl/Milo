@@ -14,6 +14,33 @@ public static class MiloShortcutInput {
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr window, uint command);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint flags);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr window, System.Text.StringBuilder text, int count);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr window, System.Text.StringBuilder text, int count);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+    delegate bool EnumProc(IntPtr window, IntPtr parameter);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc callback, IntPtr parameter);
+    public class State { public long Handle, Owner, RootOwner; public uint Pid; public string Title, Class; public bool Visible; }
+    public static State Describe(IntPtr window) {
+        uint pid; GetWindowThreadProcessId(window, out pid);
+        var title=new System.Text.StringBuilder(512); GetWindowText(window,title,title.Capacity);
+        var cls=new System.Text.StringBuilder(256); GetClassName(window,cls,cls.Capacity);
+        return new State { Handle=window.ToInt64(), Owner=GetWindow(window,4).ToInt64(), RootOwner=GetAncestor(window,3).ToInt64(), Pid=pid, Title=title.ToString(), Class=cls.ToString(), Visible=IsWindowVisible(window) };
+    }
+    public static State[] Windows() {
+        var states=new System.Collections.Generic.List<State>();
+        EnumWindows((window,parameter)=>{ states.Add(Describe(window)); return true; },IntPtr.Zero);
+        return states.ToArray();
+    }
+    public static bool IsProductPicker(IntPtr foreground, IntPtr main) {
+        if (foreground == main || foreground == IntPtr.Zero) return false;
+        var state=Describe(foreground); var app=Describe(main);
+        // IFileDialog may be parented through an intermediate owner. Verify the
+        // actual native dialog class AND product process/root owner, not focus alone.
+        return state.Visible && state.Class == "#32770" && (state.Pid == app.Pid || state.RootOwner == main.ToInt64());
+    }
+
     public static uint Chord(ushort[] keys) {
         var inputs = new Input[keys.Length * 2];
         for (int i=0; i<keys.Length; i++) { inputs[i].type=1; inputs[i].data.keyboard.vk=keys[i]; }
@@ -63,11 +90,11 @@ public static class MiloShortcutInput {
             Send-Chord $case.keys
             Wait-Observed {
                 $foreground = [MiloShortcutInput]::GetForegroundWindow()
-                $foreground -ne $Handle -and [MiloShortcutInput]::GetWindow($foreground, 4) -eq $Handle
+                [MiloShortcutInput]::IsProductPicker($foreground, $Handle)
             } "$($case.label) native owned picker"
             $dialog = [MiloShortcutInput]::GetForegroundWindow()
             $names = Names $dialog
-            $checks.Add(@{ chord = $case.label; ownedDialogHandle = $dialog.ToInt64(); dialogNames = $names; result = 'opened native picker' })
+            $checks.Add(@{ chord = $case.label; ownedDialogHandle = $dialog.ToInt64(); nativeWindow = [MiloShortcutInput]::Describe($dialog); dialogNames = $names; result = 'opened native picker' })
             Send-Chord @(0x1b)
             Wait-Observed { [MiloShortcutInput]::GetForegroundWindow() -eq $Handle } 'single Escape returns to original app without a second picker'
         }
@@ -77,6 +104,8 @@ public static class MiloShortcutInput {
         throw
     } finally {
         try { Names $Handle | ConvertTo-Json | Set-Content "$Output/shortcuts-after.json" -Encoding utf8 } catch { $result.snapshotError = $_.Exception.Message }
+        $result.foreground = [MiloShortcutInput]::Describe([MiloShortcutInput]::GetForegroundWindow())
+        $result.productWindows = @([MiloShortcutInput]::Windows() | Where-Object { $_.Pid -eq ([MiloShortcutInput]::Describe($Handle)).Pid })
         $result | ConvertTo-Json -Depth 12 | Set-Content "$Output/shortcuts-report.json" -Encoding utf8
     }
 }
