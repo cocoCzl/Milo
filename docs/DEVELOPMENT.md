@@ -68,20 +68,20 @@ CI 的独立 `windows-latest` 作业检查锁文件安装、版本一致性、�
 
 此阶段只验证 Windows runner 的自动化测试和无安装包构建，不表示 Windows 正式支持或原生交互已通过。路径比较、文件监听、Markdown 相对链接、单实例与文件关联、已有文件覆盖及安装包按后续阶段分别处理。中文／UNC 路径、资源授权、真实外部修改、重复打开与窗口聚焦、保存及导出均**需要 Windows 实机验证**。不以 macOS Safe Save V2 测试代替 Windows 保存验收；第一阶段不更改其运行时语义，也不生成 NSIS／MSI 包。
 
-当前源码为 **`0.4.1` 未发布开发版本**；公开下载仍为既有 `v0.4.0`，没有 `0.4.1` 安装包或发布标签。开发期间不创建 `0.4.x` 发布标签或正式安装包。Windows 全部实机验证通过且没有阻塞问题后，再统一准备 `0.5.0` 候选，并等待维护者最终发布确认；完整约定见[发布指南](RELEASE.md#windows-开发与-050-版本策略)。
+当前源码为 **`0.4.1` 未发布开发版本**；公开下载仍为既有 `v0.4.0`，没有 `0.4.1` 正式安装包或发布标签；独立 NSIS 测试 artifact 见下文。开发期间不创建 `0.4.x` 发布标签或正式安装包。Windows 全部实机验证通过且没有阻塞问题后，再统一准备 `0.5.0` 候选，并等待维护者最终发布确认；完整约定见[发布指南](RELEASE.md#windows-开发与-050-版本策略)。
 
 ### 构建宿主与当前产物
 
-Windows 单实例与文件请求现复用 OpenQueue；首次启动支持多个文件，后续激活显示／恢复已有窗口，关闭期间保留请求。实现边界、参数处理、真实双进程 CI 探针及仍需原生验收项目见 [Windows 单实例说明](WINDOWS_SINGLE_INSTANCE.md)。探针不用 WebView，不能代替未保存编辑器内容的 Windows 实机验收；保存机制与安装器仍不在此阶段。
+Windows 单实例与文件请求现复用 OpenQueue；首次启动支持多个文件，后续激活显示／恢复已有窗口，关闭期间保留请求。实现边界、参数处理、真实双进程 CI 探针及仍需原生验收项目见 [Windows 单实例说明](WINDOWS_SINGLE_INSTANCE.md)。探针不用 WebView，不能代替未保存编辑器内容的 Windows 实机验收；该历史探针不替代普通产品安装验收；新增 NSIS 阶段另见下文。
 
-| 检查或产物           | 构建宿主                                     | 当前范围                                                                           |
-| -------------------- | -------------------------------------------- | ---------------------------------------------------------------------------------- |
-| macOS CI             | `macos-latest` runner                        | 前端／Rust 检查、Chromium／WebKit 回归、macOS debug 构建                           |
-| macOS Universal DMG  | `macos-latest` runner，现有 release workflow | 两个 Apple Rust target，macOS ad-hoc 签名及 DMG／SHA-256；只在获准发布时执行       |
-| Windows readiness CI | `windows-latest` runner                      | 前端／Rust 检查及 `tauri build --debug --no-bundle`，只生成 Windows 应用可执行文件 |
-| Windows NSIS／MSI    | 尚未配置                                     | 当前 CI 没有 Windows 安装包构建，也没有可供安装验收的 Windows 安装包               |
+| 检查或产物            | 构建宿主                                     | 当前范围                                                                           |
+| --------------------- | -------------------------------------------- | ---------------------------------------------------------------------------------- |
+| macOS CI              | `macos-latest` runner                        | 前端／Rust 检查、Chromium／WebKit 回归、macOS debug 构建                           |
+| macOS Universal DMG   | `macos-latest` runner，现有 release workflow | 两个 Apple Rust target，macOS ad-hoc 签名及 DMG／SHA-256；只在获准发布时执行       |
+| Windows readiness CI  | `windows-latest` runner                      | 前端／Rust 检查及 `tauri build --debug --no-bundle`，只生成 Windows 应用可执行文件 |
+| Windows x64 NSIS 测试 | 独立 `windows-latest` 构建及安装 runner      | 普通 Release、未签名测试 artifact；实际安装/重装/卸载结果与完整 GUI 待验分开记录   |
 
-macOS 与 Windows 原生应用分别在对应系统的 runner 生成；前端构建通过不等于桌面应用或另一平台的安装包通过。本机隔离 `.app` 冒烟与 GitHub runner 构建也须分别记录，不能混为发行包验收。后续安装包配置清单见[发布指南](RELEASE.md#windows-安装包构建准备清单尚未启用)。
+macOS 与 Windows 原生应用分别在对应系统的 runner 生成；前端构建通过不等于桌面应用或另一平台的安装包通过。本机隔离 `.app` 冒烟与 GitHub runner 构建也须分别记录，不能混为发行包验收。当前 Windows 测试安装包配置、构建入口与验收边界见 [NSIS 测试说明](WINDOWS_NSIS_TESTING.md)。
 
 ### 第一阶段 CI 的首次失败与重跑
 
