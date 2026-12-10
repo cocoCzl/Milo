@@ -1373,3 +1373,6 @@ mod tests {
         fs::remove_dir_all(directory).unwrap();
     }
 }
+
+#[cfg(test)]
+mod save_contract_tests;

@@ -48,6 +48,8 @@ jobs:
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
       - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
       - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
+        env:
+          MILO_SAVE_TEST_ARTIFACTS: ${{ runner.temp }}/milo-windows-save
       # Build the Windows application without producing an installer or using
       # the macOS-only DMG target. Native interaction needs separate validation.
       - run: npm run tauri -- build --debug --no-bundle
@@ -77,6 +79,11 @@ jobs:
         with:
           name: windows-instance-native
           path: ${{ runner.temp }}/milo-windows-instance
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-save-native
+          path: ${{ runner.temp }}/milo-windows-save
 
   verify:
     name: Verify macOS build

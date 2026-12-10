@@ -179,6 +179,53 @@ pub async fn print_document_export(
 #[cfg(test)]
 mod tests {
     #[test]
+    fn product_html_writer_overwrites_exact_unicode_bytes_and_cleans_failed_replacement() {
+        let fixture = crate::save_test_support::Fixture::new("html-independent-writer");
+        let path = fixture.directory.join("中文 导出 #%25.html");
+        for html in [
+            "<!doctype html><h1>中文</h1>",
+            "<!doctype html><p>longer body #%25</p>",
+            "<!doctype html>短",
+        ] {
+            super::write_html(path.clone(), html).unwrap();
+            assert_eq!(std::fs::read(&path).unwrap(), html.as_bytes());
+            assert!(crate::save_test_support::temporary_files(&fixture.directory).is_empty());
+        }
+        let directory = fixture.directory.join("directory.html");
+        std::fs::create_dir(&directory).unwrap();
+        assert!(super::write_html(directory.clone(), "<!doctype html>must fail").is_err());
+        assert!(directory.is_dir());
+        assert!(crate::save_test_support::temporary_files(&fixture.directory).is_empty());
+        fixture.record(serde_json::json!({"case":"html-independent-writer","os":std::env::consts::OS,"replacements":3,"temporaryFiles":[],"directoryProtected":true}));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn product_html_preserves_readonly_or_delete_locked_targets_on_failure() {
+        use std::{fs, fs::OpenOptions, os::windows::fs::OpenOptionsExt};
+        let fixture = crate::save_test_support::Fixture::new("html-native-failures");
+        let path = fixture.directory.join("只读 HTML #%25.html");
+        fs::write(&path, b"<!doctype html>original").unwrap();
+        let mut permissions = fs::metadata(&path).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&path, permissions.clone()).unwrap();
+        let readonly_error = super::write_html(path.clone(), "<!doctype html>new").unwrap_err();
+        assert_eq!(fs::read(&path).unwrap(), b"<!doctype html>original");
+        assert!(crate::save_test_support::temporary_files(&fixture.directory).is_empty());
+        permissions.set_readonly(false);
+        fs::set_permissions(&path, permissions).unwrap();
+        let blocker = OpenOptions::new()
+            .read(true)
+            .share_mode(0x1 | 0x2)
+            .open(&path)
+            .unwrap();
+        let sharing_error = super::write_html(path.clone(), "<!doctype html>new").unwrap_err();
+        assert_eq!(fs::read(&path).unwrap(), b"<!doctype html>original");
+        assert!(crate::save_test_support::temporary_files(&fixture.directory).is_empty());
+        drop(blocker);
+        fixture.record(serde_json::json!({"case":"html-native-failures","readonlyError":readonly_error,"sharingError":sharing_error,"originalIntact":true,"temporaryFiles":[]}));
+    }
+    #[test]
     fn writes_exact_html_and_cleans_up_on_failure() {
         let dir = std::env::temp_dir().join(format!("milo-export-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();

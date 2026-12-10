@@ -17,6 +17,8 @@ mod native_menu;
 #[cfg(feature = "native-test")]
 mod native_test;
 mod open_profile;
+#[cfg(test)]
+mod save_test_support;
 mod settings;
 #[cfg(target_os = "windows")]
 mod windows_instance;
