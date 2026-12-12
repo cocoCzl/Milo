@@ -78,6 +78,7 @@ try {
   $savePath=Join-Path $Output '菜单保存 中文 #%25.md'
   Product-SavePicker $h $savePath
   Wait-Observed {$p.HasExited} 'successful explicit save completes quit' 45
+  $checks.Add(@{stage='save-exit-observed';exitCode=$p.ExitCode;expectedPath=$savePath;expectedFileExists=(Test-Path -LiteralPath $savePath)})
   Assert-Check ([IO.File]::ReadAllText($savePath) -ceq $saveText) 'Quit save lost source text'
   $checks.Add(@{stage='save-and-quit';exitCode=$p.ExitCode;path=$savePath;sha256=(Get-FileHash $savePath).Hash;fullText=$saveText})
 
@@ -108,7 +109,19 @@ try {
 
  }
  $report.passed=$true
-} catch {$report.error=$_.Exception.ToString();throw}
+} catch {
+ $report.error=$_.Exception.ToString()
+ # Preserve actual startup/recent paths if a native picker outcome differs
+ # from its visible filename. These profiles exist only on a fresh runner.
+ try {
+  foreach($location in @('APPDATA','LOCALAPPDATA')) {
+   $settings=Join-Path ([Environment]::GetEnvironmentVariable($location)) 'io.github.milo.editor/settings.json'
+   if(Test-Path -LiteralPath $settings){Copy-Item -LiteralPath $settings -Destination "$Output/failure-$location-settings.json"}
+  }
+  git status --short | Set-Content "$Output/failure-repository-status.txt" -Encoding utf8
+ } catch {$report.failureEvidenceError=$_.Exception.ToString()}
+ throw
+}
 finally {
  if($p -and -not $p.HasExited) {try{Product-Snapshot $p.MainWindowHandle "$Output/failure"}catch{};$p.Kill($true);$report.forcedFailureCleanup=$true}
  $report | ConvertTo-Json -Depth 8 | Set-Content "$Output/menu-quit-report.json" -Encoding utf8

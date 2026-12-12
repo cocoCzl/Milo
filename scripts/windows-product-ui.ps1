@@ -23,12 +23,10 @@ public static class MiloProductUi {
  [StructLayout(LayoutKind.Sequential)] struct Rect { public int left,top,right,bottom; }
  [StructLayout(LayoutKind.Sequential)] struct GuiThreadInfo { public uint size,flags;public IntPtr active,focus,capture,menuOwner,moveSize,caret;public Rect rect; }
  [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint id,ref GuiThreadInfo info);
- [DllImport("user32.dll",EntryPoint="SendMessageW",CharSet=CharSet.Unicode)] static extern IntPtr SetControlText(IntPtr h,uint message,IntPtr w,string text);
  [DllImport("user32.dll",EntryPoint="SendMessageW",CharSet=CharSet.Unicode)] static extern IntPtr ReadControlText(IntPtr h,uint message,IntPtr w,StringBuilder text);
  static string ClassName(IntPtr h){var text=new StringBuilder(256);GetClassName(h,text,text.Capacity);return text.ToString();}
  public static bool IsProductPicker(IntPtr dialog,IntPtr main){uint a,b;GetWindowThreadProcessId(dialog,out a);GetWindowThreadProcessId(main,out b);return dialog!=main && a==b && IsWindowVisible(dialog) && ClassName(dialog)=="#32770";}
  public static IntPtr FocusedPickerEdit(IntPtr dialog){uint pid;uint thread=GetWindowThreadProcessId(dialog,out pid);var info=new GuiThreadInfo();info.size=(uint)Marshal.SizeOf(typeof(GuiThreadInfo));if(!GetGUIThreadInfo(thread,ref info))return IntPtr.Zero;var edit=info.focus;return GetAncestor(edit,2)==dialog && ClassName(edit)=="Edit" && IsWindowEnabled(edit)?edit:IntPtr.Zero;}
- public static bool SetPickerText(IntPtr edit,string path){return SetControlText(edit,0x0c,IntPtr.Zero,path)!=IntPtr.Zero;}
  public static string ControlText(IntPtr edit){var text=new StringBuilder(32768);ReadControlText(edit,0x0d,new IntPtr(text.Capacity),text);return text.ToString();}
  [DllImport("user32.dll")] static extern bool SetCursorPos(int x,int y);
  [DllImport("user32.dll")] static extern void mouse_event(uint flags,uint x,uint y,uint data,UIntPtr extra);
@@ -143,12 +141,16 @@ function Product-SavePicker([IntPtr] $Main,[string] $Path) {
  Assert-Check ([MiloProductUi]::Chord(@(0x12,0x4e)) -eq 4) 'Native file name focus failed'
  Wait-Observed {[MiloProductUi]::FocusedPickerEdit($dialog) -ne [IntPtr]::Zero} 'focused enabled native filename Edit'
  $edit=[MiloProductUi]::FocusedPickerEdit($dialog)
- # The shell's autocomplete can consume a burst of Unicode SendInput while
- # initializing. Set the standard native Edit control, then read it back in
- # full before Enter. This is picker UI automation, never product IPC.
- Assert-Check ([MiloProductUi]::SetPickerText($edit,$Path)) 'Native filename control rejected text'
+ # Use normal paste so IFileDialog receives the same edit notifications as a
+ # user action. WM_SETTEXT can change the displayed Edit without its model.
+ # This helper is restricted to disposable runners with synthetic paths.
+ Assert-Check ($env:GITHUB_ACTIONS -eq 'true') 'Clipboard input only on disposable runner'
+ Set-Clipboard -Value $Path
+ Assert-Check ((Get-Clipboard -Raw) -ceq $Path) 'Synthetic filename clipboard mismatch'
+ Assert-Check ([MiloProductUi]::Chord(@(0x11,0x41)) -eq 4) 'Native filename selection failed'
+ Assert-Check ([MiloProductUi]::Chord(@(0x11,0x56)) -eq 4) 'Native filename paste failed'
  Wait-Observed {[MiloProductUi]::ControlText($edit) -ceq $Path} 'exact native filename text'
- [ordered]@{scope='standard native IFileDialog Edit WM_SETTEXT + OS Enter';dialog=$dialog.ToInt64();edit=$edit.ToInt64();path=[MiloProductUi]::ControlText($edit)} | ConvertTo-Json | Set-Content "$Path.picker.json" -Encoding utf8
+ [ordered]@{scope='OS clipboard paste into native IFileDialog + WM_GETTEXT readback + OS Enter';dialog=$dialog.ToInt64();edit=$edit.ToInt64();path=[MiloProductUi]::ControlText($edit)} | ConvertTo-Json | Set-Content "$Path.picker.json" -Encoding utf8
  Assert-Check ([MiloProductUi]::GetForegroundWindow() -eq $dialog) 'Native save picker lost foreground'
  Assert-Check ([MiloProductUi]::Chord(@(0x0d)) -eq 2) 'Native file save Enter failed'
 }

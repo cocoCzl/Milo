@@ -22,6 +22,8 @@
 
 [48988925766](https://github.com/cocoCzl/Milo/actions/runs/48988925766) 新标签和第二份文本已出现，截图及 UIA Value 均为完整 `SECOND_DIRTY_002`，但等待谓词在 UIA 暂时不可见时先对 null 调用 Replace，抛异常而未继续观察。补充空值短路，仍须精确全文相等才继续，不重发输入。此轮双平台 CI 通过，普通安装回归因驱动异常未完成，不算全通过。
 
+[48992996180](https://github.com/cocoCzl/Milo/actions/runs/48992996180) 经 WM_SETTEXT 设置的文件名已完整读回，进程退出但预期路径不存在，未记录实际保存位置，不能宣布保存成功，也不能仅凭此归因产品写入。原生 Edit 的显示值与 IFileDialog 内部文件名可能未同步；下一次使用正常 OS 剪贴板粘贴，保留完整路径读回和磁盘全文断言，并在失败时归档合成 runner 的设置路径与仓库状态。没有修改产品保存实现、删除断言或重试覆盖原文件。
+
 ## W-02：任务状态的导出表示
 
 产品导出用 schema DOMSerializer 构造独立 HTML，并不包含编辑区 task node view 和 CSS；原来只剩 data-checked，离开 Milo 后既无标记，也无删除线。新增独立导出 DOM 的 disabled checkbox，按原 checked 状态序列化，并为屏幕/打印设置任务布局及完成项删除线。只影响脱离编辑器的导出 DOM，不改编辑区任务交互或 schema。
