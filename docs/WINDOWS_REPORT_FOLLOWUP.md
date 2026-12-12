@@ -14,6 +14,8 @@
 
 修复后首轮 [48975769111](https://github.com/cocoCzl/Milo/actions/runs/48975769111) 已出现确认框，但测试在点击取消后报 Source 不可用，未完成后续分支。原始截图显示 runner 终端遮挡应用、底部取消按钮接近任务栏；UIA 仍能读到确认框，不能把这轮写成取消通过。测试驱动改为最大化到桌面工作区、核实前台与点击点未遮挡，并等待实际 Source 出现；不增加固定 sleep，不改变产品窗口尺寸或退出逻辑。首次失败证据保留。
 
+[48977995207](https://github.com/cocoCzl/Milo/actions/runs/48977995207) 已通过单脏取消后编辑、多个脏标签逐项放弃/取消、干净退出、保存退出并核对磁盘全文。只读失败保住原文件和窗口，但测试取消后立即读 Source 的断言失败；随后原始截图仍完整显示 `UNSAVED_AFTER_WRITE_FAILURE`。这次不能记作全通过或内容已丢失。该分支改为等待严格相等的可访问 Source 全文，截图同时保留 Edit 的实际值，之后才继续编辑；不修改产品保存或关闭逻辑。
+
 ## W-02：任务状态的导出表示
 
 产品导出用 schema DOMSerializer 构造独立 HTML，并不包含编辑区 task node view 和 CSS；原来只剩 data-checked，离开 Milo 后既无标记，也无删除线。新增独立导出 DOM 的 disabled checkbox，按原 checked 状态序列化，并为屏幕/打印设置任务布局及完成项删除线。只影响脱离编辑器的导出 DOM，不改编辑区任务交互或 schema。

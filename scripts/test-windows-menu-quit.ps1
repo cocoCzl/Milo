@@ -101,7 +101,8 @@ try {
    Assert-Check ([IO.File]::ReadAllText($failurePath) -ceq 'ORIGINAL_BYTES') 'Save failure changed original'
    Product-Snapshot $h "$Output/save-failure-confirmation"
    Product-Click $h 'Keep editing'
-   Assert-Check ((Product-Value (Product-Source $h)) -ceq 'UNSAVED_AFTER_WRITE_FAILURE') 'Save failure lost local text'
+   Wait-Observed { (Product-Value (Product-Source $h)) -ceq 'UNSAVED_AFTER_WRITE_FAILURE' } 'cancelled failure returns exact unsaved Source text'
+   Product-Snapshot $h "$Output/save-failure-cancelled"
    Product-Type $h 'EDITABLE_AFTER_FAILED_QUIT'
    $checks.Add(@{stage='save-failure';originalIntact=$true;windowVisible=$true;cancelledAndEditable=$true;source=(Product-Value (Product-Source $h))})
    Product-Menu $h 0 'Quit Milo'

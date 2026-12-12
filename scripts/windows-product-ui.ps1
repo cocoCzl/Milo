@@ -105,7 +105,12 @@ function Product-Menu([IntPtr] $Handle,[int] $Submenu,[string] $Label) {
 }
 function Product-Snapshot([IntPtr] $Handle,[string] $Prefix) {
  $elements=Product-Elements $Handle
- @($elements | ForEach-Object { [ordered]@{name=$_.Current.Name;type=$_.Current.ControlType.ProgrammaticName} }) | ConvertTo-Json -Depth 4 | Set-Content "$Prefix-ui.json" -Encoding utf8
+ @($elements | ForEach-Object {
+  $entry=[ordered]@{name=$_.Current.Name;type=$_.Current.ControlType.ProgrammaticName}
+  $pattern=$null
+  if($_.Current.ControlType -eq [Windows.Automation.ControlType]::Edit -and $_.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern,[ref]$pattern)) { $entry.value=$pattern.Current.Value }
+  $entry
+ }) | ConvertTo-Json -Depth 4 | Set-Content "$Prefix-ui.json" -Encoding utf8
  $w=[Windows.Automation.AutomationElement]::FromHandle($Handle);$r=$w.Current.BoundingRectangle
  $image=[Drawing.Bitmap]::new([int]$r.Width,[int]$r.Height);$g=[Drawing.Graphics]::FromImage($image)
  try {$g.CopyFromScreen([int]$r.X,[int]$r.Y,0,0,$image.Size);$image.Save("$Prefix.png")} finally {$g.Dispose();$image.Dispose()}
