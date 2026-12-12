@@ -50,6 +50,10 @@ try {
     )
     observations.push({ media, tasks })
     assert.equal(tasks.length, 4)
+    assert.deepEqual(
+      tasks.map((task) => task.state),
+      ['false', 'true', 'false', 'true'],
+    )
     if (!baseline)
       for (const task of tasks) {
         assert(task.checkbox && task.boxWidth > 8)

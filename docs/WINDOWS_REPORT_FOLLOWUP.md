@@ -18,6 +18,8 @@
 
 [48978674844](https://github.com/cocoCzl/Milo/actions/runs/48978674844) 的保存退出等待超时，原始截图显示仍停在 Save As，文件名只有 `D:\a\_temp\milo-nsis-verifi` 前缀和自动补全列表，未生成目标文件，不能认定为产品保存后不退出。文件选择框自动化改为确认所属进程/原生对话框、等待实际可用的文件名 Edit，通过该标准控件设置并完整读回路径，再发送 OS Enter；不用无检查的 Unicode 输入突发或重试。文字编辑仍用系统输入。此轮双平台 CI 通过，安装 GUI 回归失败照实保留。
 
+后续原生测试驱动失败同样保留：[48983431904](https://github.com/cocoCzl/Milo/actions/runs/48983431904) 使用了不适合跨进程 Edit 的 GetWindowText，路径读回超时，改用 WM_GETTEXT；[48983814886](https://github.com/cocoCzl/Milo/actions/runs/48983814886) 在第二份新草稿输入时超时，最终新 Source 值为空。脚本的 PostMessage 只排入菜单动作，旧 Source 仍可能暂时可访问；新建后必须等实际标签数量增加，输入前必须等实际键盘焦点。没有改为设置产品内部 Source 或删掉全文断言。双平台 CI 与普通应用安装回归仍分别记账。
+
 ## W-02：任务状态的导出表示
 
 产品导出用 schema DOMSerializer 构造独立 HTML，并不包含编辑区 task node view 和 CSS；原来只剩 data-checked，离开 Milo 后既无标记，也无删除线。新增独立导出 DOM 的 disabled checkbox，按原 checked 状态序列化，并为屏幕/打印设置任务布局及完成项删除线。只影响脱离编辑器的导出 DOM，不改编辑区任务交互或 schema。

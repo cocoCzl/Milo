@@ -219,6 +219,12 @@ it('exports real read-only task markers for completed, pending and nested items'
   const doc = new DOMParser().parseFromString(html, 'text/html')
   const tasks = [...doc.querySelectorAll('li[data-checked]')]
   expect(tasks).toHaveLength(4)
+  expect(tasks.map((task) => task.getAttribute('data-checked'))).toEqual([
+    'false',
+    'true',
+    'false',
+    'true',
+  ])
   for (const task of tasks) {
     const input = task.querySelector(':scope > input') as HTMLInputElement
     expect(input.type).toBe('checkbox')
@@ -226,5 +232,4 @@ it('exports real read-only task markers for completed, pending and nested items'
     expect(input.checked).toBe(task.getAttribute('data-checked') === 'true')
   }
   expect(html).toContain('text-decoration:line-through')
-  expect(source).toContain('- [x] Done')
 })

@@ -98,11 +98,14 @@ function Product-Type([IntPtr] $Handle,[string] $Text) {
  $source=Product-Source $Handle
  Assert-Check ($null -ne $source) 'Source edit field unavailable'
  $source.SetFocus()
+ Wait-Observed { (Product-Source $Handle).Current.HasKeyboardFocus } 'Source owns actual keyboard focus'
  Assert-Check ([MiloProductUi]::Chord(@(0x11,0x41)) -eq 4) 'Ctrl+A input failed'
  Assert-Check ([MiloProductUi]::Text($Text) -eq $Text.Length*2) 'Unicode OS input failed'
  Wait-Observed { (Product-Value (Product-Source $Handle)).Replace("`r`n","`n") -eq $Text.Replace("`r`n","`n") } 'full source publication'
 }
 function Product-Menu([IntPtr] $Handle,[int] $Submenu,[string] $Label) {
+ $tabsBefore=0
+ if($Label -eq 'New Document') { $tabsBefore=@(Product-Elements $Handle | Where-Object {$_.Current.ControlType -eq [Windows.Automation.ControlType]::TabItem}).Count }
  $m=[MiloProductUi]::GetSubMenu([MiloProductUi]::GetMenu($Handle),$Submenu)
  $found=$false
  for($index=0;$index -lt [MiloProductUi]::GetMenuItemCount($m);$index++) {
@@ -115,6 +118,11 @@ function Product-Menu([IntPtr] $Handle,[int] $Submenu,[string] $Label) {
   }
  }
  Assert-Check $found "Actual native menu item missing: $Label"
+ if($Label -eq 'New Document') {
+  # WM_COMMAND only enqueues the frontend action. An old Source field may
+  # remain accessible until the new tab is committed; never type into it.
+  Wait-Observed {@(Product-Elements $Handle | Where-Object {$_.Current.ControlType -eq [Windows.Automation.ControlType]::TabItem}).Count -eq $tabsBefore+1} 'new document tab committed'
+ }
 }
 function Product-Snapshot([IntPtr] $Handle,[string] $Prefix) {
  $elements=Product-Elements $Handle
