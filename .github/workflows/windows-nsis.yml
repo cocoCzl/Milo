@@ -26,24 +26,8 @@ jobs:
       - name: Build and inspect test package
         shell: pwsh
         run: ./scripts/build-windows-nsis.ps1 -Output "$env:RUNNER_TEMP/milo-nsis-package"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: windows-x64-nsis-test
-          path: ${{ runner.temp }}/milo-nsis-package
-          retention-days: 14
-          if-no-files-found: warn
-
-  install:
-    name: Isolated actual install, launch, reinstall and uninstall
-    needs: build
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: windows-x64-nsis-test
-          path: ${{ runner.temp }}/milo-nsis-package
+      # This regression stage keeps installers on the disposable runner only.
+      # Publish evidence, never a new publicly downloadable installer.
       - name: Verify installed ordinary Milo
         shell: pwsh
         run: ./scripts/test-windows-nsis.ps1 -Package "$env:RUNNER_TEMP/milo-nsis-package" -Output "$env:RUNNER_TEMP/milo-nsis-verification"
@@ -51,6 +35,11 @@ jobs:
         if: always()
         with:
           name: windows-x64-nsis-verification
-          path: ${{ runner.temp }}/milo-nsis-verification
+          path: |
+            ${{ runner.temp }}/milo-nsis-verification
+            ${{ runner.temp }}/milo-nsis-package/*.json
+            ${{ runner.temp }}/milo-nsis-package/*.sha256
+            ${{ runner.temp }}/milo-nsis-package/*.ico
+            ${{ runner.temp }}/milo-nsis-package/installer.nsi
           retention-days: 14
           if-no-files-found: error

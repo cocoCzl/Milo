@@ -1,0 +1,85 @@
+# UI test driver for an INSTALLED ordinary application on disposable runners.
+# Standard OS input/menu commands only. No product IPC or diagnostic features.
+. "$PSScriptRoot/windows-package-common.ps1"
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class MiloProductUi {
+ [StructLayout(LayoutKind.Sequential)] public struct Keyboard { public ushort vk,scan; public uint flags,time; public UIntPtr extra; }
+ [StructLayout(LayoutKind.Sequential)] public struct Mouse { public int x,y;public uint data,flags,time;public UIntPtr extra; }
+ [StructLayout(LayoutKind.Explicit)] public struct Data { [FieldOffset(0)] public Keyboard key;[FieldOffset(0)] public Mouse mouse; }
+ [StructLayout(LayoutKind.Sequential)] public struct Input { public uint type;public Data data; }
+ [DllImport("user32.dll")] static extern uint SendInput(uint count,Input[] inputs,int size);
+ [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+ [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+ [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+ [DllImport("user32.dll")] public static extern IntPtr GetMenu(IntPtr h);
+ [DllImport("user32.dll")] public static extern IntPtr GetSubMenu(IntPtr m,int i);
+ [DllImport("user32.dll")] public static extern int GetMenuItemCount(IntPtr m);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern int GetMenuString(IntPtr m,uint i,StringBuilder text,int size,uint flags);
+ [DllImport("user32.dll")] public static extern uint GetMenuItemID(IntPtr m,int i);
+ [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h,uint msg,UIntPtr w,IntPtr l);
+ public static uint Chord(ushort[] keys) {
+  var list=new Input[keys.Length*2];
+  for(int i=0;i<keys.Length;i++){list[i].type=1;list[i].data.key.vk=keys[i];list[keys.Length+i].type=1;list[keys.Length+i].data.key.vk=keys[keys.Length-1-i];list[keys.Length+i].data.key.flags=2;}
+  return SendInput((uint)list.Length,list,Marshal.SizeOf(typeof(Input)));
+ }
+ public static uint Text(string text) {
+  var list=new Input[text.Length*2];
+  for(int i=0;i<text.Length;i++){list[i*2].type=1;list[i*2].data.key.scan=text[i];list[i*2].data.key.flags=4;list[i*2+1]=list[i*2];list[i*2+1].data.key.flags=6;}
+  return SendInput((uint)list.Length,list,Marshal.SizeOf(typeof(Input)));
+ }
+}
+'@
+function Product-Elements([IntPtr] $Handle) {
+ $w=[Windows.Automation.AutomationElement]::FromHandle($Handle)
+ return $w.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition)
+}
+function Product-Button([IntPtr] $Handle,[string] $Name) {
+ return @(Product-Elements $Handle | Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::Button -and $_.Current.Name -eq $Name }) | Select-Object -First 1
+}
+function Product-Click([IntPtr] $Handle,[string] $Name) {
+ Wait-Observed { $null -ne (Product-Button $Handle $Name) } "button $Name"
+ $button=Product-Button $Handle $Name
+ $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+}
+function Product-Source([IntPtr] $Handle) {
+ return @(Product-Elements $Handle | Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::Edit -and $_.Current.Name -like '*Markdown source*' }) | Select-Object -First 1
+}
+function Product-Value($Element) {
+ if ($null -eq $Element) { return $null }
+ return $Element.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
+}
+function Product-Type([IntPtr] $Handle,[string] $Text) {
+ [void][MiloProductUi]::SetForegroundWindow($Handle)
+ Wait-Observed { [MiloProductUi]::GetForegroundWindow() -eq $Handle } 'ordinary product foreground'
+ $source=Product-Source $Handle
+ Assert-Check ($null -ne $source) 'Source edit field unavailable'
+ $source.SetFocus()
+ Assert-Check ([MiloProductUi]::Chord(@(0x11,0x41)) -eq 4) 'Ctrl+A input failed'
+ Assert-Check ([MiloProductUi]::Text($Text) -eq $Text.Length*2) 'Unicode OS input failed'
+ Wait-Observed { (Product-Value (Product-Source $Handle)).Replace("`r`n","`n") -eq $Text.Replace("`r`n","`n") } 'full source publication'
+}
+function Product-Menu([IntPtr] $Handle,[int] $Submenu,[string] $Label) {
+ $m=[MiloProductUi]::GetSubMenu([MiloProductUi]::GetMenu($Handle),$Submenu)
+ $found=$false
+ for($index=0;$index -lt [MiloProductUi]::GetMenuItemCount($m);$index++) {
+  $s=[Text.StringBuilder]::new(256)
+  [void][MiloProductUi]::GetMenuString($m,$index,$s,256,0x400)
+  if($s.ToString().Split("`t")[0].Replace('&','') -eq $Label) {
+   $id=[MiloProductUi]::GetMenuItemID($m,$index)
+   Assert-Check ([MiloProductUi]::PostMessage($Handle,0x111,[UIntPtr]::new($id),[IntPtr]::Zero)) 'Menu delivery failed'
+   $found=$true;break
+  }
+ }
+ Assert-Check $found "Actual native menu item missing: $Label"
+}
+function Product-Snapshot([IntPtr] $Handle,[string] $Prefix) {
+ $elements=Product-Elements $Handle
+ @($elements | ForEach-Object { [ordered]@{name=$_.Current.Name;type=$_.Current.ControlType.ProgrammaticName} }) | ConvertTo-Json -Depth 4 | Set-Content "$Prefix-ui.json" -Encoding utf8
+ $w=[Windows.Automation.AutomationElement]::FromHandle($Handle);$r=$w.Current.BoundingRectangle
+ $image=[Drawing.Bitmap]::new([int]$r.Width,[int]$r.Height);$g=[Drawing.Graphics]::FromImage($image)
+ try {$g.CopyFromScreen([int]$r.X,[int]$r.Y,0,0,$image.Size);$image.Save("$Prefix.png")} finally {$g.Dispose();$image.Dispose()}
+}

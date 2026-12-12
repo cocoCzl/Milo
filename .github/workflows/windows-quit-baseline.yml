@@ -1,0 +1,32 @@
+name: Windows W-01 baseline evidence
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  baseline:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-x64-nsis-test
+          run-id: 48571070006
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: ${{ runner.temp }}/baseline-package
+      - name: Install existing c500007 ordinary product and reproduce dirty menu quit
+        shell: pwsh
+        run: |
+          $package = "$env:RUNNER_TEMP/baseline-package"
+          $installer = Join-Path $package 'Milo_0.4.1_x64-setup.exe'
+          if ((Get-FileHash $installer).Hash.ToLowerInvariant() -ne '5b797dc236addb67c3ef272426019d94eed6661cc769c4e6a1a8d7e284517082') { throw 'Baseline hash mismatch' }
+          $destination = "$env:RUNNER_TEMP/W01 baseline Milo"
+          $p = Start-Process $installer -ArgumentList "/S /D=$destination" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw 'Baseline install failed' }
+          ./scripts/test-windows-menu-quit.ps1 -Executable "$destination/milo.exe" -Output "$env:RUNNER_TEMP/w01-baseline" -Baseline
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: w01-baseline-evidence
+          path: ${{ runner.temp }}/w01-baseline
