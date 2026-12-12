@@ -35,6 +35,7 @@ try {
   await standalone
     .locator('img')
     .evaluateAll((images) => Promise.all(images.map((img) => img.decode())))
+  await standalone.evaluate(() => document.fonts.ready)
   for (const media of ['screen', 'print']) {
     await standalone.emulateMedia({ media })
     const tasks = await standalone.locator('li[data-checked]').evaluateAll((items) =>
@@ -48,7 +49,28 @@ try {
         boxWidth: item.querySelector('input')?.getBoundingClientRect().width,
       })),
     )
-    observations.push({ media, tasks })
+    const diagrams = await standalone.locator('svg').evaluateAll((items) =>
+      items.map((svg) => {
+        const view = svg.viewBox.baseVal
+        const content = svg.querySelector(':scope > g')?.getBBox()
+        return {
+          viewBox: { x: view.x, y: view.y, width: view.width, height: view.height },
+          content: content && {
+            x: content.x,
+            y: content.y,
+            width: content.width,
+            height: content.height,
+          },
+          fitsViewBox:
+            !!content &&
+            content.x >= view.x &&
+            content.y >= view.y &&
+            content.x + content.width <= view.x + view.width &&
+            content.y + content.height <= view.y + view.height,
+        }
+      }),
+    )
+    observations.push({ media, tasks, diagrams })
     assert.equal(tasks.length, 4)
     assert.deepEqual(
       tasks.map((task) => task.state),
@@ -87,7 +109,7 @@ try {
   console.log(
     baseline
       ? 'BASELINE: product task markers/strike observations preserved; not a fix.'
-      : 'PASS: product HTML and print task checkboxes/strike, nested states; tables/code/Mermaid/image retained.',
+      : 'PASS: product HTML/print task states and strike; table/code/image/SVG present. Mermaid layout bounds recorded separately.',
   )
 } finally {
   await browser.close()

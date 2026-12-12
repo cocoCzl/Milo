@@ -28,7 +28,9 @@
 
 产品导出用 schema DOMSerializer 构造独立 HTML，并不包含编辑区 task node view 和 CSS；原来只剩 data-checked，离开 Milo 后既无标记，也无删除线。新增独立导出 DOM 的 disabled checkbox，按原 checked 状态序列化，并为屏幕/打印设置任务布局及完成项删除线。只影响脱离编辑器的导出 DOM，不改编辑区任务交互或 schema。
 
-`test-task-export-browser.mjs` 生成真实产品 HTML（浏览器入口原生 IPC 模拟），独立 Chromium/WebKit 打开，检查 screen/print 可见盒宽、checked 状态、删除线及嵌套任务，保留截图；Chromium 实际打印 PDF 后用 Poppler 渲染每页检查。表格/代码/Mermaid/图片保留。基线及修复后 HTML/PDF 并列保留，不只检查 data 属性。Windows 安装脚本另外操作普通产品导出实际 HTML，再以独立 Chromium 生成 PDF。**该 PDF 不是 Microsoft Print to PDF**；修复后系统原生打印到 PDF 仍需 Windows 用户定向复核，不把浏览器 PDF 当成该项通过。macOS Chromium/WebKit 及既有导出回归继续保留。
+`test-task-export-browser.mjs` 生成真实产品 HTML（浏览器入口原生 IPC 模拟），独立 Chromium/WebKit 打开，检查 screen/print 可见盒宽、checked 状态、删除线及嵌套任务，保留截图；Chromium 实际打印 PDF 后用 Poppler 渲染每页检查。本机样例的表格/代码/Mermaid/图片显示正常；Windows 的 SVG 存在检查不能证明未裁切，见下文逐页复核。基线及修复后 HTML/PDF 并列保留，不只检查 data 属性。Windows 安装脚本另外操作普通产品导出实际 HTML，再以独立 Chromium 生成 PDF。**该 PDF 不是 Microsoft Print to PDF**；修复后系统原生打印到 PDF 仍需 Windows 用户定向复核，不把浏览器 PDF 当成该项通过。macOS Chromium/WebKit 及既有导出回归继续保留。
+
+8198e72 的普通安装回归终于完成全部退出矩阵、只读失败保护和真实 HTML 导出，正常 OS 粘贴的路径与磁盘全文均核对通过。逐页检查其实际导出 HTML 打印的 PDF：四项任务状态/删除线、表格/代码/图片正确，但 Mermaid 的 End 被裁切，原检查只确认 SVG 存在，不能据此说布局通过。Windows SVG viewBox 为 `-55.83203125 -32.5 213.49603271484375 73`，End 节点中心 x 为 196.8203125，超出右界。仅增加一次 c500007 已安装普通旧版、同合成文档的导出对照；记录实际几何和 PDF，不因旧版或当前自动化绿色忽略画面。若旧版同样发生，列为既有待修项，不扩大本轮产品修改。
 
 ## W-03：固定自动保存，不新增开关
 

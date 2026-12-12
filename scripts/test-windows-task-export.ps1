@@ -7,15 +7,17 @@ $source="# Task export regression`n`n- [ ] Shape the draft`n- [x] Review the out
 $path=Join-Path $Output 'tasks.md';[IO.File]::WriteAllText($path,$source)
 $start=[Diagnostics.ProcessStartInfo]::new($Executable);$start.UseShellExecute=$false;$start.ArgumentList.Add($path)
 $p=[Diagnostics.Process]::Start($start)
-$report=[ordered]@{passed=$false;scope='ordinary installed Milo actual HTML export; PDF rendering by independent Chromium, not Microsoft Print to PDF'}
+$baseline=$env:MILO_EXPORT_BASELINE -eq '1'
+$report=[ordered]@{passed=$false;baseline=$baseline;scope='ordinary installed Milo actual HTML export; PDF rendering by independent Chromium, not Microsoft Print to PDF; baseline passed means characterization only'}
 try {
  Wait-Observed {$p.Refresh();-not $p.HasExited -and $p.MainWindowHandle -ne [IntPtr]::Zero} 'export product window' 45
  $h=$p.MainWindowHandle
  Wait-Observed {$null -ne (Product-Button $h 'More actions')} 'product export frontend ready' 45
  Wait-Observed {@(Product-Elements $h | Where-Object {$_.Current.ControlType -eq [Windows.Automation.ControlType]::TabItem -and $_.Current.Name -eq 'tasks.md'}).Count -gt 0} 'export source document loaded'
  Product-Click $h 'More actions'
- Wait-Observed {$null -ne (Product-Button $h 'Show in File Explorer')} 'installed Windows platform reveal label'
- $report.revealLabel='Show in File Explorer'
+ $revealLabel=if($baseline){'Show in Finder'}else{'Show in File Explorer'}
+ Wait-Observed {$null -ne (Product-Button $h $revealLabel)} 'installed Windows platform reveal label'
+ $report.revealLabel=$revealLabel
  Product-Click $h 'Export current document as HTML…'
  $html=Join-Path $Output 'actual-product-export.html'
  Product-SavePicker $h $html

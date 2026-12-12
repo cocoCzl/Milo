@@ -8,7 +8,14 @@ jobs:
   baseline:
     runs-on: windows-latest
     steps:
+      - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install chromium
       - uses: actions/download-artifact@v4
         with:
           name: windows-x64-nsis-test
@@ -24,9 +31,13 @@ jobs:
           $destination = Join-Path $env:RUNNER_TEMP 'W01 baseline Milo'
           $p = Start-Process $installer -ArgumentList "/S /D=$destination" -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw 'Baseline install failed' }
+          $env:MILO_EXPORT_BASELINE = '1'
+          ./scripts/test-windows-task-export.ps1 -Executable (Join-Path $destination 'milo.exe') -Output "$env:RUNNER_TEMP/w02-export-baseline"
           ./scripts/test-windows-menu-quit.ps1 -Executable (Join-Path $destination 'milo.exe') -Output "$env:RUNNER_TEMP/w01-baseline" -Baseline
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: w01-baseline-evidence
-          path: ${{ runner.temp }}/w01-baseline
+          path: |
+            ${{ runner.temp }}/w01-baseline
+            ${{ runner.temp }}/w02-export-baseline
