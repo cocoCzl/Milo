@@ -12,6 +12,7 @@ try {
  Wait-Observed {$p.Refresh();-not $p.HasExited -and $p.MainWindowHandle -ne [IntPtr]::Zero} 'export product window' 45
  $h=$p.MainWindowHandle
  Wait-Observed {$null -ne (Product-Button $h 'More actions')} 'product export frontend ready' 45
+ Wait-Observed {@(Product-Elements $h | Where-Object {$_.Current.ControlType -eq [Windows.Automation.ControlType]::TabItem -and $_.Current.Name -eq 'tasks.md'}).Count -gt 0} 'export source document loaded'
  Product-Click $h 'More actions'
  Product-Click $h 'Export current document as HTML…'
  $html=Join-Path $Output 'actual-product-export.html'

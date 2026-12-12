@@ -14,6 +14,7 @@ try {
  Wait-Observed {$p.Refresh();-not $p.HasExited -and $p.MainWindowHandle -ne [IntPtr]::Zero} 'ordinary application main window' 45
  $h=$p.MainWindowHandle
  Wait-Observed {$null -ne (Product-Button $h 'New document')} 'ordinary frontend ready' 45
+ Wait-Observed {@(Product-Elements $h | Where-Object {$_.Current.ControlType -eq [Windows.Automation.ControlType]::TabItem -and $_.Current.Name -eq 'clean.md'}).Count -gt 0} 'initial clean document loaded'
  Product-Menu $h 1 'New Document'
  Product-Click $h 'Source'
  $draft="# W-01 native menu quit`n`nUNSAVED_中文_001"
@@ -56,6 +57,10 @@ try {
    Wait-Observed {$script:p.Refresh();-not $script:p.HasExited -and $script:p.MainWindowHandle -ne [IntPtr]::Zero} 'product relaunch' 45
    $script:h=$script:p.MainWindowHandle
    Wait-Observed {$null -ne (Product-Button $script:h 'New document')} 'frontend relaunch ready' 45
+   if($Path) {
+    $name=[IO.Path]::GetFileName($Path)
+    Wait-Observed {@(Product-Elements $script:h | Where-Object {$_.Current.ControlType -eq [Windows.Automation.ControlType]::TabItem -and $_.Current.Name -eq $name}).Count -gt 0} 'requested document loaded'
+   }
   }
   # Actual clean quit must remain possible. No blanket exit block.
   Start-Product

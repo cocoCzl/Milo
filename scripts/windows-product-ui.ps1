@@ -13,6 +13,10 @@ public static class MiloProductUi {
  [StructLayout(LayoutKind.Sequential)] public struct Input { public uint type;public Data data; }
  [DllImport("user32.dll")] static extern uint SendInput(uint count,Input[] inputs,int size);
  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+ [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h,int command);
+ [StructLayout(LayoutKind.Sequential)] public struct Point { public int x,y;public Point(int x,int y){this.x=x;this.y=y;} }
+ [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point point);
+ [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h,uint flags);
  [DllImport("user32.dll")] static extern bool SetCursorPos(int x,int y);
  [DllImport("user32.dll")] static extern void mouse_event(uint flags,uint x,uint y,uint data,UIntPtr extra);
  public static void Click(int x,int y){SetCursorPos(x,y);mouse_event(2,0,0,0,UIntPtr.Zero);mouse_event(4,0,0,0,UIntPtr.Zero);}
@@ -44,14 +48,28 @@ function Product-Button([IntPtr] $Handle,[string] $Name) {
  return @(Product-Elements $Handle | Where-Object { ($_.Current.ControlType -eq [Windows.Automation.ControlType]::Button -or $_.Current.ControlType -eq [Windows.Automation.ControlType]::MenuItem) -and $_.Current.Name -eq $Name }) | Select-Object -First 1
 }
 function Product-Click([IntPtr] $Handle,[string] $Name) {
+ Product-Foreground $Handle
  Wait-Observed { $null -ne (Product-Button $Handle $Name) } "button $Name"
  $button=Product-Button $Handle $Name
  # WebView toggle buttons may expose no InvokePattern. Use the observed
  # accessible rectangle with ordinary mouse input, not synthetic DOM clicks.
- [void][MiloProductUi]::SetForegroundWindow($Handle)
  $r=$button.Current.BoundingRectangle
  Assert-Check ($r.Width -gt 0 -and $r.Height -gt 0) "Button is not visible: $Name"
- [MiloProductUi]::Click([int]($r.X+$r.Width/2),[int]($r.Y+$r.Height/2))
+ $point=[MiloProductUi+Point]::new([int]($r.X+$r.Width/2),[int]($r.Y+$r.Height/2))
+ Wait-Observed { [MiloProductUi]::GetAncestor([MiloProductUi]::WindowFromPoint($point),2) -eq $Handle } "unobscured button $Name"
+ [MiloProductUi]::Click($point.x,$point.y)
+}
+function Product-Foreground([IntPtr] $Handle) {
+ # Runner desktop is 1024x768, smaller than the default product window.
+ # Maximize into its work area so bottom confirmation buttons are reachable.
+ [void][MiloProductUi]::ShowWindow($Handle,3)
+ if([MiloProductUi]::GetForegroundWindow() -ne $Handle) {
+  # An ordinary OS Alt keystroke permits foreground activation under Windows'
+  # foreground lock. Do not assume SetForegroundWindow succeeded.
+  Assert-Check ([MiloProductUi]::Chord(@(0x12)) -eq 2) 'Foreground Alt input failed'
+  [void][MiloProductUi]::SetForegroundWindow($Handle)
+ }
+ Wait-Observed { [MiloProductUi]::GetForegroundWindow() -eq $Handle } 'ordinary product foreground'
 }
 function Product-Source([IntPtr] $Handle) {
  return @(Product-Elements $Handle | Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::Edit -and $_.Current.Name -like '*Markdown source*' }) | Select-Object -First 1
@@ -61,8 +79,9 @@ function Product-Value($Element) {
  return $Element.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
 }
 function Product-Type([IntPtr] $Handle,[string] $Text) {
- [void][MiloProductUi]::SetForegroundWindow($Handle)
- Wait-Observed { [MiloProductUi]::GetForegroundWindow() -eq $Handle } 'ordinary product foreground'
+ Product-Foreground $Handle
+ # Mode switches and dismissing a modal publish accessibility asynchronously.
+ Wait-Observed { $null -ne (Product-Source $Handle) } 'accessible Source editor after transition'
  $source=Product-Source $Handle
  Assert-Check ($null -ne $source) 'Source edit field unavailable'
  $source.SetFocus()
