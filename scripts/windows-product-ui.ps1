@@ -98,10 +98,10 @@ function Product-Type([IntPtr] $Handle,[string] $Text) {
  $source=Product-Source $Handle
  Assert-Check ($null -ne $source) 'Source edit field unavailable'
  $source.SetFocus()
- Wait-Observed { (Product-Source $Handle).Current.HasKeyboardFocus } 'Source owns actual keyboard focus'
+ Wait-Observed { $current=Product-Source $Handle; $null -ne $current -and $current.Current.HasKeyboardFocus } 'Source owns actual keyboard focus'
  Assert-Check ([MiloProductUi]::Chord(@(0x11,0x41)) -eq 4) 'Ctrl+A input failed'
  Assert-Check ([MiloProductUi]::Text($Text) -eq $Text.Length*2) 'Unicode OS input failed'
- Wait-Observed { (Product-Value (Product-Source $Handle)).Replace("`r`n","`n") -eq $Text.Replace("`r`n","`n") } 'full source publication'
+ Wait-Observed { $actual=Product-Value (Product-Source $Handle); $null -ne $actual -and $actual.Replace("`r`n","`n") -ceq $Text.Replace("`r`n","`n") } 'full source publication'
 }
 function Product-Menu([IntPtr] $Handle,[int] $Submenu,[string] $Label) {
  $tabsBefore=0

@@ -20,6 +20,8 @@
 
 后续原生测试驱动失败同样保留：[48983431904](https://github.com/cocoCzl/Milo/actions/runs/48983431904) 使用了不适合跨进程 Edit 的 GetWindowText，路径读回超时，改用 WM_GETTEXT；[48983814886](https://github.com/cocoCzl/Milo/actions/runs/48983814886) 在第二份新草稿输入时超时，最终新 Source 值为空。脚本的 PostMessage 只排入菜单动作，旧 Source 仍可能暂时可访问；新建后必须等实际标签数量增加，输入前必须等实际键盘焦点。没有改为设置产品内部 Source 或删掉全文断言。双平台 CI 与普通应用安装回归仍分别记账。
 
+[48988925766](https://github.com/cocoCzl/Milo/actions/runs/48988925766) 新标签和第二份文本已出现，截图及 UIA Value 均为完整 `SECOND_DIRTY_002`，但等待谓词在 UIA 暂时不可见时先对 null 调用 Replace，抛异常而未继续观察。补充空值短路，仍须精确全文相等才继续，不重发输入。此轮双平台 CI 通过，普通安装回归因驱动异常未完成，不算全通过。
+
 ## W-02：任务状态的导出表示
 
 产品导出用 schema DOMSerializer 构造独立 HTML，并不包含编辑区 task node view 和 CSS；原来只剩 data-checked，离开 Milo 后既无标记，也无删除线。新增独立导出 DOM 的 disabled checkbox，按原 checked 状态序列化，并为屏幕/打印设置任务布局及完成项删除线。只影响脱离编辑器的导出 DOM，不改编辑区任务交互或 schema。
