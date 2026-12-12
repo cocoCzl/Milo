@@ -13,6 +13,9 @@ public static class MiloProductUi {
  [StructLayout(LayoutKind.Sequential)] public struct Input { public uint type;public Data data; }
  [DllImport("user32.dll")] static extern uint SendInput(uint count,Input[] inputs,int size);
  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+ [DllImport("user32.dll")] static extern bool SetCursorPos(int x,int y);
+ [DllImport("user32.dll")] static extern void mouse_event(uint flags,uint x,uint y,uint data,UIntPtr extra);
+ public static void Click(int x,int y){SetCursorPos(x,y);mouse_event(2,0,0,0,UIntPtr.Zero);mouse_event(4,0,0,0,UIntPtr.Zero);}
  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
  [DllImport("user32.dll")] public static extern IntPtr GetMenu(IntPtr h);
@@ -43,7 +46,12 @@ function Product-Button([IntPtr] $Handle,[string] $Name) {
 function Product-Click([IntPtr] $Handle,[string] $Name) {
  Wait-Observed { $null -ne (Product-Button $Handle $Name) } "button $Name"
  $button=Product-Button $Handle $Name
- $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+ # WebView toggle buttons may expose no InvokePattern. Use the observed
+ # accessible rectangle with ordinary mouse input, not synthetic DOM clicks.
+ [void][MiloProductUi]::SetForegroundWindow($Handle)
+ $r=$button.Current.BoundingRectangle
+ Assert-Check ($r.Width -gt 0 -and $r.Height -gt 0) "Button is not visible: $Name"
+ [MiloProductUi]::Click([int]($r.X+$r.Width/2),[int]($r.Y+$r.Height/2))
 }
 function Product-Source([IntPtr] $Handle) {
  return @(Product-Elements $Handle | Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::Edit -and $_.Current.Name -like '*Markdown source*' }) | Select-Object -First 1
