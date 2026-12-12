@@ -169,6 +169,20 @@ export async function exportDocumentHTML(
       )
       host.replaceChildren(inertImages.serializeFragment(model.content))
     })
+    // The editor's task node view/CSS is not part of standalone export.
+    // Emit a real, read-only form marker so screen and system printing retain
+    // both states even outside Milo; only the exported detached DOM changes.
+    for (const item of host.querySelectorAll<HTMLElement>('li[data-checked]')) {
+      const checkbox = document.createElement('input')
+      checkbox.type = 'checkbox'
+      checkbox.disabled = true
+      checkbox.setAttribute(
+        'aria-label',
+        item.dataset.checked === 'true' ? 'Completed task' : 'Incomplete task',
+      )
+      if (item.dataset.checked === 'true') checkbox.setAttribute('checked', '')
+      item.prepend(checkbox)
+    }
     const ids = new Set<string>()
     for (const heading of host.querySelectorAll('h1,h2,h3,h4,h5,h6')) {
       const base = heading.id
@@ -292,7 +306,7 @@ export async function exportDocumentHTML(
 function* documentParts(host: HTMLElement, title: string, frontMatter: string): Generator<string> {
   yield '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'; font-src \'none\'; base-uri \'none\'; form-action \'none\'"><title>'
   yield* escapedHTML(title)
-  yield "</title><style>\n@page{size:auto;margin:18mm}*{box-sizing:border-box}body{max-width:820px;margin:32px auto;padding:0 20px;color:#202020;background:white;font:16px/1.65 -apple-system,BlinkMacSystemFont,sans-serif;overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4;background:#f4f4f4;padding:12px;font:13px/1.5 ui-monospace,monospace}code{font-family:ui-monospace,monospace}table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:14px}th,td{border:1px solid #aaa;padding:6px;overflow-wrap:anywhere}thead{display:table-header-group}tr,img,svg{break-inside:avoid}img,svg{max-width:100%;height:auto}blockquote{border-left:3px solid #bbb;margin-left:0;padding-left:16px}a{color:#245898}@media print{body{max-width:none;margin:0;padding:0}pre{font-size:10pt}table{font-size:9pt;width:calc(100% - 2px)}\n/* Leave collapsed outer borders inside WKWebView's rounded print clip. */\n/* WKWebView can ignore keep-with-next at block boundaries. Reserve just three\n   body lines inside the unbreakable heading box, then let the following block\n   flow into that space. Never wrap or prevent splitting an entire section. */\n:is(h1,h2,h3,h4,h5,h6){page-break-inside:avoid;break-inside:avoid;page-break-after:avoid;break-after:avoid-page;padding-bottom:4.95rem;margin-bottom:-4.95rem}\n:is(h1,h2,h3,h4,h5,h6)+*{page-break-before:avoid;break-before:avoid-page}\np,pre,table{page-break-inside:auto;break-inside:auto}p{orphans:3;widows:3}}\n</style></head><body>"
+  yield "</title><style>\n@page{size:auto;margin:18mm}*{box-sizing:border-box}body{max-width:820px;margin:32px auto;padding:0 20px;color:#202020;background:white;font:16px/1.65 -apple-system,BlinkMacSystemFont,sans-serif;overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4;background:#f4f4f4;padding:12px;font:13px/1.5 ui-monospace,monospace}code{font-family:ui-monospace,monospace}table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:14px}th,td{border:1px solid #aaa;padding:6px;overflow-wrap:anywhere}thead{display:table-header-group}tr,img,svg{break-inside:avoid}img,svg{max-width:100%;height:auto}blockquote{border-left:3px solid #bbb;margin-left:0;padding-left:16px}a{color:#245898}li[data-checked]{position:relative;list-style:none;padding-left:1.6em}li[data-checked]>input[type=checkbox]{position:absolute;left:0;top:.3em;width:1em;height:1em;margin:0;accent-color:#263445}li[data-checked=true]>p{text-decoration:line-through}@media print{body{max-width:none;margin:0;padding:0}pre{font-size:10pt}table{font-size:9pt;width:calc(100% - 2px)}\n/* Leave collapsed outer borders inside WKWebView's rounded print clip. */\n/* WKWebView can ignore keep-with-next at block boundaries. Reserve just three\n   body lines inside the unbreakable heading box, then let the following block\n   flow into that space. Never wrap or prevent splitting an entire section. */\n:is(h1,h2,h3,h4,h5,h6){page-break-inside:avoid;break-inside:avoid;page-break-after:avoid;break-after:avoid-page;padding-bottom:4.95rem;margin-bottom:-4.95rem}\n:is(h1,h2,h3,h4,h5,h6)+*{page-break-before:avoid;break-before:avoid-page}\np,pre,table{page-break-inside:auto;break-inside:auto}p{orphans:3;widows:3}}\n</style></head><body>"
   if (frontMatter) {
     yield '<details><summary>Front Matter</summary><pre>'
     yield* escapedHTML(frontMatter)

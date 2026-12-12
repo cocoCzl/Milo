@@ -28,6 +28,7 @@ jobs:
         run: ./scripts/build-windows-nsis.ps1 -Output "$env:RUNNER_TEMP/milo-nsis-package"
       # This regression stage keeps installers on the disposable runner only.
       # Publish evidence, never a new publicly downloadable installer.
+      - run: npx playwright install chromium
       - name: Verify installed ordinary Milo
         shell: pwsh
         run: ./scripts/test-windows-nsis.ps1 -Package "$env:RUNNER_TEMP/milo-nsis-package" -Output "$env:RUNNER_TEMP/milo-nsis-verification"

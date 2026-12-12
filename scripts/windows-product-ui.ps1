@@ -41,7 +41,7 @@ function Product-Elements([IntPtr] $Handle) {
  return $w.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition)
 }
 function Product-Button([IntPtr] $Handle,[string] $Name) {
- return @(Product-Elements $Handle | Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::Button -and $_.Current.Name -eq $Name }) | Select-Object -First 1
+ return @(Product-Elements $Handle | Where-Object { ($_.Current.ControlType -eq [Windows.Automation.ControlType]::Button -or $_.Current.ControlType -eq [Windows.Automation.ControlType]::MenuItem) -and $_.Current.Name -eq $Name }) | Select-Object -First 1
 }
 function Product-Click([IntPtr] $Handle,[string] $Name) {
  Wait-Observed { $null -ne (Product-Button $Handle $Name) } "button $Name"
@@ -90,4 +90,12 @@ function Product-Snapshot([IntPtr] $Handle,[string] $Prefix) {
  $w=[Windows.Automation.AutomationElement]::FromHandle($Handle);$r=$w.Current.BoundingRectangle
  $image=[Drawing.Bitmap]::new([int]$r.Width,[int]$r.Height);$g=[Drawing.Graphics]::FromImage($image)
  try {$g.CopyFromScreen([int]$r.X,[int]$r.Y,0,0,$image.Size);$image.Save("$Prefix.png")} finally {$g.Dispose();$image.Dispose()}
+}
+
+function Product-SavePicker([IntPtr] $Main,[string] $Path) {
+ Wait-Observed {[MiloProductUi]::GetForegroundWindow() -ne $Main} 'actual native save picker'
+ Assert-Check ([MiloProductUi]::Chord(@(0x12,0x4e)) -eq 4) 'Native file name focus failed'
+ Assert-Check ([MiloProductUi]::Chord(@(0x11,0x41)) -eq 4) 'Native file name selection failed'
+ Assert-Check ([MiloProductUi]::Text($Path) -eq $Path.Length*2) 'Native file name input failed'
+ Assert-Check ([MiloProductUi]::Chord(@(0x0d)) -eq 2) 'Native file save Enter failed'
 }

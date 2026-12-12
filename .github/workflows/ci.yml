@@ -135,6 +135,7 @@ jobs:
           node scripts/test-source-find-browser.mjs
           node scripts/test-source-reveal-browser.mjs
           node scripts/test-preview-export-browser.mjs
+          node scripts/test-task-export-browser.mjs
           node scripts/test-presentation-browser.mjs
           node scripts/test-ui-residuals-browser.mjs
           node scripts/test-export-workflow-browser.mjs
@@ -162,6 +163,7 @@ jobs:
           node scripts/test-source-find-browser.mjs
           node scripts/test-source-reveal-browser.mjs
           node scripts/test-preview-export-browser.mjs
+          node scripts/test-task-export-browser.mjs
           node scripts/test-presentation-browser.mjs
           node scripts/test-ui-residuals-browser.mjs
           node scripts/test-export-workflow-browser.mjs

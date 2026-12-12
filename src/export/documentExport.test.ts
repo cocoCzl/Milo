@@ -212,3 +212,19 @@ it.each([
     }
   },
 )
+
+it('exports real read-only task markers for completed, pending and nested items', async () => {
+  const source = '- [ ] Pending\n- [x] Done\n  - [ ] Nested pending\n  - [x] Nested done\n'
+  const html = await exportDocumentHTML({ source, path: null, title: 'Tasks', revision: 0 })
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+  const tasks = [...doc.querySelectorAll('li[data-checked]')]
+  expect(tasks).toHaveLength(4)
+  for (const task of tasks) {
+    const input = task.querySelector(':scope > input') as HTMLInputElement
+    expect(input.type).toBe('checkbox')
+    expect(input.disabled).toBe(true)
+    expect(input.checked).toBe(task.getAttribute('data-checked') === 'true')
+  }
+  expect(html).toContain('text-decoration:line-through')
+  expect(source).toContain('- [x] Done')
+})
