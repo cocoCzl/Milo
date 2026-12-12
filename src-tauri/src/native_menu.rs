@@ -129,6 +129,13 @@ pub fn install(app: &AppHandle, locale: &str) -> tauri::Result<()> {
             None,
         )?)
         .build()?;
+    // muda's Windows predefined Quit posts WM_QUIT directly, bypassing Tauri's
+    // cancellable ExitRequested and Milo's frontend unsaved-content protection.
+    #[cfg(target_os = "windows")]
+    let quit =
+        MenuItemBuilder::with_id("milo-request-quit", tr("Quit Milo", "退出 Milo")).build(app)?;
+    #[cfg(not(target_os = "windows"))]
+    let quit = PredefinedMenuItem::quit(app, Some(tr("Quit Milo", "退出 Milo")))?;
     let application = SubmenuBuilder::new(app, "Milo")
         .item(&PredefinedMenuItem::about(
             app,
@@ -136,10 +143,7 @@ pub fn install(app: &AppHandle, locale: &str) -> tauri::Result<()> {
             None,
         )?)
         .separator()
-        .item(&PredefinedMenuItem::quit(
-            app,
-            Some(tr("Quit Milo", "退出 Milo")),
-        )?)
+        .item(&quit)
         .build()?;
     let menu = MenuBuilder::new(app)
         .item(&application)

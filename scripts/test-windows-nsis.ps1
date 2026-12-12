@@ -183,6 +183,7 @@ try {
     Wait-Observed { $process.HasExited } 'normal native-menu quit via product frontend' 45
     $observations.Add([ordered]@{ stage = 'normal-menu-quit'; label = $quitLabel; exitCode = $process.ExitCode })
     Assert-Check ($process.ExitCode -eq 0) 'Installed product exited with error'
+    & "$PSScriptRoot/test-windows-menu-quit.ps1" -Executable (Join-Path $install 'milo.exe') -Output (Join-Path $Output 'menu-quit')
     Run-Installer $installer "/S /D=$install" 'same-version-reinstall'
     Check-Installed 'same-version-reinstall-inspection'
     Assert-Check ((Get-FileHash $insideDocument).Hash -eq $insideHash) 'Reinstall changed a user document'

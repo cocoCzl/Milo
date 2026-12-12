@@ -219,6 +219,13 @@ pub fn run() {
             native_menu::install(app.handle(), "en")?;
             app.manage(native_menu::NativeMenuLocale::default());
             app.on_menu_event(|app, event| {
+                #[cfg(target_os = "windows")]
+                if event.id().0 == "milo-request-quit" {
+                    // Queue/replay before frontend readiness just like window
+                    // close. Only complete_close("quit") can approve app.exit.
+                    request_close(app, "quit", "windows-menu");
+                    return;
+                }
                 let _ = app.emit("milo://command", event.id().0.clone());
             });
             Ok(())
