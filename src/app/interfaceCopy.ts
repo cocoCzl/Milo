@@ -509,5 +509,16 @@ const chineseCopy = {
 } satisfies InterfaceCopy
 
 export function interfaceCopy(locale: 'en' | 'zh-CN'): InterfaceCopy {
-  return locale === 'zh-CN' ? chineseCopy : englishCopy
+  const copy = locale === 'zh-CN' ? chineseCopy : englishCopy
+  const platform = typeof navigator === 'undefined' ? '' : navigator.platform
+  if (/Win/i.test(platform))
+    return {
+      ...copy,
+      revealInFinder: locale === 'zh-CN' ? '在文件资源管理器中显示' : 'Show in File Explorer',
+    }
+  if (/Mac|iPhone|iPad|iPod/i.test(platform)) return copy
+  return {
+    ...copy,
+    revealInFinder: locale === 'zh-CN' ? '在文件管理器中显示' : 'Show in file manager',
+  }
 }
