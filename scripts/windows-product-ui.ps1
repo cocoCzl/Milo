@@ -31,7 +31,7 @@ public static class MiloProductUi {
  }
  public static uint Text(string text) {
   var list=new Input[text.Length*2];
-  for(int i=0;i<text.Length;i++){list[i*2].type=1;list[i*2].data.key.scan=text[i];list[i*2].data.key.flags=4;list[i*2+1]=list[i*2];list[i*2+1].data.key.flags=6;}
+  for(int i=0;i<text.Length;i++){list[i*2].type=1;if(text[i]=='\n'){list[i*2].data.key.vk=13;}else{list[i*2].data.key.scan=text[i];list[i*2].data.key.flags=4;}list[i*2+1]=list[i*2];list[i*2+1].data.key.flags|=2;}
   return SendInput((uint)list.Length,list,Marshal.SizeOf(typeof(Input)));
  }
 }
