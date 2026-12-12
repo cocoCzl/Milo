@@ -75,12 +75,8 @@ try {
   Product-Type $h $saveText
   Product-Menu $h 0 'Quit Milo'
   Product-Click $h 'Save and close'
-  Wait-Observed {[MiloProductUi]::GetForegroundWindow() -ne $h} 'native quit Save As picker'
   $savePath=Join-Path $Output '菜单保存 中文 #%25.md'
-  Assert-Check ([MiloProductUi]::Chord(@(0x12,0x4e)) -eq 4) 'Native file name focus failed'
-  Assert-Check ([MiloProductUi]::Chord(@(0x11,0x41)) -eq 4) 'Native file name select failed'
-  Assert-Check ([MiloProductUi]::Text($savePath) -eq $savePath.Length*2) 'Native file name input failed'
-  Assert-Check ([MiloProductUi]::Chord(@(0x0d)) -eq 2) 'Native Save failed'
+  Product-SavePicker $h $savePath
   Wait-Observed {$p.HasExited} 'successful explicit save completes quit' 45
   Assert-Check ([IO.File]::ReadAllText($savePath) -ceq $saveText) 'Quit save lost source text'
   $checks.Add(@{stage='save-and-quit';exitCode=$p.ExitCode;path=$savePath;sha256=(Get-FileHash $savePath).Hash;fullText=$saveText})

@@ -17,6 +17,19 @@ public static class MiloProductUi {
  [StructLayout(LayoutKind.Sequential)] public struct Point { public int x,y;public Point(int x,int y){this.x=x;this.y=y;} }
  [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point point);
  [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h,uint flags);
+ [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h,StringBuilder text,int size);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h,StringBuilder text,int size);
+ [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr h);
+ [StructLayout(LayoutKind.Sequential)] struct Rect { public int left,top,right,bottom; }
+ [StructLayout(LayoutKind.Sequential)] struct GuiThreadInfo { public uint size,flags;public IntPtr active,focus,capture,menuOwner,moveSize,caret;public Rect rect; }
+ [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint id,ref GuiThreadInfo info);
+ [DllImport("user32.dll",EntryPoint="SendMessageW",CharSet=CharSet.Unicode)] static extern IntPtr SetControlText(IntPtr h,uint message,IntPtr w,string text);
+ static string ClassName(IntPtr h){var text=new StringBuilder(256);GetClassName(h,text,text.Capacity);return text.ToString();}
+ public static bool IsProductPicker(IntPtr dialog,IntPtr main){uint a,b;GetWindowThreadProcessId(dialog,out a);GetWindowThreadProcessId(main,out b);return dialog!=main && a==b && IsWindowVisible(dialog) && ClassName(dialog)=="#32770";}
+ public static IntPtr FocusedPickerEdit(IntPtr dialog){uint pid;uint thread=GetWindowThreadProcessId(dialog,out pid);var info=new GuiThreadInfo();info.size=(uint)Marshal.SizeOf(typeof(GuiThreadInfo));if(!GetGUIThreadInfo(thread,ref info))return IntPtr.Zero;var edit=info.focus;return GetAncestor(edit,2)==dialog && ClassName(edit)=="Edit" && IsWindowEnabled(edit)?edit:IntPtr.Zero;}
+ public static bool SetPickerText(IntPtr edit,string path){return SetControlText(edit,0x0c,IntPtr.Zero,path)!=IntPtr.Zero;}
+ public static string ControlText(IntPtr edit){var text=new StringBuilder(32768);GetWindowText(edit,text,text.Capacity);return text.ToString();}
  [DllImport("user32.dll")] static extern bool SetCursorPos(int x,int y);
  [DllImport("user32.dll")] static extern void mouse_event(uint flags,uint x,uint y,uint data,UIntPtr extra);
  public static void Click(int x,int y){SetCursorPos(x,y);mouse_event(2,0,0,0,UIntPtr.Zero);mouse_event(4,0,0,0,UIntPtr.Zero);}
@@ -117,9 +130,17 @@ function Product-Snapshot([IntPtr] $Handle,[string] $Prefix) {
 }
 
 function Product-SavePicker([IntPtr] $Main,[string] $Path) {
- Wait-Observed {[MiloProductUi]::GetForegroundWindow() -ne $Main} 'actual native save picker'
+ Wait-Observed {[MiloProductUi]::IsProductPicker([MiloProductUi]::GetForegroundWindow(),$Main)} 'actual native owned save picker'
+ $dialog=[MiloProductUi]::GetForegroundWindow()
  Assert-Check ([MiloProductUi]::Chord(@(0x12,0x4e)) -eq 4) 'Native file name focus failed'
- Assert-Check ([MiloProductUi]::Chord(@(0x11,0x41)) -eq 4) 'Native file name selection failed'
- Assert-Check ([MiloProductUi]::Text($Path) -eq $Path.Length*2) 'Native file name input failed'
+ Wait-Observed {[MiloProductUi]::FocusedPickerEdit($dialog) -ne [IntPtr]::Zero} 'focused enabled native filename Edit'
+ $edit=[MiloProductUi]::FocusedPickerEdit($dialog)
+ # The shell's autocomplete can consume a burst of Unicode SendInput while
+ # initializing. Set the standard native Edit control, then read it back in
+ # full before Enter. This is picker UI automation, never product IPC.
+ Assert-Check ([MiloProductUi]::SetPickerText($edit,$Path)) 'Native filename control rejected text'
+ Wait-Observed {[MiloProductUi]::ControlText($edit) -ceq $Path} 'exact native filename text'
+ [ordered]@{scope='standard native IFileDialog Edit WM_SETTEXT + OS Enter';dialog=$dialog.ToInt64();edit=$edit.ToInt64();path=[MiloProductUi]::ControlText($edit)} | ConvertTo-Json | Set-Content "$Path.picker.json" -Encoding utf8
+ Assert-Check ([MiloProductUi]::GetForegroundWindow() -eq $dialog) 'Native save picker lost foreground'
  Assert-Check ([MiloProductUi]::Chord(@(0x0d)) -eq 2) 'Native file save Enter failed'
 }

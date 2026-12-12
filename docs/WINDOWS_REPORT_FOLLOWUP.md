@@ -16,6 +16,8 @@
 
 [48977995207](https://github.com/cocoCzl/Milo/actions/runs/48977995207) 已通过单脏取消后编辑、多个脏标签逐项放弃/取消、干净退出、保存退出并核对磁盘全文。只读失败保住原文件和窗口，但测试取消后立即读 Source 的断言失败；随后原始截图仍完整显示 `UNSAVED_AFTER_WRITE_FAILURE`。这次不能记作全通过或内容已丢失。该分支改为等待严格相等的可访问 Source 全文，截图同时保留 Edit 的实际值，之后才继续编辑；不修改产品保存或关闭逻辑。
 
+[48978674844](https://github.com/cocoCzl/Milo/actions/runs/48978674844) 的保存退出等待超时，原始截图显示仍停在 Save As，文件名只有 `D:\a\_temp\milo-nsis-verifi` 前缀和自动补全列表，未生成目标文件，不能认定为产品保存后不退出。文件选择框自动化改为确认所属进程/原生对话框、等待实际可用的文件名 Edit，通过该标准控件设置并完整读回路径，再发送 OS Enter；不用无检查的 Unicode 输入突发或重试。文字编辑仍用系统输入。此轮双平台 CI 通过，安装 GUI 回归失败照实保留。
+
 ## W-02：任务状态的导出表示
 
 产品导出用 schema DOMSerializer 构造独立 HTML，并不包含编辑区 task node view 和 CSS；原来只剩 data-checked，离开 Milo 后既无标记，也无删除线。新增独立导出 DOM 的 disabled checkbox，按原 checked 状态序列化，并为屏幕/打印设置任务布局及完成项删除线。只影响脱离编辑器的导出 DOM，不改编辑区任务交互或 schema。
