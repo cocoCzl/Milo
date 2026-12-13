@@ -7,6 +7,10 @@ on:
         type: choice
         options: [msedge, chromium]
         default: msedge
+      production:
+        description: Measure the compiled Read path rather than the dev module API
+        type: boolean
+        default: true
 permissions:
   contents: read
 jobs:
@@ -23,13 +27,17 @@ jobs:
       - run: npm ci
       - run: npx playwright install chromium
         if: inputs.engine == 'chromium'
+      - run: npm run build
+        if: inputs.production
       - name: Record native browser SVG measurements
         shell: pwsh
         env:
           MILO_OUTLINE_ARTIFACTS: ${{ runner.temp }}/mermaid-measurement
           MILO_BROWSER: ${{ inputs.engine }}
+          MILO_MERMAID_PRODUCTION: ${{ inputs.production }}
         run: |
-          $server=Start-Process node -ArgumentList 'node_modules/vite/bin/vite.js --host 127.0.0.1' -PassThru -RedirectStandardOutput "$env:RUNNER_TEMP/vite.log" -RedirectStandardError "$env:RUNNER_TEMP/vite-error.log"
+          $arguments=if($env:MILO_MERMAID_PRODUCTION -eq 'true'){'node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 1420 --strictPort'}else{'node_modules/vite/bin/vite.js --host 127.0.0.1'}
+          $server=Start-Process node -ArgumentList $arguments -PassThru -RedirectStandardOutput "$env:RUNNER_TEMP/vite.log" -RedirectStandardError "$env:RUNNER_TEMP/vite-error.log"
           try {
             node --input-type=module -e 'for(let i=0;i<100;i++){try{await fetch("http://127.0.0.1:1420");process.exit(0)}catch{}await new Promise(r=>setTimeout(r,100))}process.exit(1)'
             if($LASTEXITCODE -ne 0){throw 'Vite did not start'}
