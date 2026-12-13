@@ -28,7 +28,7 @@
 
 产品导出用 schema DOMSerializer 构造独立 HTML，并不包含编辑区 task node view 和 CSS；原来只剩 data-checked，离开 Milo 后既无标记，也无删除线。新增独立导出 DOM 的 disabled checkbox，按原 checked 状态序列化，并为屏幕/打印设置任务布局及完成项删除线。只影响脱离编辑器的导出 DOM，不改编辑区任务交互或 schema。
 
-`test-task-export-browser.mjs` 生成真实产品 HTML（浏览器入口原生 IPC 模拟），独立 Chromium/WebKit 打开，检查 screen/print 可见盒宽、checked 状态、删除线及嵌套任务，保留截图；Chromium 实际打印 PDF 后用 Poppler 渲染每页检查。本机样例的表格/代码/Mermaid/图片显示正常；Windows 的 SVG 存在检查不能证明未裁切，见下文逐页复核。基线及修复后 HTML/PDF 并列保留，不只检查 data 属性。Windows 安装脚本另外操作普通产品导出实际 HTML，再以独立 Chromium 生成 PDF。**该 PDF 不是 Microsoft Print to PDF**；修复后系统原生打印到 PDF 仍需 Windows 用户定向复核，不把浏览器 PDF 当成该项通过。macOS Chromium/WebKit 及既有导出回归继续保留。
+`test-task-export-browser.mjs` 生成真实产品 HTML（浏览器入口原生 IPC 模拟），独立 Chromium/WebKit 打开，检查 screen/print 可见盒宽、checked 状态、删除线及嵌套任务，保留截图；Chromium 实际打印 PDF 后用 Poppler 渲染每页检查。本机样例的表格/代码/Mermaid/图片显示正常；Windows 的 SVG 存在检查不能证明未裁切，见下文逐页复核。基线及修复后 HTML/PDF 并列保留，不只检查 data 属性。Windows 安装脚本另外操作普通产品导出实际 HTML，再以独立 Chromium 生成 PDF。**该 PDF 不是 Microsoft Print to PDF**；该阶段修复后的系统原生打印到 PDF 尚未完成，不把浏览器 PDF 当成该项通过。macOS Chromium/WebKit 及既有导出回归继续保留；本轮后续见 2026-12-13 跟进与归档入口。
 
 8198e72 的普通安装回归终于完成全部退出矩阵、只读失败保护和真实 HTML 导出，正常 OS 粘贴的路径与磁盘全文均核对通过。逐页检查其实际导出 HTML 打印的 PDF：四项任务状态/删除线、表格/代码/图片正确，但 Mermaid 的 End 被裁切，原检查只确认 SVG 存在，不能据此说布局通过。Windows SVG viewBox 为 `-55.83203125 -32.5 213.49603271484375 73`，End 节点中心 x 为 196.8203125，超出右界。仅增加一次 c500007 已安装普通旧版、同合成文档的导出对照；记录实际几何和 PDF，不因旧版或当前自动化绿色忽略画面。若旧版同样发生，列为既有待修项，不扩大本轮产品修改。
 
@@ -47,3 +47,37 @@ Windows 中英文分别为“在文件资源管理器中显示”/“Show in Fil
 0.4.1 仍未发布，不准备 0.5.0，不创建标签、Release 或公开新安装器。Windows workflow 在隔离 runner 内构建和安装普通 Release，仅上传 JSON/截图/HTML/PDF 等验证证据，不上传新 exe；不移除或替换既有测试资产。源码正常小提交到 master，不新建分支。原用户报告仍作为未跟踪文件保留，不擅自提交。
 
 证据入口：仓库外 `~/Documents/Milo-verification/2026-12-12/windows-report-followup/ARCHIVE_README.md`。原生 Windows、浏览器模拟 IPC、Rust 文件测试、PDF 渲染与尚未完成的人工作业逐项记录，未执行项目不写为通过。
+
+## 2026-12-13：W-02 导出验证跟进
+
+本轮从 b2b7ce6 继续，只修改验收工具和说明；未修改产品导出、保存或退出实现。W-01 已完成的原生退出结论、macOS Opened/Reopen/隐藏窗口路径及 W-03 固定自动保存设计保留。
+
+### HTML 超时现场与工具修正
+
+单独执行 [49085744394](https://github.com/cocoCzl/Milo/actions/runs/49085744394)，使用该 SHA 重新构建并安装的普通 Release、同一合成文档，无前置退出/快捷键矩阵。完整 `stages.jsonl`、原生日志、UIA/桌面/进程/文件现场均在清理前留存：
+
+- 7.187 秒时前台是 **Select Folder**，不是 Save As。脚本把 `actual-product-export.html` 填入 Folder 栏；截图明确显示 `Path does not exist`，后台焦点为 Quick open。
+- HTML 文件等待耗时 45.184 秒，主进程及 WebView 仍在，主窗口 `Hung=false`；失败后的进程清理仅 38 毫秒。这不是 WebView/进程退出等待造成的超时，也未真正验证 HTML 写入失败。错误的对话框没有进入目标文件的产品导出写入链。
+- 原工具只判断同进程 `#32770`，会把文件夹框误认成保存框；点击也只检查可访问矩形位于产品窗口内，没有确认坐标下的实际目标。历史失败未记录点击瞬间的命中控件，因此误触的瞬时几何原因仍有不确定性，不能仅凭之后通过就认定全部根因已解释。
+
+383d47c 的工具修正使用 UIA `FromPoint` 与 RuntimeId 核对实际命中元素及所属窗口，等待连续两次一致的可见矩形/命中状态后只发一次 OS 点击；保存前核对标准确认按钮确为 Save，保存后等待对话框消失。没有增加单项等待时限、固定 sleep、重发点击或放宽断言。
+
+仅运行一次修订后的独立验证 [49087220456](https://github.com/cocoCzl/Milo/actions/runs/49087220456)，通过。`clicks.jsonl` 记录实际命中 More actions 和 Export HTML，`dialog-purpose.json` 为 Save As / &Save。完整 HTML 24,612 字节，SHA-256 `6756ac58c2eb23b5a8b1822486488f84d0a2e86f6cd17a8b175ae382666d8e92`；文件等待 15ms、普通 Quit 282ms、总计 9,965ms，exit 0，退出后哈希未变。四项任务的勾选状态/删除线通过独立 HTML 屏幕与打印渲染，生成的 Chromium PDF 两页另行渲染复核；这部分不是 Windows 系统 PDF。
+
+同 SHA 的综合安装作业 [49087189562](https://github.com/cocoCzl/Milo/actions/runs/49087189562) 在前置退出矩阵的 `full source publication` 等待失败，现场显示第二份新 Source 为空，尚未进入 HTML 测试。该失败保留，不能写成综合全通过，也不能据此宣称 W-02 写入失败或推翻此前 W-01 已通过的原生产品结论。
+
+### macOS 实际导出与 Mermaid 边界
+
+隔离普通 Release（features=[]；仅临时应用名/标识隔离用户配置）实际完成 Read、HTML 导出、AppKit `PDPrintPanel → PDF → Save as PDF`。系统 PDF 是 Quartz 生成的两页、40,345 字节，SHA-256 `b91aaba0e80718fa2edc7c80e6fcf5734ea8df62dd32c7aec5d95e0e7e308b05`。逐页渲染可见四项任务的未完成/已完成状态与删除线、表格边线、代码、完整 Start→End、第二页完整图片，无空白页。实际 HTML 在独立 Chromium/WebKit 的 screen/print 复核通过，两类 PDF 明确分开。
+
+本机默认 Apple 链接器的 proc-macro LINKEDIT 校验失败，另一个 SDK27.2 + LLVM 尝试也失败，原日志保留。最终仅用本机已有 SDK26.5 + Rust 自带 LLVM 链接器构建成功，未修改项目依赖、源码或全局工具链。不能把前两次失败写成默认本机构建通过。
+
+同一合成文档为 9,907 字节，SHA-256 `f4c622138ed85e6c206de0472e3f918f2425cd442d9273bbddac3f7f93f07750`。Windows 旧版与新版 SVG 字节一致，新的独立普通 Release HTML 再次出现 viewBox `-55.83203125 -32.5 213.49603271484375 73`；内容边界为 `{x:8,y:8,width:231.9765625,height:49}`，右端超出 viewport，屏幕和 print 均裁切。macOS 实际 HTML/打印缓存为 `0 0 247.28125 64.59375`，内容在边界内，Read 与实际系统 PDF 完整。因此 Windows 问题至少已存在于生成的 SVG viewport，不是本轮任务列表 CSS 才引入、也不只发生在系统分页。尚不能说明 Mermaid 生成该错误边界的完整原因，本轮不靠 overflow、容差或延时伪装修复。
+
+### Windows 阅读与系统打印的真实入口
+
+普通已安装 Release 的首次系统打印观察 [49087682781](https://github.com/cocoCzl/Milo/actions/runs/49087682781) 再次完成 HTML 导出并正常退出，之后独立启动同一合成文档：Read 的实际截图可见 Mermaid Start/箭头，End 被截断；产品打印预览同样裁切。UIA 中存在 Start/End 文本不等于可见，因此以截图和 SVG 边界为准。
+
+从 WebView 打印 UI 的实际 `Print using system dialog… (Ctrl+Shift+P)` 进入 Windows `#32770 / Print`，已记录桌面与原生控件。首次脚本错误地仅按 ComboBox 读取打印机，实际窗口是 `SysListView32 / FolderView`，传统原生按钮在该 runner 的 UIA 中均暴露为 Pane；6.696 秒即停止并保留现场，没有生成系统 PDF，不能记作产品打印失败或系统 PDF 通过。针对这份现场，后续入口改为点击真实原生 Preferences 按钮，必须观察到当前选中的 Microsoft Print to PDF 驱动属性标题，取消返回后才确认 Print。按钮按 HWND/ID/文案/可见与可用状态/实际命中校验，不假定默认打印机，不改用浏览器 Save as PDF。限一轮针对性验证，其完整结果及最终 SHA 的 CI 见本轮持久归档入口；若未生成可核验的系统 PDF，保持未通过/待验，不因入口存在而补填。
+
+本轮证据入口：`~/Documents/Milo-verification/2026-12-13/windows-export-followup/ARCHIVE_README.md`；含完整原始失败、阶段/耗时、实际 HTML、系统 PDF、每页图片、构建审计和 SHA256SUMS。原 `/private/tmp` 文件和 2026-12-12 历史归档保留。WebView2 缺失、真实 UNC、企业策略、多档高 DPI 与其他 Windows 版本继续未验，不因单一 runner 通过扩大结论。

@@ -22,6 +22,24 @@ function Print-Evidence([string] $Name) {
  try {Product-Snapshot $fg "$Output/$Name-foreground"} catch {Print-Event 'foreground-error' $_.Exception.Message}
  [ordered]@{foreground=[MiloProductUi]::Describe($fg);windows=@([MiloProductUi]::Windows(0) | Where-Object {$_.Visible});controls=@([MiloProductUi]::Controls($fg))} | ConvertTo-Json -Depth 6 | Set-Content "$Output/$Name-native.json" -Encoding utf8
 }
+function Print-NativeButton([IntPtr] $Dialog,[int] $Id,[string] $Label) {
+ # The observed common Print dialog exposes legacy controls as UIA Panes,
+ # not ComboBoxes/Buttons. Use its actual native HWND, label and OS hit test.
+ $choice=@{point=$null;key='';stable=0}
+ Wait-Observed {
+  $button=@([MiloProductUi]::Controls($Dialog) | Where-Object {$_.Class -eq 'Button' -and $_.Id -eq $Id -and $_.Text.Replace('&','') -eq $Label -and $_.Enabled -and $_.Visible}) | Select-Object -First 1
+  if($null -eq $button){$choice.stable=0;return $false}
+  $point=[MiloProductUi+Point]::new($button.Left+$button.Width/2,$button.Top+$button.Height/2)
+  $hit=[MiloProductUi]::WindowFromPoint($point)
+  $matched=$hit.ToInt64() -eq $button.Handle -and [MiloProductUi]::GetForegroundWindow() -eq $Dialog
+  $key="$($button.Handle)|$($point.x),$($point.y)|$matched"
+  if($matched -and $key -eq $choice.key){$choice.stable++}else{$choice.stable=if($matched){1}else{0}}
+  $choice.key=$key;$choice.point=$point
+  Print-Event 'native-button-hit' @{label=$Label;button=$button;hit=$hit.ToInt64();matched=$matched;stable=$choice.stable}
+  return $choice.stable -ge 2
+ } "actual native $Label button hit"
+ [MiloProductUi]::Click($choice.point.x,$choice.point.y)
+}
 try {
  $start=[Diagnostics.ProcessStartInfo]::new($Executable);$start.UseShellExecute=$false;$start.ArgumentList.Add($Document)
  $p=[Diagnostics.Process]::Start($start)
@@ -49,17 +67,17 @@ try {
  Wait-Observed {$fg=[MiloProductUi]::GetForegroundWindow();$state=[MiloProductUi]::Describe($fg);$state.Class -eq '#32770' -and $state.Text -eq 'Print'} 'Windows system Print dialog'
  $dialog=[MiloProductUi]::GetForegroundWindow()
  Print-Evidence 'system-print-dialog'
- $printerValues=@(Product-Elements $dialog | ForEach-Object {
-  $value=$null;$selection=$null
-  if($_.Current.ControlType -eq [Windows.Automation.ControlType]::ComboBox) {
-   if($_.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern,[ref]$value)){$value.Current.Value}
-   if($_.TryGetCurrentPattern([Windows.Automation.SelectionPattern]::Pattern,[ref]$selection)){$selection.GetCurrentSelection() | ForEach-Object {$_.Current.Name}}
-  }
- })
- $report.selectedPrinterValues=$printerValues
- Assert-Check ($printerValues -contains 'Microsoft Print to PDF') 'Actual system dialog did not select Microsoft Print to PDF; do not silently substitute browser PDF'
- Print-Event 'printer-confirmed' $printerValues
- Product-Click $dialog 'Print' "$Output/clicks.jsonl"
+ # Opening the actual selected printer's Preferences provides a native driver
+ # title even when this legacy printer list has no UIA SelectionItem provider.
+ Print-NativeButton $dialog 1010 'Preferences'
+ Wait-Observed {$fg=[MiloProductUi]::GetForegroundWindow();$state=[MiloProductUi]::Describe($fg);$state.Visible -and $state.Class -eq '#32770' -and $state.Text -match 'Microsoft Print to PDF'} 'selected Microsoft Print to PDF driver properties'
+ $properties=[MiloProductUi]::GetForegroundWindow()
+ $report.selectedPrinterProof=[MiloProductUi]::Describe($properties)
+ Print-Evidence 'selected-system-printer-properties'
+ Print-Event 'printer-confirmed' $report.selectedPrinterProof
+ Print-NativeButton $properties 2 'Cancel'
+ Wait-Observed {[MiloProductUi]::GetForegroundWindow() -eq $dialog} 'return to system Print dialog'
+ Print-NativeButton $dialog 1 'Print'
  $phase='system-pdf-destination'
  Product-SavePicker $preview $pdf
  Print-Event 'system-destination-confirmed'
