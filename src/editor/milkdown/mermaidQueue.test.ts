@@ -1,13 +1,35 @@
 import { afterEach, expect, it, vi } from 'vitest'
 const library = vi.hoisted(() => ({
   initialize: vi.fn(),
-  render: vi.fn(async (id: string, source: string) => ({ svg: `<svg id="${id}">${source}</svg>` })),
+  render: vi.fn<(id: string, source: string, container?: HTMLElement) => Promise<{ svg: string }>>(
+    async (id, source) => ({ svg: `<svg id="${id}">${source}</svg>` }),
+  ),
 }))
 vi.mock('mermaid', () => ({ default: library }))
 import { createMermaidPreview, renderMermaid } from './mermaidPreview'
 afterEach(() => {
   document.body.replaceChildren()
   vi.clearAllMocks()
+})
+it('measures in a connected viewport container and removes it after success or failure', async () => {
+  let measuring: HTMLElement | undefined
+  library.render.mockImplementationOnce(async (id, _source, container) => {
+    measuring = container
+    expect(container?.isConnected).toBe(true)
+    expect(container?.style.position).toBe('fixed')
+    expect(container?.style.top).toBe('0px')
+    expect(container?.style.visibility).toBe('hidden')
+    return { svg: `<svg id="${id}"></svg>` }
+  })
+  await renderMermaid('flowchart LR; A[Start]-->B[End]', 'light')
+  expect(measuring?.isConnected).toBe(false)
+  library.render.mockImplementationOnce(async (_id, _source, container) => {
+    measuring = container
+    expect(container?.isConnected).toBe(true)
+    throw new Error('layout failed')
+  })
+  await expect(renderMermaid('bad layout', 'light')).rejects.toThrow('layout failed')
+  expect(measuring?.isConnected).toBe(false)
 })
 it('coalesces each owner, skips invalid requests, preserves serialized themes/IDs and keeps exports independent', async () => {
   const owner = {}
