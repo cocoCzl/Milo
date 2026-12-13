@@ -76,16 +76,23 @@ try {
  $dialog=[MiloProductUi]::GetForegroundWindow()
  $printHostPid=([MiloProductUi]::Describe($dialog)).Pid
  Print-Evidence 'system-print-dialog'
- # Opening the actual selected printer's Preferences provides a native driver
- # title even when this legacy printer list has no UIA SelectionItem provider.
- Print-NativeButton $dialog 1010 'Preferences'
- Wait-Observed {$fg=[MiloProductUi]::GetForegroundWindow();$state=[MiloProductUi]::Describe($fg);$state.Visible -and $state.Class -eq '#32770' -and $state.Text -match 'Microsoft Print to PDF'} 'selected Microsoft Print to PDF driver properties'
- $properties=[MiloProductUi]::GetForegroundWindow()
- $report.selectedPrinterProof=[MiloProductUi]::Describe($properties)
- Print-Evidence 'selected-system-printer-properties'
+ # This disposable runner has exactly one installed printer. The common
+ # dialog exposes a legacy list, not a UIA ComboBox; verify that actual list
+ # has one item selected at index 0, and cross-check the sole OS device/driver.
+ # Driver Preferences has a generic title and is not proof of device identity.
+ $printers=@(Get-Printer | Select-Object Name,DriverName,PortName)
+ Assert-Check ($printers.Count -eq 1 -and $printers[0].Name -eq 'Microsoft Print to PDF' -and $printers[0].DriverName -eq 'Microsoft Print To PDF') 'Runner does not have exactly the known Microsoft Print to PDF device; selection needs separate verification'
+ $printerList=@{control=$null;selection=$null}
+ Wait-Observed {
+  $list=@([MiloProductUi]::Controls($dialog) | Where-Object {$_.Class -eq 'SysListView32' -and $_.Visible -and $_.Enabled}) | Select-Object -First 1
+  if($null -eq $list){return $false}
+  $selected=[MiloProductUi]::ReadListSelection([IntPtr]::new($list.Handle))
+  $printerList.control=$list;$printerList.selection=$selected
+  return $selected.Count -eq 1 -and $selected.Selected -eq 0
+ } 'actual native single PDF printer selected'
+ $report.selectedPrinterProof=[ordered]@{device=$printers[0];control=$printerList.control;selection=$printerList.selection;dialog=[MiloProductUi]::Describe($dialog)}
+ Print-Evidence 'selected-system-printer'
  Print-Event 'printer-confirmed' $report.selectedPrinterProof
- Print-NativeButton $properties 2 'Cancel'
- Wait-Observed {[MiloProductUi]::GetForegroundWindow() -eq $dialog} 'return to system Print dialog'
  Print-NativeButton $dialog 1 'Print'
  $phase='system-pdf-destination'
  Product-SavePicker $preview $pdf $printHostPid

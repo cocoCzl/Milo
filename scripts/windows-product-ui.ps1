@@ -33,6 +33,9 @@ public static class MiloProductUi {
  [StructLayout(LayoutKind.Sequential)] struct GuiThreadInfo { public uint size,flags;public IntPtr active,focus,capture,menuOwner,moveSize,caret;public Rect rect; }
  [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint id,ref GuiThreadInfo info);
  [DllImport("user32.dll",EntryPoint="SendMessageW",CharSet=CharSet.Unicode)] static extern IntPtr ReadControlText(IntPtr h,uint message,IntPtr w,StringBuilder text);
+ [DllImport("user32.dll",EntryPoint="SendMessageTimeoutW")] static extern IntPtr ReadListMessage(IntPtr h,uint message,UIntPtr w,IntPtr l,uint flags,uint timeout,out UIntPtr result);
+ public class ListSelection { public int Count,Selected; }
+ public static ListSelection ReadListSelection(IntPtr h){UIntPtr count,selected;if(ReadListMessage(h,0x1004,UIntPtr.Zero,IntPtr.Zero,2,1000,out count)==IntPtr.Zero||ReadListMessage(h,0x100c,new UIntPtr(ulong.MaxValue),new IntPtr(2),2,1000,out selected)==IntPtr.Zero)throw new TimeoutException("Native printer list did not respond");return new ListSelection{Count=unchecked((int)count.ToUInt64()),Selected=unchecked((int)selected.ToUInt64())};}
  static string ClassName(IntPtr h){var text=new StringBuilder(256);GetClassName(h,text,text.Capacity);return text.ToString();}
  public static bool IsProductPicker(IntPtr dialog,IntPtr main){uint a,b;GetWindowThreadProcessId(dialog,out a);GetWindowThreadProcessId(main,out b);return dialog!=main && a==b && IsWindowVisible(dialog) && ClassName(dialog)=="#32770";}
  public static IntPtr FocusedPickerEdit(IntPtr dialog){uint pid;uint thread=GetWindowThreadProcessId(dialog,out pid);var info=new GuiThreadInfo();info.size=(uint)Marshal.SizeOf(typeof(GuiThreadInfo));if(!GetGUIThreadInfo(thread,ref info))return IntPtr.Zero;var edit=info.focus;return GetAncestor(edit,2)==dialog && ClassName(edit)=="Edit" && IsWindowEnabled(edit)?edit:IntPtr.Zero;}
