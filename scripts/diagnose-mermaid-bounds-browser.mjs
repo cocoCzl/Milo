@@ -3,16 +3,26 @@ import { writeFile } from 'node:fs/promises'
 import { open, browser, output } from './browserHarness.mjs'
 const observations = []
 try {
-  for (const flush of [false, true]) {
+  for (const mode of ['baseline', 'flush', 'container']) {
     const page = await open({ content: '# Mermaid measurement\n', locale: 'en' })
     await page.locator('.milkdown-editor[aria-busy="false"]').waitFor()
-    const result = await page.evaluate(async (flush) => {
+    const result = await page.evaluate(async (mode) => {
       const { renderMermaid } = await import('/src/editor/milkdown/mermaidPreview.ts')
       const native = SVGGraphicsElement.prototype.getBBox
       const samples = []
+      const observer = new MutationObserver(() => {
+        for (const root of document.querySelectorAll('body > div[id^="dmilo-diagram-"]'))
+          Object.assign(root.style, {
+            position: 'fixed',
+            top: '0',
+            left: '0',
+            visibility: 'hidden',
+          })
+      })
+      if (mode === 'container') observer.observe(document.body, { childList: true })
       SVGGraphicsElement.prototype.getBBox = function (...args) {
         const isRoot = this.tagName.toLowerCase() === 'svg' && this.id.startsWith('milo-diagram-')
-        if (isRoot && flush) this.getBoundingClientRect()
+        if (isRoot && mode === 'flush') this.getBoundingClientRect()
         const box = native.apply(this, args)
         if (isRoot)
           samples.push({
@@ -33,7 +43,7 @@ try {
         const group = native.call(root.querySelector(':scope > g'))
         const result = {
           userAgent: navigator.userAgent,
-          flush,
+          mode,
           samples,
           svg,
           width: root.getAttribute('width'),
@@ -51,10 +61,11 @@ try {
         return result
       } finally {
         SVGGraphicsElement.prototype.getBBox = native
+        observer.disconnect()
       }
-    }, flush)
+    }, mode)
     observations.push(result)
-    await writeFile(`${output}/mermaid-${flush ? 'layout-flush' : 'baseline'}.svg`, result.svg)
+    await writeFile(`${output}/mermaid-${mode}.svg`, result.svg)
     await page.close()
   }
   await writeFile(
@@ -70,7 +81,7 @@ try {
     ),
   )
   console.log(
-    observations.map(({ flush, viewBox, group, fits }) => ({ flush, viewBox, group, fits })),
+    observations.map(({ mode, viewBox, group, fits }) => ({ mode, viewBox, group, fits })),
   )
 } finally {
   await browser.close()

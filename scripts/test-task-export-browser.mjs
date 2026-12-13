@@ -9,7 +9,7 @@ const image = (await readFile(new URL('../src-tauri/icons/icon.png', import.meta
   'base64',
 )
 const source =
-  '# Task export regression\n\n- [ ] Shape the draft\n- [x] Review the outline\n  - [ ] Nested pending\n  - [x] Nested complete\n\n| Area | Status |\n| --- | --- |\n| Export | Test |\n\n```typescript\nconst product = "Milo"\n```\n\n```mermaid\nflowchart LR; A[Start]-->B[End]\n```\n\n![local](data:image/png;base64,' +
+  '# Task export regression\n\n中文导出验证：任务状态、图片与分页。\n\n- [ ] Shape the draft\n- [x] Review the outline\n  - [ ] Nested pending\n  - [x] Nested complete\n\n| Area | Status |\n| --- | --- |\n| Export | Test |\n\n```typescript\nconst product = "Milo"\n```\n\n```mermaid\nflowchart LR; A[Start]-->B[End]\n```\n\n![local](data:image/png;base64,' +
   image +
   ')\n'
 const observations = []

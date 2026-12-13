@@ -1,6 +1,12 @@
 name: Windows Mermaid measurement evidence
 on:
   workflow_dispatch:
+    inputs:
+      engine:
+        description: Browser engine for the isolated SVG measurement
+        type: choice
+        options: [msedge, chromium]
+        default: msedge
 permissions:
   contents: read
 jobs:
@@ -16,10 +22,12 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install chromium
+        if: inputs.engine == 'chromium'
       - name: Record native browser SVG measurements
         shell: pwsh
         env:
           MILO_OUTLINE_ARTIFACTS: ${{ runner.temp }}/mermaid-measurement
+          MILO_BROWSER: ${{ inputs.engine }}
         run: |
           $server=Start-Process node -ArgumentList 'node_modules/vite/bin/vite.js --host 127.0.0.1' -PassThru -RedirectStandardOutput "$env:RUNNER_TEMP/vite.log" -RedirectStandardError "$env:RUNNER_TEMP/vite-error.log"
           try {

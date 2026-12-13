@@ -11,6 +11,7 @@ const markdown = await readFile(
 await mkdir(output, { recursive: true })
 const browser = await (process.env.MILO_BROWSER === 'webkit' ? webkit : chromium).launch({
   headless: true,
+  ...(process.env.MILO_BROWSER === 'msedge' ? { channel: 'msedge' } : {}),
 })
 const core = process.env.MILO_BROWSER_CORE === '1'
 const errors = []

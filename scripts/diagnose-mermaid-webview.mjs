@@ -13,7 +13,7 @@ for (const mode of ['baseline', 'flush', 'container']) {
     env: {
       ...process.env,
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9222',
-      WEBVIEW2_USER_DATA_FOLDER: `${output}/profile-${mode}`,
+      WEBVIEW2_USER_DATA_FOLDER: `${process.env.RUNNER_TEMP}/mermaid-measure-profile-${mode}`,
     },
     stdio: 'ignore',
   })

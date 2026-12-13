@@ -49,7 +49,7 @@ function Export-Wait([scriptblock] $Check,[string] $Label,[int] $Seconds=30) {
 try {
  Export-Event 'start' @{executable=$Executable;sha256=(Get-FileHash -LiteralPath $Executable).Hash;version=(Get-Item -LiteralPath $Executable).VersionInfo.ProductVersion}
  $image=[Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path 'src-tauri/icons/icon.png')))
- $source="# Task export regression`n`n- [ ] Shape the draft`n- [x] Review the outline`n  - [ ] Nested pending`n  - [x] Nested complete`n`n| Area | Status |`n| --- | --- |`n| Export | Test |`n`n" + '```typescript' + "`nconst product = `"Milo`"`n" + '```' + "`n`n" + '```mermaid' + "`nflowchart LR; A[Start]-->B[End]`n" + '```' + "`n`n![local](data:image/png;base64,$image)`n"
+ $source="# Task export regression`n`n中文导出验证：任务状态、图片与分页。`n`n- [ ] Shape the draft`n- [x] Review the outline`n  - [ ] Nested pending`n  - [x] Nested complete`n`n| Area | Status |`n| --- | --- |`n| Export | Test |`n`n" + '```typescript' + "`nconst product = `"Milo`"`n" + '```' + "`n`n" + '```mermaid' + "`nflowchart LR; A[Start]-->B[End]`n" + '```' + "`n`n![local](data:image/png;base64,$image)`n"
  $path=Join-Path $Output 'tasks.md';[IO.File]::WriteAllText($path,$source)
  Export-Phase 'launch'
  $start=[Diagnostics.ProcessStartInfo]::new($Executable);$start.UseShellExecute=$false;$start.ArgumentList.Add($path)
