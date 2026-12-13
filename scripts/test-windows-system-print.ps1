@@ -22,12 +22,14 @@ function Print-Evidence([string] $Name) {
  try {Product-Snapshot $fg "$Output/$Name-foreground"} catch {Print-Event 'foreground-error' $_.Exception.Message}
  [ordered]@{foreground=[MiloProductUi]::Describe($fg);windows=@([MiloProductUi]::Windows(0) | Where-Object {$_.Visible});controls=@([MiloProductUi]::Controls($fg))} | ConvertTo-Json -Depth 6 | Set-Content "$Output/$Name-native.json" -Encoding utf8
 }
-function Print-NativeButton([IntPtr] $Dialog,[int] $Id,[string] $Label) {
+function Print-NativeButton([IntPtr] $Dialog,[int] $ButtonId,[string] $ButtonLabel) {
  # The observed common Print dialog exposes legacy controls as UIA Panes,
  # not ComboBoxes/Buttons. Use its actual native HWND, label and OS hit test.
  $choice=@{point=$null;key='';stable=0}
  Wait-Observed {
-  $button=@([MiloProductUi]::Controls($Dialog) | Where-Object {$_.Class -eq 'Button' -and $_.Id -eq $Id -and $_.Text.Replace('&','') -eq $Label -and $_.Enabled -and $_.Visible}) | Select-Object -First 1
+  # Do not call this variable Label: Wait-Observed has a Label parameter, and
+  # PowerShell invokes this scriptblock in that dynamic scope.
+  $button=@([MiloProductUi]::Controls($Dialog) | Where-Object {$_.Class -eq 'Button' -and $_.Id -eq $ButtonId -and $_.Text.Replace('&','') -eq $ButtonLabel -and $_.Enabled -and $_.Visible}) | Select-Object -First 1
   if($null -eq $button){$choice.stable=0;return $false}
   $point=[MiloProductUi+Point]::new($button.Left+$button.Width/2,$button.Top+$button.Height/2)
   $hit=[MiloProductUi]::WindowFromPoint($point)
@@ -35,9 +37,9 @@ function Print-NativeButton([IntPtr] $Dialog,[int] $Id,[string] $Label) {
   $key="$($button.Handle)|$($point.x),$($point.y)|$matched"
   if($matched -and $key -eq $choice.key){$choice.stable++}else{$choice.stable=if($matched){1}else{0}}
   $choice.key=$key;$choice.point=$point
-  Print-Event 'native-button-hit' @{label=$Label;button=$button;hit=$hit.ToInt64();matched=$matched;stable=$choice.stable}
+  Print-Event 'native-button-hit' @{label=$ButtonLabel;button=$button;hit=$hit.ToInt64();matched=$matched;stable=$choice.stable}
   return $choice.stable -ge 2
- } "actual native $Label button hit"
+ } "actual native $ButtonLabel button hit"
  [MiloProductUi]::Click($choice.point.x,$choice.point.y)
 }
 try {

@@ -80,4 +80,8 @@ Windows 中英文分别为“在文件资源管理器中显示”/“Show in Fil
 
 从 WebView 打印 UI 的实际 `Print using system dialog… (Ctrl+Shift+P)` 进入 Windows `#32770 / Print`，已记录桌面与原生控件。首次脚本错误地仅按 ComboBox 读取打印机，实际窗口是 `SysListView32 / FolderView`，传统原生按钮在该 runner 的 UIA 中均暴露为 Pane；6.696 秒即停止并保留现场，没有生成系统 PDF，不能记作产品打印失败或系统 PDF 通过。针对这份现场，后续入口改为点击真实原生 Preferences 按钮，必须观察到当前选中的 Microsoft Print to PDF 驱动属性标题，取消返回后才确认 Print。按钮按 HWND/ID/文案/可见与可用状态/实际命中校验，不假定默认打印机，不改用浏览器 Save as PDF。限一轮针对性验证，其完整结果及最终 SHA 的 CI 见本轮持久归档入口；若未生成可核验的系统 PDF，保持未通过/待验，不因入口存在而补填。
 
+最后一轮 [49089719694](https://github.com/cocoCzl/Milo/actions/runs/49089719694) 使用 8d2125d 的普通已安装产品，HTML 再次成功并正常退出；Read 和产品打印预览仍裁切。系统 Print 截图已明确显示选中 Microsoft Print to PDF，实际 Preferences 按钮 HWND/ID 1010/可见/可用均存在。新增测试函数却在等待回调中复用了 `$Label`，被 `Wait-Observed` 的动态作用域同名参数覆盖，导致按钮过滤不匹配；等待 30 秒后失败，总计 37.857 秒，没有点击 Print，也没有生成系统 PDF。这是本轮新增的验收工具错误，不能归为产品打印失败。修正参数名为 `$ButtonLabel`，但按预先限定次数不再重跑原生打印；修订后的完整系统 PDF 流程仍未执行验证，不能记为通过。之前因同一现场证明 Print 来自 WebView2 子进程，在原生阶段开始前取消的构建 49088655395 单独保留，不计为产品/打印验收执行。
+
+8d2125d 的普通产品综合安装回归 [49089627962](https://github.com/cocoCzl/Milo/actions/runs/49089627962) 通过：普通 features=[]、安装/重复安装/卸载、既有退出矩阵、实际 HTML 24,612 字节与正常退出后同一哈希；该作业没有系统 PDF 验收。最终源码双平台 CI 与各次 SHA/状态均归档，未重跑直到变绿。**W-02 的 Windows HTML 已闭环，Windows 系统 PDF 未闭环；Mermaid 未修复。**
+
 本轮证据入口：`~/Documents/Milo-verification/2026-12-13/windows-export-followup/ARCHIVE_README.md`；含完整原始失败、阶段/耗时、实际 HTML、系统 PDF、每页图片、构建审计和 SHA256SUMS。原 `/private/tmp` 文件和 2026-12-12 历史归档保留。WebView2 缺失、真实 UNC、企业策略、多档高 DPI 与其他 Windows 版本继续未验，不因单一 runner 通过扩大结论。
