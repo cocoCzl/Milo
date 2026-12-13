@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { writeFile, readFile } from 'node:fs/promises'
 import { open, browser, output, errors } from './browserHarness.mjs'
 const baseline = process.env.MILO_EXPORT_BASELINE === '1'
+const exportedPlatform = process.env.MILO_EXPORTED_PLATFORM || 'Windows'
 const image = (await readFile(new URL('../src-tauri/icons/icon.png', import.meta.url))).toString(
   'base64',
 )
@@ -98,7 +99,7 @@ try {
         baseline,
         observations,
         scope: process.env.MILO_EXPORTED_HTML
-          ? 'actual installed Windows product HTML + independent Chromium HTML/PDF rendering; not Microsoft Print to PDF'
+          ? `actual ${exportedPlatform} product HTML + independent browser HTML/PDF rendering; not system PDF acceptance`
           : 'actual product HTML renderer + standalone browser/PDF; native picker IPC simulated',
       },
       null,
