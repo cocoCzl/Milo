@@ -60,29 +60,8 @@ async function drain() {
             'suppressErrorRendering',
           ],
         })
-        // Mermaid otherwise appends its measuring SVG after the full-height
-        // app, outside body's clipped viewport. Keep measurement connected
-        // within the viewport; do not resize the returned diagram or preview.
-        const container = document.createElement('div')
-        Object.assign(container.style, {
-          position: 'fixed',
-          top: '0',
-          left: '0',
-          right: '0',
-          visibility: 'hidden',
-          pointerEvents: 'none',
-        })
-        document.body.append(container)
-        try {
-          const { svg } = await mermaid.render(
-            `milo-diagram-${++serial}`,
-            current.source,
-            container,
-          )
-          current.resolve(svg)
-        } finally {
-          container.remove()
-        }
+        const { svg } = await mermaid.render(`milo-diagram-${++serial}`, current.source)
+        current.resolve(svg)
       } catch (error) {
         current.reject(error)
       } finally {
