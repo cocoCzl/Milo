@@ -57,6 +57,7 @@ try {
  $phase='read'
  Product-Click $h 'Read' "$Output/clicks.jsonl"
  Wait-Observed {@(Product-Elements $h | Where-Object {$_.Current.Name -eq 'Mermaid'}).Count -gt 0} 'Read Mermaid frame published'
+ Wait-Observed {$labels=@(Product-Elements $h | Where-Object {$_.Current.ControlType -eq [Windows.Automation.ControlType]::Text} | ForEach-Object {$_.Current.Name});$labels -contains 'Start' -and $labels -contains 'End'} 'Read Mermaid SVG labels loaded'
  Print-Evidence 'read'
  Print-Event 'read-captured' 'Review screenshot separately; accessible frame alone does not prove SVG fits'
  $phase='print-action'
