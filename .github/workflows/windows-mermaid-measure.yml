@@ -2,6 +2,10 @@ name: Windows Mermaid measurement evidence
 on:
   workflow_dispatch:
     inputs:
+      source_ref:
+        description: Existing source commit to measure (empty uses workflow ref)
+        type: string
+        default: ''
       engine:
         description: Browser engine for the isolated SVG measurement
         type: choice
@@ -20,6 +24,8 @@ jobs:
     steps:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref || github.ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -36,6 +42,8 @@ jobs:
           MILO_BROWSER: ${{ inputs.engine }}
           MILO_MERMAID_PRODUCTION: ${{ inputs.production }}
         run: |
+          New-Item -ItemType Directory -Force $env:MILO_OUTLINE_ARTIFACTS | Out-Null
+          [ordered]@{workflowSha=$env:GITHUB_SHA;sourceSha=(git rev-parse HEAD).Trim();engine=$env:MILO_BROWSER;production=$env:MILO_MERMAID_PRODUCTION} | ConvertTo-Json | Set-Content "$env:MILO_OUTLINE_ARTIFACTS/source.json" -Encoding utf8
           $arguments=if($env:MILO_MERMAID_PRODUCTION -eq 'true'){'node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 1420 --strictPort'}else{'node_modules/vite/bin/vite.js --host 127.0.0.1'}
           $server=Start-Process node -ArgumentList $arguments -PassThru -RedirectStandardOutput "$env:RUNNER_TEMP/vite.log" -RedirectStandardError "$env:RUNNER_TEMP/vite-error.log"
           try {
