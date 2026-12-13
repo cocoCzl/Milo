@@ -189,17 +189,25 @@ function Product-NativeState([IntPtr] $Main) {
 }
 
 function Product-SavePicker([IntPtr] $Main,[string] $Path,[uint32] $PrintHostPid=0) {
+ $pickerState=@{dialog=[IntPtr]::Zero;last=''}
  Wait-Observed {
   $foreground=[MiloProductUi]::GetForegroundWindow()
-  if([MiloProductUi]::IsProductPicker($foreground,$Main)){return $true}
+  $owned=[MiloProductUi]::IsProductPicker($foreground,$Main)
   # Windows' system Print dialog is hosted by WebView2 in another process.
   # Accept only the observed print-host PID with the actual preview as root
   # owner, never an unrelated foreground Save dialog.
-  if($PrintHostPid -eq 0){return $false}
   $state=[MiloProductUi]::Describe($foreground)
-  return $state.Pid -eq $PrintHostPid -and $state.Class -eq '#32770' -and $state.Visible -and [MiloProductUi]::GetAncestor($foreground,3) -eq $Main
- } 'actual native owned save picker'
- $dialog=[MiloProductUi]::GetForegroundWindow()
+  if(-not $owned -and $PrintHostPid -ne 0){$owned=$state.Pid -eq $PrintHostPid -and $state.Class -eq '#32770' -and $state.Visible -and [MiloProductUi]::GetAncestor($foreground,3) -eq $Main}
+  if(-not $owned){return $false}
+  $confirm=@([MiloProductUi]::Controls($foreground) | Where-Object {$_.Id -eq 1 -and $_.Class -eq 'Button'}) | Select-Object -First 1
+  $label=if($null -ne $confirm){$confirm.Text.Replace('&','')}else{'<missing>'}
+  $key="$($state.Handle)|$($state.Text)|$label"
+  if($key -ne $pickerState.last){[ordered]@{atUtc=[DateTime]::UtcNow.ToString('o');dialog=$state;confirm=$confirm} | ConvertTo-Json -Depth 5 -Compress | Add-Content "$Path.dialog-transitions.jsonl" -Encoding utf8;$pickerState.last=$key}
+  if($label -ne 'Save'){return $false}
+  $pickerState.dialog=$foreground
+  return $true
+ } 'actual native owned Save dialog purpose'
+ $dialog=$pickerState.dialog
  $state=[MiloProductUi]::Describe($dialog)
  $confirm=@([MiloProductUi]::Controls($dialog) | Where-Object {$_.Id -eq 1 -and $_.Class -eq 'Button'}) | Select-Object -First 1
  [ordered]@{dialog=$state;confirm=$confirm} | ConvertTo-Json -Depth 5 | Set-Content "$Path.dialog-purpose.json" -Encoding utf8
