@@ -1,14 +1,49 @@
 import assert from 'node:assert/strict'
-import { open, browser, errors } from './browserHarness.mjs'
+import { writeFile } from 'node:fs/promises'
+import { open, browser, errors, output } from './browserHarness.mjs'
 try {
   const page = await open({ content: '# Source geometry\n', locale: 'en' })
+  // SourceLoader mounts its lazy module after the mode button responds. Hold
+  // that request in the targeted regression to prove click completion alone
+  // does not imply the textarea exists, on either browser engine.
+  let releaseModule
+  let moduleRequested
+  const gate = new Promise((resolve) => (releaseModule = resolve))
+  const requested = new Promise((resolve) => (moduleRequested = resolve))
+  if (process.env.MILO_SOURCE_MODULE_GATE === '1')
+    await page.route(/\/src\/editor\/source\/SourceEditor\.tsx(?:\?|$)/, async (route) => {
+      moduleRequested()
+      await gate
+      await route.continue()
+    })
   await page.getByRole('button', { name: 'Source', exact: true }).click()
+  const panel = page.getByRole('tabpanel', { name: 'outline-long.md', exact: true })
+  const source = panel.getByRole('textbox', {
+    name: 'outline-long.md Markdown source (whole file)',
+    exact: true,
+  })
+  if (process.env.MILO_SOURCE_MODULE_GATE === '1') {
+    await requested
+    const loading = await panel.evaluate((node) => ({
+      textareaMounted: !!node.querySelector('textarea'),
+      status: node.querySelector('[role=status]')?.textContent,
+    }))
+    await writeFile(`${output}/source-module-gate.json`, JSON.stringify(loading, null, 2))
+    assert.equal(loading.textareaMounted, false)
+    assert(loading.status)
+    releaseModule()
+  }
   for (const width of [720, 1280]) {
     await page.setViewportSize({ width, height: 750 })
-    const results = await page.evaluate(async () => {
+    await source.waitFor({ state: 'visible' })
+    assert.equal(await source.count(), 1)
+    const results = await source.evaluate(async (field) => {
+      if (!(field instanceof HTMLTextAreaElement) || !field.isConnected)
+        throw new Error('Expected a mounted Source textarea')
+      if (field.closest('[hidden]') || field.clientWidth === 0 || field.clientHeight === 0)
+        throw new Error('Source textarea must be visible before measuring geometry')
       const { revealSourceMatch, disposeSourceMatchMirror } =
         await import('/src/editor/source/revealSourceMatch.ts')
-      const field = document.querySelector('.source-editor:not([hidden]) textarea')
       const checks = []
       for (const zoom of [1, 1.4])
         for (const font of ['16px', '24px'])
