@@ -66,6 +66,7 @@ try {
  $phase='system-print-dialog'
  Wait-Observed {$fg=[MiloProductUi]::GetForegroundWindow();$state=[MiloProductUi]::Describe($fg);$state.Class -eq '#32770' -and $state.Text -eq 'Print'} 'Windows system Print dialog'
  $dialog=[MiloProductUi]::GetForegroundWindow()
+ $printHostPid=([MiloProductUi]::Describe($dialog)).Pid
  Print-Evidence 'system-print-dialog'
  # Opening the actual selected printer's Preferences provides a native driver
  # title even when this legacy printer list has no UIA SelectionItem provider.
@@ -79,7 +80,7 @@ try {
  Wait-Observed {[MiloProductUi]::GetForegroundWindow() -eq $dialog} 'return to system Print dialog'
  Print-NativeButton $dialog 1 'Print'
  $phase='system-pdf-destination'
- Product-SavePicker $preview $pdf
+ Product-SavePicker $preview $pdf $printHostPid
  Print-Event 'system-destination-confirmed'
  $phase='system-pdf-written'
  Wait-Observed {

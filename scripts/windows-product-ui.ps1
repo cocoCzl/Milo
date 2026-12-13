@@ -185,8 +185,17 @@ function Product-NativeState([IntPtr] $Main) {
  return [ordered]@{main=$mainState;foreground=[MiloProductUi]::Describe($foreground);windows=@([MiloProductUi]::Windows($mainState.Pid));foregroundControls=@([MiloProductUi]::Controls($foreground));filenameEdit=$edit.ToInt64();filename=if($edit -ne [IntPtr]::Zero){[MiloProductUi]::ControlText($edit)}else{$null}}
 }
 
-function Product-SavePicker([IntPtr] $Main,[string] $Path) {
- Wait-Observed {[MiloProductUi]::IsProductPicker([MiloProductUi]::GetForegroundWindow(),$Main)} 'actual native owned save picker'
+function Product-SavePicker([IntPtr] $Main,[string] $Path,[uint32] $PrintHostPid=0) {
+ Wait-Observed {
+  $foreground=[MiloProductUi]::GetForegroundWindow()
+  if([MiloProductUi]::IsProductPicker($foreground,$Main)){return $true}
+  # Windows' system Print dialog is hosted by WebView2 in another process.
+  # Accept only the observed print-host PID with the actual preview as root
+  # owner, never an unrelated foreground Save dialog.
+  if($PrintHostPid -eq 0){return $false}
+  $state=[MiloProductUi]::Describe($foreground)
+  return $state.Pid -eq $PrintHostPid -and $state.Class -eq '#32770' -and $state.Visible -and [MiloProductUi]::GetAncestor($foreground,3) -eq $Main
+ } 'actual native owned save picker'
  $dialog=[MiloProductUi]::GetForegroundWindow()
  $state=[MiloProductUi]::Describe($dialog)
  $confirm=@([MiloProductUi]::Controls($dialog) | Where-Object {$_.Id -eq 1 -and $_.Class -eq 'Button'}) | Select-Object -First 1
