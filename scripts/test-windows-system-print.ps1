@@ -23,24 +23,30 @@ function Print-Evidence([string] $Name) {
  [ordered]@{foreground=[MiloProductUi]::Describe($fg);windows=@([MiloProductUi]::Windows(0) | Where-Object {$_.Visible});controls=@([MiloProductUi]::Controls($fg))} | ConvertTo-Json -Depth 6 | Set-Content "$Output/$Name-native.json" -Encoding utf8
 }
 function Print-NativeButton([IntPtr] $Dialog,[int] $ButtonId,[string] $ButtonLabel) {
- # The observed common Print dialog exposes legacy controls as UIA Panes,
- # not ComboBoxes/Buttons. Use its actual native HWND, label and OS hit test.
- $choice=@{point=$null;key='';stable=0}
+ # WindowFromPoint reports the transparent Select Printer group box over the
+ # actual Preferences button. Use the observed native button's own mnemonic
+ # with OS keyboard input instead; never infer a button from screen position.
+ $choice=@{button=$null;key='';stable=0}
  Wait-Observed {
   # Do not call this variable Label: Wait-Observed has a Label parameter, and
   # PowerShell invokes this scriptblock in that dynamic scope.
   $button=@([MiloProductUi]::Controls($Dialog) | Where-Object {$_.Class -eq 'Button' -and $_.Id -eq $ButtonId -and $_.Text.Replace('&','') -eq $ButtonLabel -and $_.Enabled -and $_.Visible}) | Select-Object -First 1
   if($null -eq $button){$choice.stable=0;return $false}
-  $point=[MiloProductUi+Point]::new($button.Left+$button.Width/2,$button.Top+$button.Height/2)
-  $hit=[MiloProductUi]::WindowFromPoint($point)
-  $matched=$hit.ToInt64() -eq $button.Handle -and [MiloProductUi]::GetForegroundWindow() -eq $Dialog
-  $key="$($button.Handle)|$($point.x),$($point.y)|$matched"
+  $matched=[MiloProductUi]::GetForegroundWindow() -eq $Dialog
+  $key="$($button.Handle)|$($button.Text)|$matched"
   if($matched -and $key -eq $choice.key){$choice.stable++}else{$choice.stable=if($matched){1}else{0}}
-  $choice.key=$key;$choice.point=$point
-  Print-Event 'native-button-hit' @{label=$ButtonLabel;button=$button;hit=$hit.ToInt64();matched=$matched;stable=$choice.stable}
+  $choice.key=$key;$choice.button=$button
+  Print-Event 'native-button-target' @{label=$ButtonLabel;button=$button;foregroundMatches=$matched;stable=$choice.stable}
   return $choice.stable -ge 2
- } "actual native $ButtonLabel button hit"
- [MiloProductUi]::Click($choice.point.x,$choice.point.y)
+ } "actual native $ButtonLabel button ready"
+ if($ButtonId -eq 2 -and $ButtonLabel -eq 'Cancel') {
+  Assert-Check ([MiloProductUi]::Chord(@(0x1b)) -eq 2) 'Native Cancel Escape failed'
+ } else {
+  Assert-Check ($choice.button.Text -match '&([A-Za-z])') 'Native button has no observed keyboard mnemonic'
+  $virtualKey=[uint16][char]$Matches[1].ToUpperInvariant()
+  Print-Event 'native-button-mnemonic' @{label=$ButtonLabel;key=$Matches[1];button=$choice.button.Handle}
+  Assert-Check ([MiloProductUi]::Chord(@(0x12,$virtualKey)) -eq 4) "Native $ButtonLabel mnemonic failed"
+ }
 }
 try {
  $start=[Diagnostics.ProcessStartInfo]::new($Executable);$start.UseShellExecute=$false;$start.ArgumentList.Add($Document)

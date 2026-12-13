@@ -6,6 +6,10 @@ on:
         description: Observe Read and attempt Microsoft Print to PDF in the installed product
         type: boolean
         default: false
+      measure_webview:
+        description: Instrument WebView2 measurements separately from native acceptance
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -34,6 +38,7 @@ jobs:
         shell: pwsh
         env:
           MILO_SYSTEM_PRINT: ${{ inputs.system_print }}
+          MILO_MEASURE_WEBVIEW: ${{ inputs.measure_webview }}
         run: ./scripts/test-windows-export-isolated.ps1 -Package "$env:RUNNER_TEMP/export-package" -Output "$env:RUNNER_TEMP/export-verification"
       - uses: actions/upload-artifact@v4
         if: always()
