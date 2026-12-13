@@ -1,6 +1,11 @@
 name: Windows isolated export verification
 on:
   workflow_dispatch:
+    inputs:
+      system_print:
+        description: Observe Read and attempt Microsoft Print to PDF in the installed product
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -22,9 +27,13 @@ jobs:
         shell: pwsh
         run: ./scripts/build-windows-nsis.ps1 -Output "$env:RUNNER_TEMP/export-package"
       - run: npx playwright install chromium
-      - name: Run only installed HTML export
-        timeout-minutes: 5
+      - name: Run isolated HTML export and optional native system print
+        # Includes an independent Read/system-print session when requested.
+        # Individual HTML wait limits are unchanged.
+        timeout-minutes: 8
         shell: pwsh
+        env:
+          MILO_SYSTEM_PRINT: ${{ inputs.system_print }}
         run: ./scripts/test-windows-export-isolated.ps1 -Package "$env:RUNNER_TEMP/export-package" -Output "$env:RUNNER_TEMP/export-verification"
       - uses: actions/upload-artifact@v4
         if: always()

@@ -22,6 +22,9 @@ try {
  $report.installMs=$clock.ElapsedMilliseconds
  try {@(Get-Printer | Select-Object Name,DriverName,PortName,PrinterStatus) | ConvertTo-Json -Depth 4 | Set-Content "$Output/printers.json" -Encoding utf8} catch {$report.printerInventoryError=$_.Exception.Message}
  & "$PSScriptRoot/test-windows-task-export.ps1" -Executable $exe -Output (Join-Path $Output 'html-only')
+ if($env:MILO_SYSTEM_PRINT -eq 'true') {
+  & "$PSScriptRoot/test-windows-system-print.ps1" -Executable $exe -Document (Join-Path $Output 'html-only/tasks.md') -Output (Join-Path $Output 'system-print')
+ }
  $report.passed=$true
 } catch {$report.error=$_.Exception.ToString();throw}
 finally {
