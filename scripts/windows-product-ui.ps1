@@ -19,6 +19,15 @@ public static class MiloProductUi {
  [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h,uint flags);
  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h,StringBuilder text,int size);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h,StringBuilder text,int size);
+ [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h,uint command);
+ [DllImport("user32.dll")] static extern int GetDlgCtrlID(IntPtr h);
+ [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h,out Rect rect);
+ [DllImport("user32.dll")] public static extern bool IsHungAppWindow(IntPtr h);
+ [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
+ delegate bool EnumProc(IntPtr h,IntPtr parameter);
+ [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc callback,IntPtr parameter);
+ [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent,EnumProc callback,IntPtr parameter);
  [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr h);
  [StructLayout(LayoutKind.Sequential)] struct Rect { public int left,top,right,bottom; }
  [StructLayout(LayoutKind.Sequential)] struct GuiThreadInfo { public uint size,flags;public IntPtr active,focus,capture,menuOwner,moveSize,caret;public Rect rect; }
@@ -28,6 +37,10 @@ public static class MiloProductUi {
  public static bool IsProductPicker(IntPtr dialog,IntPtr main){uint a,b;GetWindowThreadProcessId(dialog,out a);GetWindowThreadProcessId(main,out b);return dialog!=main && a==b && IsWindowVisible(dialog) && ClassName(dialog)=="#32770";}
  public static IntPtr FocusedPickerEdit(IntPtr dialog){uint pid;uint thread=GetWindowThreadProcessId(dialog,out pid);var info=new GuiThreadInfo();info.size=(uint)Marshal.SizeOf(typeof(GuiThreadInfo));if(!GetGUIThreadInfo(thread,ref info))return IntPtr.Zero;var edit=info.focus;return GetAncestor(edit,2)==dialog && ClassName(edit)=="Edit" && IsWindowEnabled(edit)?edit:IntPtr.Zero;}
  public static string ControlText(IntPtr edit){var text=new StringBuilder(32768);ReadControlText(edit,0x0d,new IntPtr(text.Capacity),text);return text.ToString();}
+ public class WindowState { public long Handle,Owner;public uint Pid;public string Class,Text;public int Id,Left,Top,Width,Height;public bool Visible,Enabled,Hung; }
+ public static WindowState Describe(IntPtr h){uint pid;GetWindowThreadProcessId(h,out pid);Rect rect;GetWindowRect(h,out rect);var text=new StringBuilder(1024);GetWindowText(h,text,text.Capacity);return new WindowState{Handle=h.ToInt64(),Owner=GetWindow(h,4).ToInt64(),Pid=pid,Class=ClassName(h),Text=text.ToString(),Id=GetDlgCtrlID(h),Left=rect.left,Top=rect.top,Width=rect.right-rect.left,Height=rect.bottom-rect.top,Visible=IsWindowVisible(h),Enabled=IsWindowEnabled(h),Hung=IsHungAppWindow(h)};}
+ public static WindowState[] Windows(uint pid){var list=new System.Collections.Generic.List<WindowState>();EnumWindows((h,p)=>{var state=Describe(h);if(pid==0||state.Pid==pid)list.Add(state);return true;},IntPtr.Zero);return list.ToArray();}
+ public static WindowState[] Controls(IntPtr parent){var list=new System.Collections.Generic.List<WindowState>();EnumChildWindows(parent,(h,p)=>{list.Add(Describe(h));return list.Count<512;},IntPtr.Zero);return list.ToArray();}
  [DllImport("user32.dll")] static extern bool SetCursorPos(int x,int y);
  [DllImport("user32.dll")] static extern void mouse_event(uint flags,uint x,uint y,uint data,UIntPtr extra);
  public static void Click(int x,int y){SetCursorPos(x,y);mouse_event(2,0,0,0,UIntPtr.Zero);mouse_event(4,0,0,0,UIntPtr.Zero);}
@@ -125,14 +138,31 @@ function Product-Menu([IntPtr] $Handle,[int] $Submenu,[string] $Label) {
 function Product-Snapshot([IntPtr] $Handle,[string] $Prefix) {
  $elements=Product-Elements $Handle
  @($elements | ForEach-Object {
-  $entry=[ordered]@{name=$_.Current.Name;type=$_.Current.ControlType.ProgrammaticName}
-  $pattern=$null
-  if($_.Current.ControlType -eq [Windows.Automation.ControlType]::Edit -and $_.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern,[ref]$pattern)) { $entry.value=$pattern.Current.Value }
-  $entry
+  # A changing WebView tree can retire an element between enumeration and read.
+  # Preserve that observation instead of losing the whole evidence snapshot.
+  try {
+   $current=$_.Current
+   $entry=[ordered]@{name=$current.Name;type=if($current.ControlType){$current.ControlType.ProgrammaticName}else{'Unavailable'};focused=$current.HasKeyboardFocus;automationId=$current.AutomationId}
+   $pattern=$null
+   if($current.ControlType -eq [Windows.Automation.ControlType]::Edit -and $_.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern,[ref]$pattern)) { $entry.value=$pattern.Current.Value }
+   $entry
+  } catch { [ordered]@{unavailable=$true;error=$_.Exception.Message} }
  }) | ConvertTo-Json -Depth 4 | Set-Content "$Prefix-ui.json" -Encoding utf8
  $w=[Windows.Automation.AutomationElement]::FromHandle($Handle);$r=$w.Current.BoundingRectangle
  $image=[Drawing.Bitmap]::new([int]$r.Width,[int]$r.Height);$g=[Drawing.Graphics]::FromImage($image)
  try {$g.CopyFromScreen([int]$r.X,[int]$r.Y,0,0,$image.Size);$image.Save("$Prefix.png")} finally {$g.Dispose();$image.Dispose()}
+}
+
+function Product-DesktopSnapshot([string] $Prefix) {
+ $image=[Drawing.Bitmap]::new([MiloProductUi]::GetSystemMetrics(0),[MiloProductUi]::GetSystemMetrics(1));$graphics=[Drawing.Graphics]::FromImage($image)
+ try {$graphics.CopyFromScreen(0,0,0,0,$image.Size);$image.Save("$Prefix-desktop.png")} finally {$graphics.Dispose();$image.Dispose()}
+}
+
+function Product-NativeState([IntPtr] $Main) {
+ $foreground=[MiloProductUi]::GetForegroundWindow()
+ $mainState=[MiloProductUi]::Describe($Main)
+ $edit=if([MiloProductUi]::IsProductPicker($foreground,$Main)){[MiloProductUi]::FocusedPickerEdit($foreground)}else{[IntPtr]::Zero}
+ return [ordered]@{main=$mainState;foreground=[MiloProductUi]::Describe($foreground);windows=@([MiloProductUi]::Windows($mainState.Pid));foregroundControls=@([MiloProductUi]::Controls($foreground));filenameEdit=$edit.ToInt64();filename=if($edit -ne [IntPtr]::Zero){[MiloProductUi]::ControlText($edit)}else{$null}}
 }
 
 function Product-SavePicker([IntPtr] $Main,[string] $Path) {

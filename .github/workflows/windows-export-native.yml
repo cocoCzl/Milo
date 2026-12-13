@@ -1,0 +1,41 @@
+name: Windows isolated export verification
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  export:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - run: npm ci
+      - name: Build ordinary Release for isolated export
+        shell: pwsh
+        run: ./scripts/build-windows-nsis.ps1 -Output "$env:RUNNER_TEMP/export-package"
+      - run: npx playwright install chromium
+      - name: Run only installed HTML export
+        timeout-minutes: 5
+        shell: pwsh
+        run: ./scripts/test-windows-export-isolated.ps1 -Package "$env:RUNNER_TEMP/export-package" -Output "$env:RUNNER_TEMP/export-verification"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-isolated-export-evidence
+          path: |
+            ${{ runner.temp }}/export-verification/**/*.json
+            ${{ runner.temp }}/export-verification/**/*.jsonl
+            ${{ runner.temp }}/export-verification/**/*.txt
+            ${{ runner.temp }}/export-verification/**/*.md
+            ${{ runner.temp }}/export-verification/**/*.html
+            ${{ runner.temp }}/export-verification/**/*.png
+            ${{ runner.temp }}/export-verification/**/*.pdf
+          retention-days: 14
