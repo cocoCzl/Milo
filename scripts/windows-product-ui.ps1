@@ -71,17 +71,37 @@ function Product-Elements([IntPtr] $Handle) {
 function Product-Button([IntPtr] $Handle,[string] $Name) {
  return @(Product-Elements $Handle | Where-Object { ($_.Current.ControlType -eq [Windows.Automation.ControlType]::Button -or $_.Current.ControlType -eq [Windows.Automation.ControlType]::MenuItem) -and $_.Current.Name -eq $Name }) | Select-Object -First 1
 }
-function Product-Click([IntPtr] $Handle,[string] $Name) {
+function Product-Click([IntPtr] $Handle,[string] $Name,[string] $EvidencePath='') {
  Product-Foreground $Handle
- Wait-Observed { $null -ne (Product-Button $Handle $Name) } "button $Name"
- $button=Product-Button $Handle $Name
- # WebView toggle buttons may expose no InvokePattern. Use the observed
- # accessible rectangle with ordinary mouse input, not synthetic DOM clicks.
- $r=$button.Current.BoundingRectangle
- Assert-Check ($r.Width -gt 0 -and $r.Height -gt 0) "Button is not visible: $Name"
- $point=[MiloProductUi+Point]::new([int]($r.X+$r.Width/2),[int]($r.Y+$r.Height/2))
- Wait-Observed { [MiloProductUi]::GetAncestor([MiloProductUi]::WindowFromPoint($point),2) -eq $Handle } "unobscured button $Name"
- [MiloProductUi]::Click($point.x,$point.y)
+ $choice=@{point=$null;key='';stable=0}
+ Wait-Observed {
+  try {
+   $button=Product-Button $Handle $Name
+   if($null -eq $button){$choice.stable=0;return $false}
+   $current=$button.Current;$r=$current.BoundingRectangle
+   if($current.IsOffscreen -or -not $current.IsEnabled -or $r.Width -le 0 -or $r.Height -le 0){$choice.stable=0;return $false}
+   $point=[MiloProductUi+Point]::new([int]($r.X+$r.Width/2),[int]($r.Y+$r.Height/2))
+   $expected=$button.GetRuntimeId() -join ':'
+   $hit=[Windows.Automation.AutomationElement]::FromPoint([Windows.Point]::new($point.x,$point.y))
+   $hitName=$hit.Current.Name;$matched=$false
+   for($depth=0;$hit -and $depth -lt 12;$depth++) {
+    if(($hit.GetRuntimeId() -join ':') -eq $expected){$matched=$true;break}
+    $hit=[Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($hit)
+   }
+   $ownWindow=[MiloProductUi]::GetAncestor([MiloProductUi]::WindowFromPoint($point),2) -eq $Handle
+   $key="$expected|$($r.X),$($r.Y),$($r.Width),$($r.Height)|$matched|$ownWindow"
+   if($matched -and $ownWindow -and $key -eq $choice.key){$choice.stable++}else{$choice.stable=if($matched -and $ownWindow){1}else{0}}
+   $choice.key=$key;$choice.point=$point
+   if($EvidencePath){[ordered]@{atUtc=[DateTime]::UtcNow.ToString('o');target=$Name;point=@($point.x,$point.y);rect=@($r.X,$r.Y,$r.Width,$r.Height);hit=$hitName;matchedTarget=$matched;ownWindow=$ownWindow;stableObservations=$choice.stable} | ConvertTo-Json -Compress | Add-Content $EvidencePath -Encoding utf8}
+   return $choice.stable -ge 2
+  } catch {
+   $choice.stable=0
+   if($EvidencePath){[ordered]@{target=$Name;observationError=$_.Exception.Message} | ConvertTo-Json -Compress | Add-Content $EvidencePath -Encoding utf8}
+   return $false
+  }
+ } "stable visible hit-test target $Name"
+ # Send exactly one ordinary OS click after its actual target was observed.
+ [MiloProductUi]::Click($choice.point.x,$choice.point.y)
 }
 function Product-Foreground([IntPtr] $Handle) {
  # Runner desktop is 1024x768, smaller than the default product window.
@@ -168,6 +188,11 @@ function Product-NativeState([IntPtr] $Main) {
 function Product-SavePicker([IntPtr] $Main,[string] $Path) {
  Wait-Observed {[MiloProductUi]::IsProductPicker([MiloProductUi]::GetForegroundWindow(),$Main)} 'actual native owned save picker'
  $dialog=[MiloProductUi]::GetForegroundWindow()
+ $state=[MiloProductUi]::Describe($dialog)
+ $confirm=@([MiloProductUi]::Controls($dialog) | Where-Object {$_.Id -eq 1 -and $_.Class -eq 'Button'}) | Select-Object -First 1
+ [ordered]@{dialog=$state;confirm=$confirm} | ConvertTo-Json -Depth 5 | Set-Content "$Path.dialog-purpose.json" -Encoding utf8
+ $confirmText=if($null -ne $confirm){$confirm.Text}else{'<missing>'}
+ Assert-Check ($confirmText.Replace('&','') -eq 'Save') "Expected Save dialog; got '$($state.Text)' / '$confirmText'"
  Assert-Check ([MiloProductUi]::Chord(@(0x12,0x4e)) -eq 4) 'Native file name focus failed'
  Wait-Observed {[MiloProductUi]::FocusedPickerEdit($dialog) -ne [IntPtr]::Zero} 'focused enabled native filename Edit'
  $edit=[MiloProductUi]::FocusedPickerEdit($dialog)
@@ -183,4 +208,5 @@ function Product-SavePicker([IntPtr] $Main,[string] $Path) {
  [ordered]@{scope='OS clipboard paste into native IFileDialog + WM_GETTEXT readback + OS Enter';dialog=$dialog.ToInt64();edit=$edit.ToInt64();path=[MiloProductUi]::ControlText($edit)} | ConvertTo-Json | Set-Content "$Path.picker.json" -Encoding utf8
  Assert-Check ([MiloProductUi]::GetForegroundWindow() -eq $dialog) 'Native save picker lost foreground'
  Assert-Check ([MiloProductUi]::Chord(@(0x0d)) -eq 2) 'Native file save Enter failed'
+ Wait-Observed {-not [MiloProductUi]::IsWindowVisible($dialog)} 'native Save dialog dismissed'
 }

@@ -60,11 +60,11 @@ try {
  Export-Wait {$null -ne (Product-Button $h 'More actions')} 'product export frontend ready' 45
  Export-Wait {@(Product-Elements $h | Where-Object {$_.Current.ControlType -eq [Windows.Automation.ControlType]::TabItem -and $_.Current.Name -eq 'tasks.md'}).Count -gt 0} 'export source document loaded'
  Export-Phase 'html-action'
- Product-Click $h 'More actions'
+ Product-Click $h 'More actions' "$Output/clicks.jsonl"
  $revealLabel=if($baseline){'Show in Finder'}else{'Show in File Explorer'}
  Export-Wait {$null -ne (Product-Button $h $revealLabel)} 'installed Windows platform reveal label'
  $report.revealLabel=$revealLabel
- Product-Click $h 'Export current document as HTML…'
+ Product-Click $h 'Export current document as HTML…' "$Output/clicks.jsonl"
  Export-Phase 'native-save-picker'
  Product-SavePicker $h $html
  Export-Event 'picker-enter-sent' (Product-NativeState $h)
