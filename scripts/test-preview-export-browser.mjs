@@ -19,6 +19,20 @@ try {
     await page.locator('.mermaid-preview iframe').waitFor()
     assert.equal(await page.locator('.mermaid-preview iframe').getAttribute('sandbox'), '')
     await page.frameLocator('.mermaid-preview iframe').locator('svg').waitFor()
+    const diagramFits = await page
+      .frameLocator('.mermaid-preview iframe')
+      .locator('svg')
+      .evaluate((svg) => {
+        const box = svg.viewBox.baseVal,
+          content = svg.querySelector(':scope > g').getBBox()
+        return (
+          content.x >= box.x &&
+          content.y >= box.y &&
+          content.x + content.width <= box.x + box.width &&
+          content.y + content.height <= box.y + box.height
+        )
+      })
+    assert(diagramFits, `Read Mermaid is clipped in ${theme}`)
     await page.locator('.mermaid-preview [role=status]').filter({ hasText: 'Mermaid:' }).waitFor()
     assert.equal(await page.locator('.code-block-card[data-mermaid=ready]').count(), 1)
     await page.screenshot({ path: `${output}/mermaid-${theme}.png` })

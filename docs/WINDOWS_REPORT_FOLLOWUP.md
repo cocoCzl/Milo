@@ -85,3 +85,44 @@ Windows 中英文分别为“在文件资源管理器中显示”/“Show in Fil
 8d2125d 的普通产品综合安装回归 [49089627962](https://github.com/cocoCzl/Milo/actions/runs/49089627962) 通过：普通 features=[]、安装/重复安装/卸载、既有退出矩阵、实际 HTML 24,612 字节与正常退出后同一哈希；该作业没有系统 PDF 验收。最终源码双平台 CI 与各次 SHA/状态均归档，未重跑直到变绿。**W-02 的 Windows HTML 已闭环，Windows 系统 PDF 未闭环；Mermaid 未修复。**
 
 本轮证据入口：`~/Documents/Milo-verification/2026-12-13/windows-export-followup/ARCHIVE_README.md`；含完整原始失败、阶段/耗时、实际 HTML、系统 PDF、每页图片、构建审计和 SHA256SUMS。原 `/private/tmp` 文件和 2026-12-12 历史归档保留。WebView2 缺失、真实 UNC、企业策略、多档高 DPI 与其他 Windows 版本继续未验，不因单一 runner 通过扩大结论。
+
+## 后续收尾：Source 挂载、Windows 系统 PDF 与流程图视口
+
+以下结果追加在历史失败之后，不覆盖前面的未闭环记录。版本仍为 0.4.1 未发布；W-01 已通过结论及 W-03 固定自动保存设计不变。
+
+### macOS Source 测试
+
+最终历史失败 [49091194830](https://github.com/cocoCzl/Milo/actions/runs/49091194830) 是测试点击 Source 后立即在 `page.evaluate` 查询 textarea；产品的 `setSourceMode` 先异步稳定文档，再由 SourceLoader 懒加载并挂载 SourceEditor。按钮 click 完成不保证 textarea 已存在，选择器本身并未被产品 DOM 删除。
+
+17ea4cf 改为活动 tabpanel 内按完整无障碍名称定位 Source textbox，明确等待 visible、检查唯一/connected/非 hidden/非零尺寸，再通过 locator.evaluate 测量。针对性入口 `MILO_SOURCE_MODULE_GATE=1` 阻塞实际 SourceEditor 模块请求，Chromium/WebKit 均观察到“Opening document…”且 textarea 尚未挂载；释放请求后均通过原有中文/长行/换行/字体/缩放/宽度/选择/清理几何断言。没有新增固定 sleep、放宽容差或修改产品 DOM。
+
+修正后首次完整 CI [49097254687](https://github.com/cocoCzl/Milo/actions/runs/49097254687) 的双平台均通过，包括 macOS WebKit、Rust fmt/clippy/test 和原生构建，不是只跑该单测，也没有同 SHA 重跑。
+
+### Windows 打印工具逐项修正
+
+- [49096999535](https://github.com/cocoCzl/Milo/actions/runs/49096999535)：作用域修正已生效，但 Win32 WindowFromPoint 把透明 Select Printer 分组框报为 Preferences 按钮点击点。完整原始日志/截图保留；改用实际按钮 `&` 文案提供的系统助记键及窗口状态核对。
+- [49098199262](https://github.com/cocoCzl/Milo/actions/runs/49098199262)：单独测量观察请求调试端点，但普通 Release 未提供端点，未进入系统打印。它不是普通 GUI/PDF 验收，后续与原生验证解耦；该路径默认关闭。
+- [49099946524](https://github.com/cocoCzl/Milo/actions/runs/49099946524)：实际助记键已打开 Printing Preferences；其标题为通用标题，工具错误地要求打印机名，未点击 Print。改为核对隔离 runner 唯一设备 Name/DriverName 和真实 SysListView32 的项目数/选中索引，不修改默认打印机。
+- [49101108759](https://github.com/cocoCzl/Milo/actions/runs/49101108759)：已验证选择 Microsoft Print to PDF 并执行实际 Print 助记键。Save Print Output As 已出现，但工具在切换瞬间把上一层 Print 的 `#32770` 误认成 Save；改为在原有等待上限内同时等待所属进程/窗口与真正的 Save 按钮。进入前后的原生状态、路径回读、阶段/耗时仍全部保留。
+
+这些都是有具体现场依据的工具修正，不是反复运行直到变绿，未改变产品打印、关闭、恢复或保存机制。
+
+### Mermaid：生成尺寸缺口与有边界的适配
+
+固定最小样例为 `flowchart LR; A[Start]-->B[End]`。普通 Windows WebView2 的旧/新版 SVG 字节相同；节点最终 transform 正确，生成 viewBox 却排除了最终节点。产品 Read、HTML、打印预览均裁切，因此不是任务 CSS、foreignObject（数量为 0）或系统分页才造成。库 `setupViewPortForSVG` 直接以生成阶段根 SVG getBBox 设置尺寸；独立 Chromium151、Edge158 的开发/生产 Read 对照均正常，不能据此宣称所有引擎相同或单纯是版本问题。
+
+5a7f0aa 尝试仅将库的临时测量容器移到视口内，本机通过但 [49101108759](https://github.com/cocoCzl/Milo/actions/runs/49101108759) 的实际 Windows HTML 仍为原错误 viewBox；9bbdb7b 用新提交撤回该无效实验，保留提交和失败证据，不改写历史。
+
+48258be 在共用 renderMermaid 返回前，将**完整、已序列化且经过库清理的 SVG 快照**挂载并同步读取布局/边界。仅针对 `svg.flowchart` 且实际内容越过 viewBox 时，按原有 8px diagramPadding 重算 viewBox/最大宽度；正确结果原字节返回。没有统一扩大容器、overflow:visible、延时、全局原型补丁或依赖升级。非 flowchart，或含 foreignObject、嵌套 SVG、image/use/script 的图保留原路径；不宣称覆盖所有 Mermaid 图种。生成阶段内部为何在该 WebView2 状态下返回不同边界仍未完整解释，但“完整快照测量后尺寸正确”已被普通产品结果验证。
+
+单测覆盖裁切修正、正确结果逐字节保留、变换保留、非目标图/外部资源排除、测量失败清理；Read/HTML 浏览器回归增加严格内容落在 viewBox 内的断言，三主题、原编辑历史/错误图表等断言保留。31 项针对性测试与本机 Chromium/WebKit 回归通过。
+
+### 实际产品验证与剩余限制
+
+48258be 双平台首次 CI [49111105852](https://github.com/cocoCzl/Milo/actions/runs/49111105852) 及普通安装回归 [49111105860](https://github.com/cocoCzl/Milo/actions/runs/49111105860) 通过。Windows 普通 Release HTML 为 24,640 字节，SHA-256 `0b37cb2330bffd27896858acaebc3fe082d65ba91d16cb1a542e458fc5495b4e`，正常退出后不变；viewBox `0 0 247.9765625 65` 完整包住内容 `{x:8,y:8,width:231.9765625,height:49}`，screen/print 均通过。
+
+真正的系统 PDF 验证 [49111832805](https://github.com/cocoCzl/Milo/actions/runs/49111832805) 使用安装后 features=[] 的普通 Release，无诊断功能、探针或调试参数；主进程/打印宿主 PID、原生 Print 选择、Save Print Output As 路径、完整 PDF、正常退出码0和退出后同一哈希均核对。PDF Producer 为 **Microsoft: Print To PDF**，254,976 字节、两页，SHA-256 `b76988b45ee12bcd4b2fe733b1bf1cfa05beb650d14b7643b39a4757e0e569de`。Poppler 逐页检查：中文、四项任务未完成/已完成状态及删除线、表格、代码、完整 Start→End、第二页完整图片可见，无空白页；Read 实际截图的 Start/End 标签均可见，End 不再被 SVG 右边界裁掉（当前截图下沿仍是可滚动窗口边界，不能据此证明全图同时在屏幕内）。这个结论来自系统驱动，不是 Chromium page.pdf。
+
+macOS 新普通 Release 构建通过，本机 Chromium/WebKit Read/HTML 回归通过；**修订后的 AppKit 系统 PDF 尚未完成**。本次 CUA 原生控制会话失效，绑定测试 app 的工具调用最终报 unknown/expired continuation，未绑定成功，已停止自动控制。前次修订前的 Quartz PDF 通过不能补填本次结果。最小人工入口仅为隔离 app 打开本轮 `tasks.md` → Read → 打印/存储 PDF，检查完整 Start→End、任务状态/删除线及两页中文/表格/代码/图片；不要求重做全套 macOS 清单。
+
+本轮持久证据入口：`~/Documents/Milo-verification/2026-12-13/windows-export-closure/ARCHIVE_README.md`，最终 SHA/CI 状态与所有首次失败在入口逐项记录。旧归档、原 tmp、Node22 首次默认并发失败及历史大纲记录不变。WebView2 缺失、真实 UNC、企业策略、多档高 DPI、不同 Windows 版本继续未验证；本轮不准备 0.5.0。

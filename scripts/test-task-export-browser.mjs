@@ -72,6 +72,11 @@ try {
       }),
     )
     observations.push({ media, tasks, diagrams })
+    if (!baseline)
+      assert(
+        diagrams.every((diagram) => diagram.fitsViewBox),
+        'Export Mermaid contents exceed SVG viewBox',
+      )
     assert.equal(tasks.length, 4)
     assert.deepEqual(
       tasks.map((task) => task.state),
