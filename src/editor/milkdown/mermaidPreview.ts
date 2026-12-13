@@ -1,5 +1,6 @@
 // Serialized library access: Mermaid owns global config/IDs. Exports have no
 // preview owner and are never cancelled by a preview's lifecycle.
+import { repairFlowchartViewport } from './mermaidViewport'
 export const mermaidPreviewChangeEvent = 'milo:mermaid-preview-change'
 
 type PreviewRequest = { owner: object; isCurrent: () => boolean }
@@ -50,7 +51,7 @@ async function drain() {
           htmlLabels: false,
           theme:
             current.theme === 'dark' ? 'dark' : current.theme === 'warm' ? 'neutral' : 'default',
-          flowchart: { htmlLabels: false },
+          flowchart: { htmlLabels: false, diagramPadding: 8 },
           secure: [
             'securityLevel',
             'startOnLoad',
@@ -61,7 +62,7 @@ async function drain() {
           ],
         })
         const { svg } = await mermaid.render(`milo-diagram-${++serial}`, current.source)
-        current.resolve(svg)
+        current.resolve(repairFlowchartViewport(svg))
       } catch (error) {
         current.reject(error)
       } finally {
