@@ -126,3 +126,24 @@ Windows 中英文分别为“在文件资源管理器中显示”/“Show in Fil
 macOS 新普通 Release 构建通过，本机 Chromium/WebKit Read/HTML 回归通过；**修订后的 AppKit 系统 PDF 尚未完成**。本次 CUA 原生控制会话失效，绑定测试 app 的工具调用最终报 unknown/expired continuation，未绑定成功，已停止自动控制。前次修订前的 Quartz PDF 通过不能补填本次结果。最小人工入口仅为隔离 app 打开本轮 `tasks.md` → Read → 打印/存储 PDF，检查完整 Start→End、任务状态/删除线及两页中文/表格/代码/图片；不要求重做全套 macOS 清单。
 
 本轮持久证据入口：`~/Documents/Milo-verification/2026-12-13/windows-export-closure/ARCHIVE_README.md`，最终 SHA/CI 状态与所有首次失败在入口逐项记录。旧归档、原 tmp、Node22 首次默认并发失败及历史大纲记录不变。WebView2 缺失、真实 UNC、企业策略、多档高 DPI、不同 Windows 版本继续未验证；本轮不准备 0.5.0。
+
+## 2026-12-14：新版 macOS 系统 PDF 最小人工验收通过
+
+本次只补齐上一轮待验项，不重复完整 macOS 人工清单、不修改产品源码。验收时 master 为 `4299103fc398e85967781ad3a87ad261e3ad95e9`；复用隔离普通 Release `Milo Export Closure.app`，构建源码 `48258beed17ab2172611c6cf2e28465f5808bd63`，两提交差异仅为验收文档和两个浏览器测试脚本，产品代码一致。版本 0.4.1、arm64、features=[]，二进制 SHA-256 `7a95bdc4373e6aac509601a8f59abb0a0a471306a7550f0c0b3324af0abcfcf1` 与先前构建审计相符，codesign 完整性核对通过；隔离标识为 `io.github.milo.exportclosure20261213`。
+
+用户手动打开本轮合成 `tasks.md`、切换阅读并通过系统打印存储 PDF，保存后通知完成；没有再次尝试原生控制工具。文档 9,963 字节，SHA-256 `e74034d8e46b5e05d8b6954a9ff596d56cae7edac445fba3e9b309d03acfcf5e`，打印后未变。两份文件实际保存在合成文档旁，原件均保留：
+
+- `/private/tmp/milo-export-closure-20261213/mac/tasks.md.pdf`：09:52:15 生成，47,396 字节，SHA-256 `db4b5f96ce8a4ef17c0dcd95043b2b36ea9ae964b920f1b6abacaad3dd6b8249`。
+- `/private/tmp/milo-export-closure-20261213/mac/actual-macos-system.md.pdf`：09:52:59 生成，作为主要验收件，47,376 字节，SHA-256 `82a4ff25beb9e89d9b09e83732f82c92f48b30cdea7a91c8309f05973647de75`。上述时间均为北京时间。
+
+两份 PDF 的 Creator 均为 **Milo Export Closure**，Producer 均为 **macOS Version 27.2.1 (Build 26B131) Quartz PDFContext**，A4、两页。来源核对基于打印前后的应用构建审计、用户手动操作路径和 PDF 元数据；完成后未观察到仍运行的对应测试进程，没有伪称自动捕获了打印时的进程/窗口。
+
+使用 Poppler 将主要验收件以 144dpi、首份以 110dpi 渲染，四张页面图逐页视觉检查均通过：
+
+- 第 1 页 Start → End 的两个节点、箭头、文字和边框完整；未完成/已完成及嵌套四项任务的标记正确，已完成项目有删除线。
+- 中文段落、表格外边框和行列边线、`const product = "Milo"` 代码完整可见。
+- 第 2 页本地图片完整；两份均未见裁切、内容缺失、异常分页或空白页。第 2 页没有可提取文字是图片页的正常情况，不能据此判断空白。
+
+**本次新版 macOS 系统 PDF 最小验收通过**，补齐此前因原生控制不可用而保留的待验项；历史“尚未完成”记录与失败现场保持不变。仅覆盖本轮合成样例及该普通 Release，不扩展为所有 Mermaid 图种、完整 macOS/Windows 人工矩阵或正式发布批准。
+
+持久证据入口：`~/Documents/Milo-verification/2026-12-14/macos-system-pdf/ARCHIVE_README.md`，含两份实际 PDF、每页截图、原路径/元数据、构建身份、验证 JSON 和 SHA256SUMS；原始文件及临时副本均保留。版本仍为 **0.4.1 未发布**，不创建标签、Release 或公开安装包；Windows 的 WebView2 缺失、真实 UNC、企业策略、多档高 DPI 和其他版本待验范围不变。
