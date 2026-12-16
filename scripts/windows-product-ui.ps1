@@ -183,7 +183,7 @@ function Product-Menu([IntPtr] $Handle,[int] $Submenu,[string] $Label) {
 }
 function Product-Snapshot([IntPtr] $Handle,[string] $Prefix) {
  $elements=Product-Elements $Handle
- @($elements | ForEach-Object {
+ $entries=@($elements | ForEach-Object {
   # A changing WebView tree can retire an element between enumeration and read.
   # Preserve that observation instead of losing the whole evidence snapshot.
   try {
@@ -193,7 +193,9 @@ function Product-Snapshot([IntPtr] $Handle,[string] $Prefix) {
    if($current.ControlType -eq [Windows.Automation.ControlType]::Edit -and $_.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern,[ref]$pattern)) { $entry.value=$pattern.Current.Value }
    $entry
   } catch { [ordered]@{unavailable=$true;error=$_.Exception.Message} }
- }) | ConvertTo-Json -Depth 4 | Set-Content "$Prefix-ui.json" -Encoding utf8
+ })
+ # Preserve an explicit [] when a UIA client sees no descendants.
+ ConvertTo-Json -InputObject $entries -Depth 4 | Set-Content "$Prefix-ui.json" -Encoding utf8
  $w=[Windows.Automation.AutomationElement]::FromHandle($Handle);$r=$w.Current.BoundingRectangle
  $image=[Drawing.Bitmap]::new([int]$r.Width,[int]$r.Height);$g=[Drawing.Graphics]::FromImage($image)
  try {$g.CopyFromScreen([int]$r.X,[int]$r.Y,0,0,$image.Size);$image.Save("$Prefix.png")} finally {$g.Dispose();$image.Dispose()}

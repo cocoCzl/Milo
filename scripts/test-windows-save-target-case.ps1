@@ -25,6 +25,10 @@ function Evidence([string] $Name) {
  try {State | ConvertTo-Json -Depth 12 | Set-Content "$Output/$Name-native.json" -Encoding utf8} catch {Event 'native-evidence-error' $_.Exception.ToString()}
  try {Product-DesktopSnapshot "$Output/$Name"} catch {Event 'desktop-evidence-error' $_.Exception.ToString()}
  try {Product-Snapshot $script:h "$Output/$Name-product"} catch {Event 'uia-evidence-error' $_.Exception.ToString()}
+ try {
+  $root=[Windows.Automation.AutomationElement]::FromHandle($script:h)
+  [ordered]@{hostPid=$PID;apartment=[Threading.Thread]::CurrentThread.GetApartmentState().ToString();rootName=$root.Current.Name;rootPid=$root.Current.ProcessId;rootHandle=$root.Current.NativeWindowHandle;descendantCount=@(Product-Elements $script:h).Count} | ConvertTo-Json | Set-Content "$Output/$Name-uia-client.json" -Encoding utf8
+ } catch {Event 'uia-client-evidence-error' $_.Exception.ToString()}
  try {@(Get-CimInstance Win32_Process | Where-Object {$_.Name -in @('milo.exe','msedgewebview2.exe')} | Select-Object ProcessId,ParentProcessId,Name,ExecutablePath,CreationDate) | ConvertTo-Json -Depth 4 | Set-Content "$Output/$Name-processes.json" -Encoding utf8} catch {Event 'process-evidence-error' $_.Exception.ToString()}
  try {
   $settings=Join-Path $env:APPDATA 'io.github.milo.editor/settings.json'
@@ -34,6 +38,7 @@ function Evidence([string] $Name) {
 function Wait-State([scriptblock] $Check,[string] $Label,[int] $Seconds=30) {
  $script:phase=$Label;Event 'wait-start' @{limitSeconds=$Seconds};$deadline=[DateTime]::UtcNow.AddSeconds($Seconds);$last='';$sampleAt=-2000L
  do {
+  if($clock.ElapsedMilliseconds -ge 360000){Evidence 'case-budget-before-cleanup';throw 'Native case exceeded its 360-second observation budget'}
   try {if(& $Check){Event 'wait-complete' (State);return}} catch {Event 'observation-error' $_.Exception.Message}
   $state=State;$key=$state | ConvertTo-Json -Depth 10 -Compress
   if($key -ne $last -or $clock.ElapsedMilliseconds-$sampleAt -ge 2000){Event 'wait-observation' $state;$last=$key;$sampleAt=$clock.ElapsedMilliseconds}
@@ -41,6 +46,11 @@ function Wait-State([scriptblock] $Check,[string] $Label,[int] $Seconds=30) {
  } while([DateTime]::UtcNow -lt $deadline)
  Evidence 'timeout-before-cleanup'
  throw "Timed out waiting for observable state: $Label"
+}
+# Apply the same per-observation bounds and overall case budget to waits in
+# the shared UI helpers, while retaining their existing observable predicates.
+function Wait-Observed([scriptblock] $Check,[string] $Label,[int] $Seconds=30) {
+ Wait-State $Check $Label $Seconds
 }
 function Start-Product([string] $Document='') {
  $start=[Diagnostics.ProcessStartInfo]::new($Executable);$start.UseShellExecute=$false
@@ -282,3 +292,4 @@ try {
  $report | ConvertTo-Json -Depth 12 | Set-Content "$Output/case-result.json" -Encoding utf8
 }
 if(-not $report.passed){exit 1}
+exit 0

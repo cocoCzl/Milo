@@ -5,8 +5,11 @@ Assert-Check (-not (Test-Path -LiteralPath $Output)) 'Fresh evidence directory r
 New-Item -ItemType Directory $Output | Out-Null
 $Output=(Resolve-Path $Output).Path
 $results=[Collections.Generic.List[object]]::new()
-# Syntax-check before any native interaction. Each case then gets an independent
-# PowerShell process, fresh app session, synthetic files and failure evidence.
+# Syntax-check before any native interaction. Keep the established UIA client
+# host: a fresh redirected pwsh process returned an empty WebView tree in all
+# eight cases in run 49772585674, despite the product rendering normally.
+# Each invocation still has a separate script scope, Milo process, profile,
+# synthetic files and failure evidence. No failed case skips a later case.
 foreach($script in @('test-windows-save-target-case.ps1','windows-product-ui.ps1')) {
  $tokens=$null;$errors=$null
  [void][Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot $script),[ref]$tokens,[ref]$errors)
@@ -14,18 +17,14 @@ foreach($script in @('test-windows-save-target-case.ps1','windows-product-ui.ps1
 }
 foreach($scenario in @('cancel','changed','reload','copy','overwrite','replace','open-target','names')) {
  $directory=Join-Path $Output $scenario
- $start=[Diagnostics.ProcessStartInfo]::new((Get-Command pwsh).Source);$start.UseShellExecute=$false
- $start.RedirectStandardOutput=$true;$start.RedirectStandardError=$true
- foreach($arg in @('-NoProfile','-File',"$PSScriptRoot/test-windows-save-target-case.ps1",'-Executable',$Executable,'-Output',$directory,'-Scenario',$scenario)){$start.ArgumentList.Add($arg)}
- $child=[Diagnostics.Process]::Start($start)
- $stdout=$child.StandardOutput.ReadToEndAsync();$stderr=$child.StandardError.ReadToEndAsync()
- $exited=$child.WaitForExit(360000)
- if(-not $exited){$child.Kill($true);[void]$child.WaitForExit(10000)}
- $stdout.GetAwaiter().GetResult() | Set-Content "$Output/$scenario-stdout.log" -Encoding utf8
- $stderr.GetAwaiter().GetResult() | Set-Content "$Output/$scenario-stderr.log" -Encoding utf8
+ $exitCode=1
+ try {
+  & "$PSScriptRoot/test-windows-save-target-case.ps1" -Executable $Executable -Output $directory -Scenario $scenario 1> "$Output/$scenario-stdout.log" 2> "$Output/$scenario-stderr.log"
+  $exitCode=$LASTEXITCODE
+ } catch { $_ | Out-String | Add-Content "$Output/$scenario-stderr.log" -Encoding utf8 }
  $path=Join-Path $directory 'case-result.json'
  $record=if(Test-Path -LiteralPath $path){Get-Content -LiteralPath $path -Raw | ConvertFrom-Json}else{$null}
- $result=[ordered]@{scenario=$scenario;processExitedWithinLimit=$exited;exitCode=$child.ExitCode;passed=$exited -and $child.ExitCode -eq 0 -and $null -ne $record -and $record.passed;report=$path}
+ $result=[ordered]@{scenario=$scenario;exitCode=$exitCode;passed=$exitCode -eq 0 -and $null -ne $record -and $record.passed;report=$path}
  $results.Add($result)
  # Never short-circuit the remaining independent scenarios after a failure.
  $results | ConvertTo-Json -Depth 6 | Set-Content "$Output/case-summary.json" -Encoding utf8
