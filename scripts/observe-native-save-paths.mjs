@@ -25,7 +25,12 @@ try {
   const page = context.pages()[0] ?? (await context.waitForEvent('page', { timeout: 30_000 }))
   await page.getByRole('button', { name: 'New document', exact: true }).waitFor()
   await page.exposeFunction('__recordSyntheticSave', (entry) => {
-    observations.push({ ...entry, observedAt: new Date().toISOString() })
+    observations.push({
+      ...entry,
+      result: entry.result ?? null,
+      error: entry.error ?? null,
+      observedAt: new Date().toISOString(),
+    })
   })
   await page.evaluate(() => {
     const ipc = window.__TAURI_INTERNALS__

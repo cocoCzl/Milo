@@ -98,25 +98,36 @@ try {
  [IO.File]::WriteAllText($htmlSentinel,'HTML_SENTINEL_UNCHANGED')
  Product-Click $h 'More actions'
  Product-Click $h 'Export current document as HTML…'
- Product-SavePicker $h $htmlInput
- Wait-Observed {@(Product-Elements $h | Where-Object {$_.Current.Name -like '*supported extension*'}).Count -gt 0} 'HTML invalid native path rejected'
- Assert-Check ([IO.File]::ReadAllText($htmlSentinel) -ceq 'HTML_SENTINEL_UNCHANGED' -and -not (Test-Path -LiteralPath $htmlInput)) 'HTML postprocessing wrote an unauthorized target'
+ Product-SavePicker $h $htmlInput -ConfirmOverwrite
+ Wait-Observed {
+  $rejected=@(Product-Elements $h | Where-Object {$_.Current.Name -like '*supported extension*'}).Count -gt 0
+  return $rejected -or [IO.File]::ReadAllText($htmlSentinel).EndsWith('</html>')
+ } 'HTML native extension decision or explicit rejection'
+ Assert-Check (-not (Test-Path -LiteralPath $htmlInput)) 'Unsupported HTML literal destination was written'
+ $report.htmlOtherExtensionOutcome=if([IO.File]::ReadAllText($htmlSentinel) -ceq 'HTML_SENTINEL_UNCHANGED'){'rejected; sibling intact'}else{'native dialog appended .html and user explicitly confirmed that final target'}
  $html=Join-Path $Output '实际 HTML 中文 #%25.HTML'
  [IO.File]::WriteAllText($html,'OLD_HTML_TARGET')
  Product-Click $h 'More actions'
  Product-Click $h 'Export current document as HTML…'
  Product-SavePicker $h $html -ConfirmOverwrite
  Wait-Observed {[IO.File]::ReadAllText($html).EndsWith('</html>')} 'HTML writes complete output to its native-authorized uppercase path'
- $checks.Add(@{stage='native-html-target';path=$html;sha256=(Get-FileHash -LiteralPath $html).Hash;unauthorizedSentinelIntact=$true;scope=$(if($observationAvailable){'independent HTML writer + CDP observation'}else{'independent HTML writer; raw return unobserved'})})
+ $checks.Add(@{stage='native-html-target';path=$html;sha256=(Get-FileHash -LiteralPath $html).Hash;otherExtensionOutcome=$report.htmlOtherExtensionOutcome;scope=$(if($observationAvailable){'independent HTML writer + CDP observation'}else{'independent HTML writer; raw return unobserved'})})
  # Real unsupported filename: a sibling .txt.md sentinel must not be touched.
  $unsupported=Join-Path $Output 'note.txt';$sentinel="$unsupported.md"
  [IO.File]::WriteAllText($sentinel,'DO_NOT_OVERWRITE_WITHOUT_FINAL_CONFIRMATION')
  $sentinelHash=(Get-FileHash -LiteralPath $sentinel).Hash
  New-SaveDraft 'UNSUPPORTED_EXTENSION_DRAFT'
  Product-Menu $h 1 'Save'
- Product-SavePicker $h $unsupported
- if($observationAvailable){Wait-Observed {@(Read-SaveObservations | Where-Object {$_.command -eq 'plugin:dialog|save' -and $_.result -eq $unsupported}).Count -gt 0} 'actual unsupported native return path'}
- Wait-Observed {@(Product-Elements $h | Where-Object {$_.Current.Name -like '*supported extension*'}).Count -gt 0} 'unsupported selection rejected visibly'
+ Product-SavePicker $h $unsupported -ConfirmOverwrite
+ $otherExtension=@{replace=[IntPtr]::Zero;rejected=$false}
+ Wait-Observed {
+  $otherExtension.rejected=@(Product-Elements $h | Where-Object {$_.Current.Name -like '*supported extension*'}).Count -gt 0
+  $top=[MiloProductUi]::GetForegroundWindow()
+  if([MiloProductUi]::IsProductPicker($top,$h) -and $null -ne (Product-Button $top 'Replace this version')){$otherExtension.replace=$top}
+  return $otherExtension.rejected -or $otherExtension.replace -ne [IntPtr]::Zero
+ } 'other-extension native outcome, without assuming what the OS appends'
+ if($otherExtension.replace -ne [IntPtr]::Zero){Await-ReplaceDialog $sentinel -Cancel}
+ if($observationAvailable){Wait-Observed {@(Read-SaveObservations | Where-Object {$_.command -eq 'plugin:dialog|save' -and $_.result -in @($unsupported,$sentinel)}).Count -gt 0} 'actual other-extension native return path'}
  Assert-Check ((Get-FileHash -LiteralPath $sentinel).Hash -eq $sentinelHash -and -not (Test-Path -LiteralPath $unsupported)) 'Post-dialog extension processing overwrote a different file'
  Product-Snapshot $h "$Output/unsupported-path-preserved"
  $checks.Add(@{stage='unsupported-native-path';nativePath=$unsupported;sentinel=$sentinel;sentinelIntact=$true;scope=$(if($observationAvailable){'native input + CDP path observation'}else{'native input/file evidence only; raw return unobserved'})})
@@ -127,10 +138,14 @@ try {
  foreach($write in @($events | Where-Object {$_.command -like 'write_markdown_document*' -and -not $_.error})) {
   $dest=$write.args.request.path
   # Native selections retain their spelling until explicit canonical inspection.
-  $matching=@($events | Where-Object {$_.command -eq 'inspect_markdown_save_target' -and $_.result.path -eq $dest})
+  $matching=@($events | Where-Object {$_.command -eq 'inspect_markdown_save_target' -and -not $_.error -and $null -ne $_.result -and $_.result.path -eq $dest})
   Assert-Check ($matching.Count -gt 0) 'A real write lacks its selected target inspection'
   $native=@($events | Where-Object {$_.command -eq 'plugin:dialog|save' -and $_.result -eq $matching[0].args.path})
   Assert-Check ($native.Count -gt 0) 'Processed path differs from native save return'
+ }
+ foreach($write in @($events | Where-Object {$_.command -eq 'write_document_export' -and -not $_.error})) {
+  $dest=$write.args.path
+  Assert-Check (@($events | Where-Object {$_.command -eq 'plugin:dialog|save' -and $_.result -eq $dest}).Count -gt 0) 'HTML write path differs from native-authorized path'
  }
  # UNINSTRUMENTED installed product: Save As existing B, then conflict choices.
  $source=Join-Path $Output 'source A.md';$target=Join-Path $Output 'target B.md'
