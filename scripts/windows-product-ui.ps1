@@ -1,5 +1,5 @@
 # UI test driver for an INSTALLED ordinary application on disposable runners.
-# Standard OS input/menu commands only. No product IPC or diagnostic features.
+# Standard OS input/native control/menu commands only. No product IPC or probes.
 . "$PSScriptRoot/windows-package-common.ps1"
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
 Add-Type @'
@@ -35,6 +35,16 @@ public static class MiloProductUi {
  [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint id,ref GuiThreadInfo info);
  [DllImport("user32.dll",EntryPoint="SendMessageW",CharSet=CharSet.Unicode)] static extern IntPtr ReadControlText(IntPtr h,uint message,IntPtr w,StringBuilder text);
  [DllImport("user32.dll",EntryPoint="SendMessageTimeoutW")] static extern IntPtr ReadListMessage(IntPtr h,uint message,UIntPtr w,IntPtr l,uint flags,uint timeout,out UIntPtr result);
+ [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
+ [DllImport("user32.dll")] public static extern IntPtr GetClipboardOwner();
+ [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+ public class InputFocus { public long Active,Focus,MenuOwner;public bool Ctrl,Alt,Shift; }
+ public static InputFocus ReadInputFocus(IntPtr dialog){uint pid;uint thread=GetWindowThreadProcessId(dialog,out pid);var info=new GuiThreadInfo();info.size=(uint)Marshal.SizeOf(typeof(GuiThreadInfo));if(!GetGUIThreadInfo(thread,ref info))throw new InvalidOperationException("Cannot observe dialog input focus");return new InputFocus{Active=info.active.ToInt64(),Focus=info.focus.ToInt64(),MenuOwner=info.menuOwner.ToInt64(),Ctrl=(GetAsyncKeyState(0x11)&0x8000)!=0,Alt=(GetAsyncKeyState(0x12)&0x8000)!=0,Shift=(GetAsyncKeyState(0x10)&0x8000)!=0};}
+ public class EditSelection { public int Start,End; }
+ static UIntPtr EditCommand(IntPtr edit,uint command,IntPtr parameter){if(!IsWindow(edit)||ClassName(edit)!="Edit"||!IsWindowEnabled(edit))throw new InvalidOperationException("Native filename Edit is no longer valid");UIntPtr result;if(ReadListMessage(edit,command,UIntPtr.Zero,parameter,2,1000,out result)==IntPtr.Zero)throw new TimeoutException("Native filename Edit did not process command");return result;}
+ public static EditSelection ReadEditSelection(IntPtr edit){ulong selection=EditCommand(edit,0x00b0,IntPtr.Zero).ToUInt64();return new EditSelection{Start=(int)(selection&0xffff),End=(int)((selection>>16)&0xffff)};}
+ public static void SelectEditText(IntPtr edit){EditCommand(edit,0x00b1,new IntPtr(-1));}
+ public static void PasteEditClipboard(IntPtr edit){EditCommand(edit,0x0302,IntPtr.Zero);}
  public class ListSelection { public int Count,Selected; }
  public static ListSelection ReadListSelection(IntPtr h){UIntPtr count,selected;if(ReadListMessage(h,0x1004,UIntPtr.Zero,IntPtr.Zero,2,1000,out count)==IntPtr.Zero||ReadListMessage(h,0x100c,new UIntPtr(ulong.MaxValue),new IntPtr(2),2,1000,out selected)==IntPtr.Zero)throw new TimeoutException("Native printer list did not respond");return new ListSelection{Count=unchecked((int)count.ToUInt64()),Selected=unchecked((int)selected.ToUInt64())};}
  static string ClassName(IntPtr h){var text=new StringBuilder(256);GetClassName(h,text,text.Capacity);return text.ToString();}
@@ -232,6 +242,65 @@ function Product-NativeState([IntPtr] $Main) {
  return [ordered]@{main=$mainState;foreground=[MiloProductUi]::Describe($foreground);windows=@([MiloProductUi]::Windows($mainState.Pid));foregroundControls=@([MiloProductUi]::Controls($foreground));filenameEdit=$edit.ToInt64();filename=if($edit -ne [IntPtr]::Zero){[MiloProductUi]::ControlText($edit)}else{$null}}
 }
 
+function Product-FilenameObservation([IntPtr] $Dialog,[string] $EvidencePath,[string] $Stage) {
+ $filenameEdit=[MiloProductUi]::FocusedPickerEdit($Dialog)
+ $filenameHost=@(Product-Elements $Dialog | Where-Object {$_.Current.AutomationId -eq 'FileNameControlHost'}) | Select-Object -First 1
+ $hostRect=if($filenameHost){$filenameHost.Current.BoundingRectangle}else{$null}
+ $editState=if($filenameEdit -ne [IntPtr]::Zero){[MiloProductUi]::Describe($filenameEdit)}else{$null}
+ $dialogState=[MiloProductUi]::Describe($Dialog)
+ $isFilename=$false
+ if($editState -and $hostRect -and -not $hostRect.IsEmpty) {
+  # Cross-check the focused Win32 Edit against the observed IFileDialog filename
+  # host. A focused Search/address Edit must never qualify as the filename.
+  $isFilename=$editState.Pid -eq $dialogState.Pid -and $editState.Class -eq 'Edit' -and $editState.Visible -and $editState.Enabled -and
+   $hostRect.Contains([Windows.Point]::new($editState.Left+$editState.Width/2,$editState.Top+$editState.Height/2))
+ }
+ $observation=[ordered]@{atUtc=[DateTime]::UtcNow.ToString('o');stage=$Stage;dialog=$dialogState;foreground=[MiloProductUi]::Describe([MiloProductUi]::GetForegroundWindow());inputFocus=[MiloProductUi]::ReadInputFocus($Dialog);edit=$editState;filenameHost=if($filenameHost){@{automationId=$filenameHost.Current.AutomationId;nativeHandle=$filenameHost.Current.NativeWindowHandle;bounds=@($hostRect.X,$hostRect.Y,$hostRect.Width,$hostRect.Height)}}else{$null};isFilename=$isFilename;text=if($filenameEdit -ne [IntPtr]::Zero){[MiloProductUi]::ControlText($filenameEdit)}else{$null};selection=if($isFilename){[MiloProductUi]::ReadEditSelection($filenameEdit)}else{$null};clipboardSequence=[MiloProductUi]::GetClipboardSequenceNumber();clipboardOwner=[MiloProductUi]::GetClipboardOwner().ToInt64();clipboardText=Get-Clipboard -Raw}
+ $observation | ConvertTo-Json -Depth 7 -Compress | Add-Content $EvidencePath -Encoding utf8
+ return $observation
+}
+
+function Product-PasteFilename([IntPtr] $Dialog,[string] $Path) {
+ Assert-Check ($env:GITHUB_ACTIONS -eq 'true') 'Native filename input only on disposable runner'
+ $inputLog="$Path.filename-input.jsonl";$filenameInput=@{edit=0L;key='';stable=0;clipboardSequence=0U}
+ Product-FilenameObservation $Dialog $inputLog 'before-filename-focus' | Out-Null
+ $focusQueued=[MiloProductUi]::Chord(@(0x12,0x4e))
+ Assert-Check ($focusQueued -eq 4) 'Native file name focus input not queued'
+ Wait-Observed {
+  $seen=Product-FilenameObservation $Dialog $inputLog 'wait-real-filename-focus'
+  if(-not $seen.isFilename -or $seen.foreground.Handle -ne $Dialog.ToInt64() -or $seen.inputFocus.Ctrl -or $seen.inputFocus.Alt -or $seen.inputFocus.Shift){$filenameInput.stable=0;return $false}
+  $key="$($seen.edit.Handle)|$($seen.text)|$($seen.selection.Start):$($seen.selection.End)"
+  if($key -eq $filenameInput.key){$filenameInput.stable++}else{$filenameInput.key=$key;$filenameInput.stable=1}
+  $filenameInput.edit=$seen.edit.Handle
+  return $filenameInput.stable -ge 2
+ } 'identified stable native filename Edit and released modifiers'
+ $edit=[IntPtr]::new($filenameInput.edit)
+ Set-Clipboard -Value $Path
+ $filenameInput.clipboardSequence=[MiloProductUi]::GetClipboardSequenceNumber()
+ $before=Product-FilenameObservation $Dialog $inputLog 'before-select-and-paste'
+ Assert-Check ($before.isFilename -and $before.edit.Handle -eq $filenameInput.edit -and $before.foreground.Handle -eq $Dialog.ToInt64()) 'Filename control/focus changed before input'
+ Assert-Check ($before.clipboardText -ceq $Path -and $before.clipboardSequence -eq $filenameInput.clipboardSequence) 'Filename clipboard changed before paste'
+ Assert-Check ($before.text.Length -lt 65535) 'Filename selection exceeds observable native range'
+ # SendInput's count proves enqueue only. Use synchronous standard Edit
+ # select-all/paste commands to this identified native filename control.
+ # WM_PASTE emits normal edit notifications; do not use WM_SETTEXT, product IPC,
+ # guessed handles or repeated Ctrl+V. The real Save/overwrite dialogs remain.
+ [MiloProductUi]::SelectEditText($edit)
+ Wait-Observed {
+  $seen=Product-FilenameObservation $Dialog $inputLog 'selection-processed'
+  Assert-Check ($seen.isFilename -and $seen.edit.Handle -eq $filenameInput.edit) 'Filename Edit changed while selecting'
+  return $seen.selection.Start -eq 0 -and $seen.selection.End -eq $seen.text.Length
+ } 'native filename select-all actually processed'
+ Assert-Check ((Get-Clipboard -Raw) -ceq $Path -and [MiloProductUi]::GetClipboardSequenceNumber() -eq $filenameInput.clipboardSequence) 'Filename clipboard changed while selecting'
+ [MiloProductUi]::PasteEditClipboard($edit)
+ Wait-Observed {
+  $seen=Product-FilenameObservation $Dialog $inputLog 'paste-processed'
+  Assert-Check ($seen.isFilename -and $seen.edit.Handle -eq $filenameInput.edit) 'Filename Edit changed while pasting'
+  Assert-Check ($seen.clipboardText -ceq $Path -and $seen.clipboardSequence -eq $filenameInput.clipboardSequence) 'Filename clipboard changed during paste'
+  return $seen.text -ceq $Path -and $seen.foreground.Handle -eq $Dialog.ToInt64()
+ } 'exact native filename text after one targeted paste'
+}
+
 function Product-SavePicker([IntPtr] $Main,[string] $Path,[uint32] $PrintHostPid=0,[switch] $ConfirmOverwrite,[switch] $KeepDefault) {
  $pickerState=@{dialog=[IntPtr]::Zero;last=''}
  Wait-Observed {
@@ -264,6 +333,9 @@ function Product-SavePicker([IntPtr] $Main,[string] $Path,[uint32] $PrintHostPid
   Assert-Check ([MiloProductUi]::Chord(@(0x11,0x56)) -eq 4) 'Native directory paste failed'
   Assert-Check ([MiloProductUi]::Chord(@(0x0d)) -eq 2) 'Native directory navigation failed'
  }
+ if(-not $KeepDefault -and $PrintHostPid -eq 0) {
+  Product-PasteFilename $dialog $Path
+ } else {
  Assert-Check ([MiloProductUi]::Chord(@(0x12,0x4e)) -eq 4) 'Native file name focus failed'
  $filenameReady=@{edit=[IntPtr]::Zero;key='';stable=0}
  Wait-Observed {
@@ -290,7 +362,10 @@ function Product-SavePicker([IntPtr] $Main,[string] $Path,[uint32] $PrintHostPid
    return $actualName -ceq $Path
   } 'exact native filename text'
  }
- [ordered]@{scope='OS clipboard paste into native IFileDialog + WM_GETTEXT readback + OS Enter';dialog=$dialog.ToInt64();edit=$edit.ToInt64();path=[MiloProductUi]::ControlText($edit)} | ConvertTo-Json | Set-Content "$Path.picker.json" -Encoding utf8
+ }
+ $edit=[MiloProductUi]::FocusedPickerEdit($dialog)
+ Assert-Check ($edit -ne [IntPtr]::Zero) 'Native filename focus missing before Save'
+ [ordered]@{scope=if(-not $KeepDefault -and $PrintHostPid -eq 0){'identified native IFileDialog Edit; synchronous EM_SETSEL/WM_PASTE; exact readback; OS Enter'}else{'existing OS filename/default/print input; exact readback; OS Enter'};dialog=$dialog.ToInt64();edit=$edit.ToInt64();path=[MiloProductUi]::ControlText($edit)} | ConvertTo-Json | Set-Content "$Path.picker.json" -Encoding utf8
  Assert-Check ([MiloProductUi]::GetForegroundWindow() -eq $dialog) 'Native save picker lost foreground'
  Assert-Check ([MiloProductUi]::Chord(@(0x0d)) -eq 2) 'Native file save Enter failed'
  if($ConfirmOverwrite) {

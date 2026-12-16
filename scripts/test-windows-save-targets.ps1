@@ -15,7 +15,7 @@ foreach($script in @('test-windows-save-target-case.ps1','windows-product-ui.ps1
  [void][Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot $script),[ref]$tokens,[ref]$errors)
  Assert-Check ($errors.Count -eq 0) "PowerShell parse failed: $script : $errors"
 }
-foreach($scenario in @('cancel','changed','reload','copy','overwrite','replace','open-target','names')) {
+foreach($scenario in @('cancel','cancel-edit','changed','reload','copy','overwrite','replace','open-target','names')) {
  $directory=Join-Path $Output $scenario
  $exitCode=1
  try {

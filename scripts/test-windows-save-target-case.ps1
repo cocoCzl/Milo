@@ -1,7 +1,7 @@
 param(
  [Parameter(Mandatory)][string] $Executable,
  [Parameter(Mandatory)][string] $Output,
- [Parameter(Mandatory)][ValidateSet('names','replace','cancel','changed','reload','copy','overwrite','open-target')][string] $Scenario
+ [Parameter(Mandatory)][ValidateSet('names','replace','cancel','cancel-edit','changed','reload','copy','overwrite','open-target')][string] $Scenario
 )
 . "$PSScriptRoot/windows-product-ui.ps1"
 Assert-Check ($IsWindows -and $env:GITHUB_ACTIONS -eq 'true') 'Disposable Windows runner only'
@@ -142,7 +142,7 @@ function SaveAs([string] $Target) {
  Product-SavePicker $script:h $Target -ConfirmOverwrite
 }
 try {
- # Each case runs in its own PowerShell process and a fresh synthetic session.
+ # Each case runs in its own script scope and a fresh synthetic Milo session.
  # Archive (never delete) the preceding test session while no Milo is running.
  $profile=Join-Path $env:APPDATA 'io.github.milo.editor'
  if(Test-Path -LiteralPath $profile){Move-Item -LiteralPath $profile -Destination "$Output/prior-synthetic-profile";Event 'prior-synthetic-profile-archived'}
@@ -191,8 +191,9 @@ try {
   Assert-Check ([IO.File]::ReadAllText($sentinel) -ceq 'DO_NOT_OVERWRITE_WITHOUT_FINAL_CONFIRMATION' -and -not (Test-Path -LiteralPath $unsupported)) 'Unauthorized sibling overwritten'
   $checks.Add(@{stage='unsupported-extension';input=$unsupported;sentinel=$sentinel;sentinelIntact=$true})
   Evidence 'unsupported-sentinel-preserved';Quit-Once -Discard
- } elseif($Scenario -in @('replace','cancel','changed')) {
+ } elseif($Scenario -in @('replace','cancel','cancel-edit','changed')) {
   Start-Product $source
+  $initialTabPath=@(Tabs)[0].pathHelp
   if($Scenario -eq 'changed'){
    # Readonly failure leaves a real local dirty version with fixed autosave on.
    [IO.File]::SetAttributes($source,[IO.FileAttributes]::ReadOnly)
@@ -201,15 +202,26 @@ try {
    Assert-Check ((Product-Value (Product-Source $h)) -ceq 'LOCAL_UNSAVED_A') 'Local dirty text absent'
   }
   SaveAs $target
-  if($Scenario -eq 'cancel') {
+  if($Scenario -in @('cancel','cancel-edit')) {
    Replace-Choice $target -Cancel
    Assert-Check ([IO.File]::ReadAllText($source) -ceq $original -and [IO.File]::ReadAllText($target) -ceq $targetOriginal) 'Cancelled Save As changed A or B'
    Assert-Check ((Product-Value (Product-Source $h)) -ceq $original) 'Cancel changed editor contents'
-   $checks.Add(@{stage='cancel-disk-preserved';source=$source;target=$target;tabs=Tabs})
-   Product-Type $h 'EDITABLE_AFTER_CANCEL'
-   Wait-State {[IO.File]::ReadAllText($source) -ceq 'EDITABLE_AFTER_CANCEL'} 'auto-save-resumed-on-A-after-cancel'
-   Assert-Check ([IO.File]::ReadAllText($target) -ceq $targetOriginal) 'Post-cancel edit wrote B instead of A'
-   Evidence 'cancel-editable-autosaved';Quit-Once
+   $afterTabs=@(Tabs)
+   Assert-Check ($afterTabs.Count -eq 1 -and $afterTabs[0].selected -and $afterTabs[0].pathHelp -ceq $initialTabPath) 'Cancel changed the selected A path'
+   Wait-State {
+    $editor=Product-Source $h
+    return $null -ne $editor -and $editor.Current.IsEnabled -and -not $editor.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.IsReadOnly
+   } 'cancelled-save-selection-restored-editable-A'
+   $checks.Add(@{stage='cancel-disk-and-tab-preserved';source=$source;target=$target;tabs=$afterTabs;workspace=Workspace;quitBranch=$Scenario})
+   if($Scenario -eq 'cancel-edit') {
+    Product-Type $h 'EDITABLE_AFTER_CANCEL'
+    Wait-State {[IO.File]::ReadAllText($source) -ceq 'EDITABLE_AFTER_CANCEL'} 'auto-save-resumed-on-A-after-cancel'
+    Assert-Check ([IO.File]::ReadAllText($target) -ceq $targetOriginal) 'Post-cancel edit wrote B instead of A'
+    Evidence 'cancel-editable-autosaved'
+   }
+   # The direct branch performs no edit or timer delay after native/frontend
+   # readiness. Both independent branches dispatch exactly one normal Quit.
+   Quit-Once
   } elseif($Scenario -eq 'changed') {
    Replace-Choice $target -ExternalText 'EXTERNAL_B_WHILE_CONFIRMING'
    Wait-State {@(Product-Elements $h | Where-Object {$_.Current.Name -like '*changed after confirmation*'}).Count -gt 0} 'changed-B-conflict-visible'
@@ -261,18 +273,39 @@ try {
   $checks.Add(@{stage='watcher-and-decision';decision=$Scenario;localBefore=$local;externalBefore=$external;finalBytes=[Convert]::ToBase64String([IO.File]::ReadAllBytes($source));sha256=(Get-FileHash -LiteralPath $source).Hash})
   Evidence 'conflict-decision-complete';Quit-Once
  } elseif($Scenario -eq 'open-target') {
+  $targetAttributes=[IO.File]::GetAttributes($target)
   [IO.File]::SetAttributes($target,[IO.FileAttributes]::ReadOnly)
   Start-Product $target;Product-Type $h 'UNSAVED_TARGET_B';Product-Menu $h 1 'Save'
   Wait-State {$null -ne (Product-Button $h 'Try again')} 'dirty-target-save-failure'
+  Assert-Check ([IO.File]::ReadAllText($target) -ceq $targetOriginal -and (Product-Value (Product-Source $h)) -ceq 'UNSAVED_TARGET_B') 'Readonly failure did not retain both B versions'
+  Evidence 'dirty-B-before-unlock'
+  [IO.File]::SetAttributes($target,$targetAttributes)
+  Wait-State {
+   return ([IO.File]::GetAttributes($target) -band [IO.FileAttributes]::ReadOnly) -eq 0 -and
+    [IO.File]::ReadAllText($target) -ceq $targetOriginal -and
+    (Product-Value (Product-Source $h)) -ceq 'UNSAVED_TARGET_B' -and
+    $null -ne (Product-Button $h 'Try again') -and
+    @(Product-Elements $h | Where-Object {$_.Current.Name -eq 'Save failed'}).Count -gt 0
+  } 'writable-B-still-dirty-with-save-error-and-original-disk'
+  $checks.Add(@{stage='B-unlocked-before-save-as';attributes=[IO.File]::GetAttributes($target).ToString();disk=[IO.File]::ReadAllText($target);local=Product-Value (Product-Source $h);workspace=Workspace})
+  Evidence 'dirty-B-after-unlock'
   $sender=[Diagnostics.ProcessStartInfo]::new($Executable);$sender.UseShellExecute=$false;$sender.ArgumentList.Add($source)
   $second=[Diagnostics.Process]::Start($sender);Assert-Check ($second.WaitForExit(15000) -and $second.ExitCode -eq 0) 'Second open process failed'
   Wait-State {@(Product-Elements $h | Where-Object {$_.Current.ControlType -eq [Windows.Automation.ControlType]::TabItem -and $_.Current.Name -eq 'source A.md'}).Count -eq 1} 'A-opened-alongside-dirty-B'
-  Product-Click $h 'Source';SaveAs $target
+  Assert-Check ([IO.File]::ReadAllText($target) -ceq $targetOriginal) 'Autosave wrote dirty B while opening A'
+  Event 'B-disk-still-original-before-A-save-as' @{sha256=(Get-FileHash -LiteralPath $target).Hash;attributes=[IO.File]::GetAttributes($target).ToString()}
+  Product-Click $h 'Source'
+  Wait-State {
+   return (Product-Value (Product-Source $h)) -ceq $original -and
+    @(Tabs | Where-Object {$_.selected -and $_.name -eq 'source A.md'}).Count -eq 1
+  } 'A-active-with-original-bytes-before-save-as-B'
+  SaveAs $target
   Wait-State {@(Product-Elements $h | Where-Object {$_.Current.Name -like '*destination is open in another tab*'}).Count -gt 0} 'open-target-protection-visible'
   Assert-Check ([IO.File]::ReadAllText($target) -ceq $targetOriginal) 'Open dirty B disk overwritten'
   $tab=@(Product-Elements $h | Where-Object {$_.Current.ControlType -eq [Windows.Automation.ControlType]::TabItem -and $_.Current.Name -eq 'target B.md'}) | Select-Object -First 1
   $pattern=$tab.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern);$pattern.Select()
   Wait-State {(Product-Value (Product-Source $h)) -ceq 'UNSAVED_TARGET_B'} 'dirty-B-editor-preserved'
+  Assert-Check ($null -ne (Product-Button $h 'Try again') -and [IO.File]::ReadAllText($target) -ceq $targetOriginal) 'Protected B lost its save error or original disk bytes'
   $checks.Add(@{stage='open-dirty-target-protected';sourceIntact=[IO.File]::ReadAllText($source) -ceq $original;targetDiskIntact=$true;targetLocalIntact=$true})
   # The close matrix handles multiple dirty/error tabs. Here retain this case's
   # outcome then explicitly process every observed decision after ONE Quit.
