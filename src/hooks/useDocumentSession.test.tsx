@@ -3000,6 +3000,58 @@ describe('useDocumentSession', () => {
     expect(session.result.current.document.markdown).toBe('# Can still edit')
   })
 
+  it('defers retained native opens until the Save As picker finishes, without reloading dirty tabs', async () => {
+    const session = await openSavedDocument()
+    act(() => updateActive(session, '# Local pending picker'))
+    let cancelPicker!: (path: null) => void
+    mocks.pickMarkdownSavePath.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          cancelPicker = resolve
+        }),
+    )
+    let saving!: Promise<boolean>
+    act(() => {
+      saving = session.result.current.saveAsDocument()
+    })
+    await waitFor(() => expect(cancelPicker).toBeTypeOf('function'))
+    expect(session.result.current.saveTargetPending).toBe(true)
+    const reads = mocks.recoverAndReadMarkdownFile.mock.calls.length
+    await act(async () =>
+      expect(await session.result.current.openNativeDocumentAtPath(path)).toBe('deferred'),
+    )
+    expect(mocks.recoverAndReadMarkdownFile).toHaveBeenCalledTimes(reads)
+    await act(async () => {
+      cancelPicker(null)
+      await saving
+    })
+    expect(session.result.current.saveTargetPending).toBe(false)
+    await act(async () =>
+      expect(await session.result.current.openNativeDocumentAtPath(path)).toBe(true),
+    )
+    expect(session.result.current.document.markdown).toBe('# Local pending picker')
+    expect(mocks.recoverAndReadMarkdownFile).toHaveBeenCalledTimes(reads)
+  })
+
+  it('resumes autosave after explicitly reloading an external version following a save failure', async () => {
+    const session = await openSavedDocument()
+    act(() => updateActive(session, '# Unsaved local'))
+    mocks.writeMarkdownFile.mockRejectedValueOnce(new Error('Read-only target'))
+    await act(async () => expect(await session.result.current.saveDocument()).toBe(false))
+    expect(session.result.current.saveError).toBe('Read-only target')
+    fileOnDisk = '# Successfully written externally\n'
+    await act(async () => notifyChange?.())
+    expect(session.result.current.externalChange).toBe('pending')
+    await act(async () => session.result.current.reloadExternalChange())
+    expect(session.result.current.document.markdown).toBe(fileOnDisk)
+    expect(session.result.current.saveError).toBeNull()
+    vi.useFakeTimers()
+    act(() => updateActive(session, '# New edit after explicit reload'))
+    await act(async () => vi.advanceTimersByTimeAsync(1000))
+    expect(fileOnDisk).toBe('# New edit after explicit reload')
+    expect(session.result.current.document.isDirty).toBe(false)
+  })
+
   it('keeps a Front Matter-only Source edit dirty when an older save completes', async () => {
     const session = await openSavedDocument()
     const id = session.result.current.activeTabId!

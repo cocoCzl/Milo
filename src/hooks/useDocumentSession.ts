@@ -1043,6 +1043,11 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
           ...tab,
           activity: 'idle',
           isComposing: false,
+          // Explicit reload discards the failed local version. Its old save
+          // error must not keep autosave/clean exit disabled for the new one.
+          saveError: null,
+          error: null,
+          errorSource: undefined,
           document: {
             ...tab.document,
             path: file.path,

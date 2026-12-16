@@ -74,6 +74,28 @@ function Product-Elements([IntPtr] $Handle) {
 function Product-Button([IntPtr] $Handle,[string] $Name) {
  return @(Product-Elements $Handle | Where-Object { ($_.Current.ControlType -eq [Windows.Automation.ControlType]::Button -or $_.Current.ControlType -eq [Windows.Automation.ControlType]::MenuItem) -and $_.Current.Name -eq $Name }) | Select-Object -First 1
 }
+function Product-NativeButton([IntPtr] $Handle,[string] $Name) {
+ # Modern native TaskDialogs can expose a real Win32 Button as UIA Pane.
+ # Use observed standard controls, not a guessed accessibility role or point.
+ return @([MiloProductUi]::Controls($Handle) | Where-Object {
+  $_.Class -eq 'Button' -and $_.Visible -and $_.Enabled -and [MiloProductUi]::ControlText([IntPtr]::new($_.Handle)).Replace('&','') -eq $Name
+ }) | Select-Object -First 1
+}
+function Product-NativeClick([IntPtr] $Handle,[string] $Name) {
+ $state=@{key='';stable=0;point=$null}
+ Wait-Observed {
+  if([MiloProductUi]::GetForegroundWindow() -ne $Handle){return $false}
+  $button=Product-NativeButton $Handle $Name
+  if($null -eq $button){return $false}
+  $point=[MiloProductUi+Point]::new([int]($button.Left+$button.Width/2),[int]($button.Top+$button.Height/2))
+  if([MiloProductUi]::GetAncestor([MiloProductUi]::WindowFromPoint($point),2) -ne $Handle){return $false}
+  $key="$($button.Handle)|$($button.Left),$($button.Top),$($button.Width),$($button.Height)"
+  if($key -eq $state.key){$state.stable++}else{$state.key=$key;$state.stable=1}
+  $state.point=$point
+  return $state.stable -ge 2
+ } "observed native control $Name"
+ [MiloProductUi]::Click($state.point.x,$state.point.y)
+}
 function Product-Click([IntPtr] $Handle,[string] $Name,[string] $EvidencePath='') {
  Product-Foreground $Handle
  $choice=@{point=$null;key='';stable=0}
@@ -242,12 +264,13 @@ function Product-SavePicker([IntPtr] $Main,[string] $Path,[uint32] $PrintHostPid
   Wait-Observed {
    if(-not [MiloProductUi]::IsWindowVisible($dialog)){return $true}
    $top=[MiloProductUi]::GetForegroundWindow()
-   if($top -ne $dialog -and [MiloProductUi]::IsProductPicker($top,$Main) -and $null -ne (Product-Button $top 'Yes')) {$overwrite.dialog=$top;return $true}
+   if($top -ne $dialog -and [MiloProductUi]::IsProductPicker($top,$Main) -and $null -ne (Product-NativeButton $top 'Yes')) {$overwrite.dialog=$top;return $true}
    return $false
   } 'native Save result or explicit overwrite confirmation'
   if($overwrite.dialog -ne [IntPtr]::Zero) {
    Product-Snapshot $overwrite.dialog "$Path.native-overwrite"
-   Product-Click $overwrite.dialog 'Yes'
+   Assert-Check ([MiloProductUi]::ControlText([IntPtr]::new((Product-NativeButton $overwrite.dialog 'Yes').Handle)) -eq '&Yes') 'Native overwrite mnemonic changed'
+   Assert-Check ([MiloProductUi]::Chord(@(0x12,0x59)) -eq 4) 'Native overwrite Yes mnemonic failed'
   }
  }
  Wait-Observed {-not [MiloProductUi]::IsWindowVisible($dialog)} 'native Save dialog dismissed'

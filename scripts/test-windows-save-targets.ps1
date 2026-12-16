@@ -36,14 +36,14 @@ function Await-ReplaceDialog([string] $Path,[switch] $Cancel,[string] $ExternalT
  Wait-Observed {
   $top=[MiloProductUi]::GetForegroundWindow()
   if(-not [MiloProductUi]::IsProductPicker($top,$script:h)){return $false}
-  if($null -eq (Product-Button $top 'Replace this version')){return $false}
+  if($null -eq (Product-NativeButton $top 'Replace this version')){return $false}
   $choice.handle=$top;return $true
  } 'actual version-bound replacement confirmation'
  Product-Snapshot $choice.handle "$Path.version-confirmation"
  $text=(Product-Elements $choice.handle | ForEach-Object {$_.Current.Name}) -join "`n"
  Assert-Check ($text.Contains([IO.Path]::GetFileName($Path))) 'Confirmation names a different target'
  if($ExternalText){External-Save $Path $ExternalText}
- Product-Click $choice.handle $(if($Cancel){'Cancel'}else{'Replace this version'})
+ Product-NativeClick $choice.handle $(if($Cancel){'Cancel'}else{'Replace this version'})
 }
 function External-Save([string] $Path,[string] $Text) {
  # Separate process, actual successful write, then exact byte/hash verification.
@@ -57,24 +57,12 @@ function External-Save([string] $Path,[string] $Text) {
 }
 try {
  Assert-Check (@(Get-Process milo -ErrorAction SilentlyContinue).Count -eq 0) 'Existing product process'
- Start-SaveProduct -Observe
- $observeStart=[Diagnostics.ProcessStartInfo]::new((Get-Command node).Source);$observeStart.UseShellExecute=$false
- foreach($arg in @('scripts/observe-native-save-paths.mjs','19246',$prefix)){$observeStart.ArgumentList.Add($arg)}
- $observer=[Diagnostics.Process]::Start($observeStart)
+ # Earlier preserved runs proved this ordinary Release has no WebView2
+ # debugging endpoint. Do not repeat that unavailable observation route.
+ Start-SaveProduct
  $observationAvailable=$false
- try {
-  Wait-Observed {Test-Path -LiteralPath "$prefix.ready"} 'real IPC path observer attached' 50
-  $observationAvailable=$true
- } catch {
-  # A disabled/unavailable debugging endpoint is a tooling limitation. Keep
-  # its logs, then perform native GUI checks without debugging arguments.
-  $report.pathObservationError=$_.Exception.ToString()
-  New-Item -ItemType File "$prefix.stop" | Out-Null
-  [void]$observer.WaitForExit(10000)
-  Stop-SaveProduct
-  Start-SaveProduct
- }
- $report.pathObservationAvailable=$observationAvailable
+ $report.pathObservationAvailable=$false
+ $report.pathObservationError='Ordinary Release debugging endpoint unavailable in runs 49761396137/49762200977; not retried. Raw IPC paths remain unobserved.'
  foreach($name in @('无扩展名','普通.md','长扩展.markdown','大写.MD','混合.MarkDown','中文 空格 #%25.md')) {
   $inputPath=Join-Path $Output $name
   $expected=if($name -match '\.(md|markdown)$'){$inputPath}else{"$inputPath.md"}
@@ -123,7 +111,7 @@ try {
  Wait-Observed {
   $otherExtension.rejected=@(Product-Elements $h | Where-Object {$_.Current.Name -like '*supported extension*'}).Count -gt 0
   $top=[MiloProductUi]::GetForegroundWindow()
-  if([MiloProductUi]::IsProductPicker($top,$h) -and $null -ne (Product-Button $top 'Replace this version')){$otherExtension.replace=$top}
+  if([MiloProductUi]::IsProductPicker($top,$h) -and $null -ne (Product-NativeButton $top 'Replace this version')){$otherExtension.replace=$top}
   return $otherExtension.rejected -or $otherExtension.replace -ne [IntPtr]::Zero
  } 'other-extension native outcome, without assuming what the OS appends'
  if($otherExtension.replace -ne [IntPtr]::Zero){Await-ReplaceDialog $sentinel -Cancel}
@@ -159,23 +147,24 @@ try {
  $checks.Add(@{stage='uninstrumented-replace-B';source=$source;target=$target;sha256=(Get-FileHash -LiteralPath $target).Hash})
  Stop-SaveProduct
  foreach($variant in @('cancel','changed')) {
-  [IO.File]::WriteAllText($target,'B_BEFORE_CONFIRMATION')
+  $variantTarget=Join-Path $Output "target-$variant.md"
+  [IO.File]::WriteAllText($variantTarget,'B_BEFORE_CONFIRMATION')
   Start-SaveProduct $source
   Product-Menu $h 1 'Save As…'
-  Product-SavePicker $h $target -ConfirmOverwrite
+  Product-SavePicker $h $variantTarget -ConfirmOverwrite
   if($variant -eq 'cancel') {
-   Await-ReplaceDialog $target -Cancel
-   Assert-Check ([IO.File]::ReadAllText($target) -ceq 'B_BEFORE_CONFIRMATION') 'Cancelled confirmation changed B'
+   Await-ReplaceDialog $variantTarget -Cancel
+   Assert-Check ([IO.File]::ReadAllText($variantTarget) -ceq 'B_BEFORE_CONFIRMATION') 'Cancelled confirmation changed B'
    Stop-SaveProduct
   } else {
-   Await-ReplaceDialog $target -ExternalText 'B_EXTERNAL_WHILE_CONFIRMING'
+   Await-ReplaceDialog $variantTarget -ExternalText 'B_EXTERNAL_WHILE_CONFIRMING'
    Wait-Observed {@(Product-Elements $h | Where-Object {$_.Current.Name -like '*changed after confirmation*'}).Count -gt 0} 'target version conflict visibly stops Save As'
-   Assert-Check ([IO.File]::ReadAllText($target) -ceq 'B_EXTERNAL_WHILE_CONFIRMING') 'Changed target was overwritten'
+   Assert-Check ([IO.File]::ReadAllText($variantTarget) -ceq 'B_EXTERNAL_WHILE_CONFIRMING') 'Changed target was overwritten'
    Product-Snapshot $h "$Output/target-version-conflict"
    Stop-SaveProduct -Discard
   }
   Assert-Check ([IO.File]::ReadAllText($source) -ceq 'SOURCE_A_BYTES') 'Failed/cancelled Save As changed A'
-  $checks.Add(@{stage='uninstrumented-target-protection';variant=$variant;sourceIntact=$true;targetBytes=[Convert]::ToBase64String([IO.File]::ReadAllBytes($target));sha256=(Get-FileHash -LiteralPath $target).Hash})
+  $checks.Add(@{stage='uninstrumented-target-protection';variant=$variant;sourceIntact=$true;targetBytes=[Convert]::ToBase64String([IO.File]::ReadAllBytes($variantTarget));sha256=(Get-FileHash -LiteralPath $variantTarget).Hash})
  }
  foreach($decision in @('reload','copy','overwrite')) {
   $file=Join-Path $Output "conflict-$decision.md";$local="LOCAL_UNSAVED_$decision";$external="EXTERNAL_SUCCESS_$decision"
