@@ -82,7 +82,7 @@ function Product-NativeButton([IntPtr] $Handle,[string] $Name) {
   $_.Class -eq 'Button' -and $_.Visible -and $_.Enabled -and [MiloProductUi]::ControlText([IntPtr]::new($_.Handle)).Replace('&','') -eq $Name
  }) | Select-Object -First 1
 }
-function Product-NativeClick([IntPtr] $Handle,[string] $Name) {
+function Product-NativeClick([IntPtr] $Handle,[string] $Name,[string] $EvidencePath='') {
  $state=@{key='';stable=0;point=$null}
  Wait-Observed {
   if([MiloProductUi]::GetForegroundWindow() -ne $Handle){return $false}
@@ -93,18 +93,27 @@ function Product-NativeClick([IntPtr] $Handle,[string] $Name) {
   $key="$($button.Handle)|$($button.Left),$($button.Top),$($button.Width),$($button.Height)"
   if($key -eq $state.key){$state.stable++}else{$state.key=$key;$state.stable=1}
   $state.point=$point
+  if($EvidencePath){[ordered]@{atUtc=[DateTime]::UtcNow.ToString('o');target=$Name;dialog=$Handle.ToInt64();button=$button;point=@($point.x,$point.y);stableObservations=$state.stable} | ConvertTo-Json -Depth 5 -Compress | Add-Content $EvidencePath -Encoding utf8}
   return $state.stable -ge 2
  } "observed native control $Name"
  [MiloProductUi]::Click($state.point.x,$state.point.y)
 }
 function Product-Click([IntPtr] $Handle,[string] $Name,[string] $EvidencePath='') {
  Product-Foreground $Handle
- $choice=@{point=$null;key='';stable=0}
+ $choice=@{point=$null;key='';stable=0;revealed=$false}
  Wait-Observed {
   try {
    $button=Product-Button $Handle $Name
    if($null -eq $button){$choice.stable=0;return $false}
    $current=$button.Current;$r=$current.BoundingRectangle
+   if($current.IsOffscreen -and -not $choice.revealed) {
+    # A real readonly-error banner can push conflict actions below the small
+    # runner viewport. Ask accessibility to reveal the actual control, then
+    # retain the ordinary visible, stable hit-test and OS click requirements.
+    $choice.revealed=$true;$scroll=$null
+    if($button.TryGetCurrentPattern([Windows.Automation.ScrollItemPattern]::Pattern,[ref]$scroll)){$scroll.ScrollIntoView()}else{$button.SetFocus()}
+    return $false
+   }
    if($current.IsOffscreen -or -not $current.IsEnabled -or $r.Width -le 0 -or $r.Height -le 0){$choice.stable=0;return $false}
    $point=[MiloProductUi+Point]::new([int]($r.X+$r.Width/2),[int]($r.Y+$r.Height/2))
    $expected=$button.GetRuntimeId() -join ':'
@@ -115,6 +124,7 @@ function Product-Click([IntPtr] $Handle,[string] $Name,[string] $EvidencePath=''
     $hit=[Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($hit)
    }
    $ownWindow=[MiloProductUi]::GetAncestor([MiloProductUi]::WindowFromPoint($point),2) -eq $Handle
+   if((-not $matched -or -not $ownWindow) -and -not $choice.revealed){$choice.revealed=$true;$button.SetFocus();return $false}
    $key="$expected|$($r.X),$($r.Y),$($r.Width),$($r.Height)|$matched|$ownWindow"
    if($matched -and $ownWindow -and $key -eq $choice.key){$choice.stable++}else{$choice.stable=if($matched -and $ownWindow){1}else{0}}
    $choice.key=$key;$choice.point=$point
@@ -155,7 +165,16 @@ function Product-Type([IntPtr] $Handle,[string] $Text) {
  $source=Product-Source $Handle
  Assert-Check ($null -ne $source) 'Source edit field unavailable'
  $source.SetFocus()
- Wait-Observed { $current=Product-Source $Handle; $null -ne $current -and $current.Current.HasKeyboardFocus } 'Source owns actual keyboard focus'
+ $inputReady=@{key='';stable=0}
+ Wait-Observed {
+  $current=Product-Source $Handle
+  if($null -eq $current -or -not $current.Current.HasKeyboardFocus -or -not $current.Current.IsEnabled){$inputReady.stable=0;return $false}
+  $value=$current.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current
+  if($value.IsReadOnly){$inputReady.stable=0;return $false}
+  $key=($current.GetRuntimeId() -join ':')+'|'+$current.Current.Name+'|'+$value.Value
+  if($key -eq $inputReady.key){$inputReady.stable++}else{$inputReady.key=$key;$inputReady.stable=1}
+  return $inputReady.stable -ge 2
+ } 'stable mounted Source owns actual keyboard focus'
  Assert-Check ([MiloProductUi]::Chord(@(0x11,0x41)) -eq 4) 'Ctrl+A input failed'
  Assert-Check ([MiloProductUi]::Text($Text) -eq $Text.Length*2) 'Unicode OS input failed'
  Wait-Observed { $actual=Product-Value (Product-Source $Handle); $null -ne $actual -and $actual.Replace("`r`n","`n") -ceq $Text.Replace("`r`n","`n") } 'full source publication'
@@ -246,8 +265,16 @@ function Product-SavePicker([IntPtr] $Main,[string] $Path,[uint32] $PrintHostPid
   Assert-Check ([MiloProductUi]::Chord(@(0x0d)) -eq 2) 'Native directory navigation failed'
  }
  Assert-Check ([MiloProductUi]::Chord(@(0x12,0x4e)) -eq 4) 'Native file name focus failed'
- Wait-Observed {[MiloProductUi]::FocusedPickerEdit($dialog) -ne [IntPtr]::Zero} 'focused enabled native filename Edit'
- $edit=[MiloProductUi]::FocusedPickerEdit($dialog)
+ $filenameReady=@{edit=[IntPtr]::Zero;key='';stable=0}
+ Wait-Observed {
+  $focused=[MiloProductUi]::FocusedPickerEdit($dialog)
+  if($focused -eq [IntPtr]::Zero -or [MiloProductUi]::GetForegroundWindow() -ne $dialog){$filenameReady.stable=0;return $false}
+  $key="$focused|$([MiloProductUi]::ControlText($focused))"
+  if($key -eq $filenameReady.key){$filenameReady.stable++}else{$filenameReady.key=$key;$filenameReady.stable=1}
+  $filenameReady.edit=$focused
+  return $filenameReady.stable -ge 2
+ } 'stable focused enabled native filename Edit'
+ $edit=$filenameReady.edit
  # Use normal paste so IFileDialog receives the same edit notifications as a
  # user action. WM_SETTEXT can change the displayed Edit without its model.
  # This helper is restricted to disposable runners with synthetic paths.
@@ -257,7 +284,11 @@ function Product-SavePicker([IntPtr] $Main,[string] $Path,[uint32] $PrintHostPid
   Assert-Check ((Get-Clipboard -Raw) -ceq $Path) 'Synthetic filename clipboard mismatch'
   Assert-Check ([MiloProductUi]::Chord(@(0x11,0x41)) -eq 4) 'Native filename selection failed'
   Assert-Check ([MiloProductUi]::Chord(@(0x11,0x56)) -eq 4) 'Native filename paste failed'
-  Wait-Observed {[MiloProductUi]::ControlText($edit) -ceq $Path} 'exact native filename text'
+  Wait-Observed {
+   $actualName=[MiloProductUi]::ControlText($edit)
+   [ordered]@{atUtc=[DateTime]::UtcNow.ToString('o');expected=$Path;actual=$actualName;dialog=$dialog.ToInt64();edit=$edit.ToInt64();foreground=[MiloProductUi]::GetForegroundWindow().ToInt64();focusedEdit=[MiloProductUi]::FocusedPickerEdit($dialog).ToInt64()} | ConvertTo-Json -Compress | Add-Content "$Path.filename-input.jsonl" -Encoding utf8
+   return $actualName -ceq $Path
+  } 'exact native filename text'
  }
  [ordered]@{scope='OS clipboard paste into native IFileDialog + WM_GETTEXT readback + OS Enter';dialog=$dialog.ToInt64();edit=$edit.ToInt64();path=[MiloProductUi]::ControlText($edit)} | ConvertTo-Json | Set-Content "$Path.picker.json" -Encoding utf8
  Assert-Check ([MiloProductUi]::GetForegroundWindow() -eq $dialog) 'Native save picker lost foreground'

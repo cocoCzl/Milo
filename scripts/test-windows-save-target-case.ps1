@@ -36,14 +36,17 @@ function Evidence([string] $Name) {
  } catch {Event 'settings-evidence-error' $_.Exception.ToString()}
 }
 function Wait-State([scriptblock] $Check,[string] $Label,[int] $Seconds=30) {
- $script:phase=$Label;Event 'wait-start' @{limitSeconds=$Seconds};$deadline=[DateTime]::UtcNow.AddSeconds($Seconds);$last='';$sampleAt=-2000L
+ # Predicates execute in this scope. Never shadow a helper's mutable $state,
+ # $key or $last: that prevented native Cancel from ever being clicked.
+ $script:phase=$Label;Event 'wait-start' @{limitSeconds=$Seconds}
+ $closureDeadline=[DateTime]::UtcNow.AddSeconds($Seconds);$closureLast='';$closureSampleAt=-2000L
  do {
   if($clock.ElapsedMilliseconds -ge 360000){Evidence 'case-budget-before-cleanup';throw 'Native case exceeded its 360-second observation budget'}
   try {if(& $Check){Event 'wait-complete' (State);return}} catch {Event 'observation-error' $_.Exception.Message}
-  $state=State;$key=$state | ConvertTo-Json -Depth 10 -Compress
-  if($key -ne $last -or $clock.ElapsedMilliseconds-$sampleAt -ge 2000){Event 'wait-observation' $state;$last=$key;$sampleAt=$clock.ElapsedMilliseconds}
+  $closureNative=State;$closureKey=$closureNative | ConvertTo-Json -Depth 10 -Compress
+  if($closureKey -ne $closureLast -or $clock.ElapsedMilliseconds-$closureSampleAt -ge 2000){Event 'wait-observation' $closureNative;$closureLast=$closureKey;$closureSampleAt=$clock.ElapsedMilliseconds}
   Start-Sleep -Milliseconds 200
- } while([DateTime]::UtcNow -lt $deadline)
+ } while([DateTime]::UtcNow -lt $closureDeadline)
  Evidence 'timeout-before-cleanup'
  throw "Timed out waiting for observable state: $Label"
 }
@@ -105,7 +108,7 @@ function Replace-Choice([string] $Target,[switch] $Cancel,[string] $ExternalText
  Product-Snapshot $script:dialog "$Output/version-confirmation"
  Event 'version-confirmation' @{target=$Target;message=$text;native=State}
  if($ExternalText){External-Write $Target $ExternalText}
- Product-NativeClick $script:dialog $(if($Cancel){'Cancel'}else{'Replace this version'})
+ Product-NativeClick $script:dialog $(if($Cancel){'Cancel'}else{'Replace this version'}) "$Output/version-choice-click.jsonl"
  Ready-AfterDialog $(if($Cancel){'cancel'}else{'replace'})
 }
 function External-Write([string] $Path,[string] $Text) {
@@ -238,12 +241,12 @@ try {
   Assert-Check ((Product-Value (Product-Source $h)) -ceq $local -and [IO.File]::ReadAllText($source) -ceq $external) 'Conflict silently replaced a version'
   Evidence 'watcher-conflict-two-versions'
   if($Scenario -eq 'reload') {
-   Product-Click $h 'Reload file'
+   Product-Click $h 'Reload file' "$Output/reload-click.jsonl"
    Wait-State {(Product-Value (Product-Source $h)) -ceq $external} 'reload-exact-external-version'
    Product-Type $h 'EDIT_AFTER_RELOAD_AUTOSAVED'
    Wait-State {[IO.File]::ReadAllText($source) -ceq 'EDIT_AFTER_RELOAD_AUTOSAVED'} 'autosave-recovers-after-reload'
   } else {
-   Product-Click $h 'Keep local edits'
+   Product-Click $h 'Keep local edits' "$Output/keep-local-click.jsonl"
    Wait-State {$null -ne (Product-Button $h 'Overwrite external version')} 'local-retained-with-explicit-choice'
    Assert-Check ([IO.File]::ReadAllText($source) -ceq $external) 'Keep local wrote disk'
    if($Scenario -eq 'copy') {
