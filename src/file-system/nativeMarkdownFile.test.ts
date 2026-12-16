@@ -8,6 +8,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke }))
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn(), save: vi.fn() }))
 
 import {
+  pickMarkdownSavePath,
   ensureMarkdownExtension,
   browseMarkdownFolder,
   recoverAndReadMarkdownFile,
@@ -15,6 +16,22 @@ import {
   writeMarkdownFile,
   writeMarkdownFileSafely,
 } from './nativeMarkdownFile'
+import { save } from '@tauri-apps/plugin-dialog'
+
+it.each(['C:\\中文 空格 #%\\note.txt', '/tmp/note', '/tmp/note.md '])(
+  'does not change the native-confirmed Markdown destination %s',
+  async (selected) => {
+    vi.mocked(save).mockResolvedValueOnce(selected)
+    await expect(pickMarkdownSavePath('Untitled.md')).rejects.toThrow('extension')
+  },
+)
+it.each(['C:\\中文 空格 #%\\note.MD', '/tmp/note.markdown', '/tmp/note.md.md'])(
+  'preserves the exact native-confirmed path %s',
+  async (selected) => {
+    vi.mocked(save).mockResolvedValueOnce(selected)
+    expect(await pickMarkdownSavePath('Untitled.md')).toBe(selected)
+  },
+)
 
 afterEach(() => vi.restoreAllMocks())
 

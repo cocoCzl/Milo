@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   pickMarkdownFile: vi.fn(),
   pickMarkdownSavePath: vi.fn(),
+  inspectMarkdownSaveTarget: vi.fn(),
+  confirmMarkdownReplacement: vi.fn(),
   recoverAndReadMarkdownFile: vi.fn(),
   readMarkdownFile: vi.fn(),
   usesMacOSSafeSaveV2: vi.fn(),
@@ -20,6 +22,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../file-system/nativeMarkdownFile', () => ({
   pickMarkdownFile: mocks.pickMarkdownFile,
   pickMarkdownSavePath: mocks.pickMarkdownSavePath,
+  inspectMarkdownSaveTarget: mocks.inspectMarkdownSaveTarget,
+  confirmMarkdownReplacement: mocks.confirmMarkdownReplacement,
   recoverAndReadMarkdownFile: mocks.recoverAndReadMarkdownFile,
   readMarkdownFile: mocks.readMarkdownFile,
   usesMacOSSafeSaveV2: mocks.usesMacOSSafeSaveV2,
@@ -57,6 +61,11 @@ describe('useDocumentSession', () => {
     fileOnDisk = '# Before\n'
     notifyChange = undefined
     mocks.pickMarkdownFile.mockResolvedValue(path)
+    mocks.inspectMarkdownSaveTarget.mockImplementation(async (path) => ({
+      path,
+      expectedDisk: null,
+    }))
+    mocks.confirmMarkdownReplacement.mockResolvedValue(true)
     mocks.readMarkdownFile.mockImplementation(async () => ({
       path,
       markdown: fileOnDisk,
@@ -921,6 +930,7 @@ describe('useDocumentSession', () => {
         hasBom: false,
       },
       null,
+      true,
     )
     expect(session.result.current.document.path).toBe('/tmp/selected-target.md')
   })
@@ -2853,6 +2863,143 @@ describe('useDocumentSession', () => {
       false,
     )
   })
+  it.each(['macOS', 'Windows'])(
+    'binds %s Save As replacement to B before confirmation and preserves A',
+    async (platform) => {
+      mocks.usesMacOSSafeSaveV2.mockReturnValue(platform === 'macOS')
+      mocks.usesWindowsSaveGuard.mockReturnValue(platform === 'Windows')
+      const session = await openSavedDocument()
+      act(() => updateActive(session, '# Local A'))
+      const destination = '/tmp/目标 中文 空格 #%25.MARKDOWN'
+      const disk = { path: destination, markdown: '# Disk B\r\n', hasBom: true, lineEnding: 'crlf' }
+      mocks.pickMarkdownSavePath.mockResolvedValueOnce(destination)
+      mocks.inspectMarkdownSaveTarget.mockResolvedValue({ path: destination, expectedDisk: disk })
+      const sequence: string[] = []
+      mocks.confirmMarkdownReplacement.mockImplementationOnce(async (path) => {
+        expect(path).toBe(destination)
+        expect(mocks.inspectMarkdownSaveTarget).toHaveBeenCalledOnce()
+        sequence.push('confirm B')
+        return true
+      })
+      const writer = platform === 'macOS' ? mocks.writeMarkdownFileSafely : mocks.writeMarkdownFile
+      writer.mockImplementationOnce(async (document, expected) => {
+        sequence.push('write B')
+        expect(expected).toEqual(disk)
+        expect(expected.markdown).not.toBe('# Before\n')
+        return document
+      })
+      await act(async () => expect(await session.result.current.saveAsDocument()).toBe(true))
+      expect(sequence).toEqual(['confirm B', 'write B'])
+      expect(fileOnDisk).toBe('# Before\n')
+      expect(session.result.current.document).toMatchObject({
+        path: destination,
+        persistedMarkdown: '# Local A',
+        persistedDiskMarkdown: '# Local A',
+        isDirty: false,
+      })
+      expect(session.result.current.saveFeedback).toBe('saved')
+    },
+  )
+
+  it('does not treat B changed during confirmation as newly authorized content', async () => {
+    mocks.usesMacOSSafeSaveV2.mockReturnValue(true)
+    const session = await openSavedDocument()
+    act(() => updateActive(session, '# Local A'))
+    const destination = '/tmp/B.md'
+    const disk = { path: destination, markdown: '# B before', hasBom: false, lineEnding: 'lf' }
+    mocks.pickMarkdownSavePath.mockResolvedValueOnce(destination)
+    mocks.inspectMarkdownSaveTarget
+      .mockResolvedValueOnce({ path: destination, expectedDisk: disk })
+      .mockResolvedValueOnce({
+        path: destination,
+        expectedDisk: { ...disk, markdown: '# B external' },
+      })
+    await act(async () => expect(await session.result.current.saveAsDocument()).toBe(false))
+    expect(mocks.confirmMarkdownReplacement).toHaveBeenCalledWith(destination)
+    expect(mocks.writeMarkdownFileSafely).not.toHaveBeenCalled()
+    expect(session.result.current.document).toMatchObject({
+      path,
+      markdown: '# Local A',
+      isDirty: true,
+    })
+    expect(session.result.current.saveError).toContain('changed after confirmation')
+    expect(session.result.current.externalChange).toBeNull() // Not an A-file conflict.
+    expect(fileOnDisk).toBe('# Before\n')
+  })
+
+  it('keeps source, recovery copy and target untouched when replacement confirmation is cancelled', async () => {
+    const session = renderHook(() => useDocumentSession())
+    act(() => session.result.current.createNewDocument())
+    act(() => updateActive(session, '# Draft'))
+    const before = { ...session.result.current.document }
+    mocks.pickMarkdownSavePath.mockResolvedValueOnce('/tmp/B.md')
+    mocks.inspectMarkdownSaveTarget.mockResolvedValue({
+      path: '/tmp/B.md',
+      expectedDisk: {
+        path: '/tmp/B.md',
+        markdown: '# B',
+        hasBom: false,
+        lineEnding: 'lf',
+      },
+    })
+    mocks.confirmMarkdownReplacement.mockResolvedValueOnce(false)
+    await act(async () => expect(await session.result.current.saveAsDocument()).toBe(false))
+    expect(session.result.current.document).toEqual(before)
+    expect(mocks.writeMarkdownFile).not.toHaveBeenCalled()
+    expect(draftMocks.queueDraft).not.toHaveBeenCalledWith(before.recoveryId, null)
+  })
+
+  it('refuses Save As into another open dirty tab, including a canonical path alias', async () => {
+    const session = await openSavedDocument()
+    const first = session.result.current.activeTabId!
+    mocks.recoverAndReadMarkdownFile.mockResolvedValueOnce({
+      path: '/tmp/B.md',
+      markdown: '# B',
+      hasBom: false,
+      lineEnding: 'lf',
+    })
+    await act(async () => session.result.current.openDocumentAtPath('/tmp/B.md'))
+    act(() => updateActive(session, '# B unsaved'))
+    const second = session.result.current.activeTabId!
+    act(() => session.result.current.selectTab(first))
+    act(() => updateActive(session, '# A unsaved'))
+    mocks.pickMarkdownSavePath.mockResolvedValueOnce('/alias/B.md')
+    mocks.inspectMarkdownSaveTarget.mockResolvedValueOnce({
+      path: '/tmp/B.md',
+      expectedDisk: { path: '/tmp/B.md', markdown: '# B', hasBom: false, lineEnding: 'lf' },
+    })
+    await act(async () => expect(await session.result.current.saveAsDocument()).toBe(false))
+    expect(mocks.confirmMarkdownReplacement).not.toHaveBeenCalled()
+    expect(mocks.writeMarkdownFile).not.toHaveBeenCalled()
+    expect(session.result.current.tabs.find((tab) => tab.id === second)?.document).toMatchObject({
+      markdown: '# B unsaved',
+      isDirty: true,
+    })
+    expect(session.result.current.saveError).toContain('another tab')
+  })
+
+  it('leaves the save-and-close decision open when its selected target changes', async () => {
+    const session = renderHook(() => useDocumentSession())
+    act(() => session.result.current.createNewDocument())
+    act(() => updateActive(session, '# Keep this draft'))
+    const complete = vi.fn(async () => undefined)
+    act(() => {
+      session.result.current.requestCloseAll(complete)
+    })
+    mocks.pickMarkdownSavePath.mockResolvedValueOnce('/tmp/B.md')
+    const disk = { path: '/tmp/B.md', markdown: '# before', hasBom: false, lineEnding: 'lf' }
+    mocks.inspectMarkdownSaveTarget
+      .mockResolvedValueOnce({ path: disk.path, expectedDisk: disk })
+      .mockResolvedValueOnce({ path: disk.path, expectedDisk: { ...disk, hasBom: true } })
+    await act(async () => session.result.current.saveAndCloseTab())
+    expect(complete).not.toHaveBeenCalled()
+    expect(session.result.current.closingTabId).not.toBeNull()
+    expect(session.result.current.document.markdown).toBe('# Keep this draft')
+    act(() => session.result.current.cancelCloseTab())
+    act(() => updateActive(session, '# Can still edit'))
+    expect(session.result.current.document.markdown).toBe('# Can still edit')
+  })
+
   it('keeps a Front Matter-only Source edit dirty when an older save completes', async () => {
     const session = await openSavedDocument()
     const id = session.result.current.activeTabId!

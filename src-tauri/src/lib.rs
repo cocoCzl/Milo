@@ -241,6 +241,7 @@ pub fn run() {
             draft_recovery::read_draft_recovery,
             draft_recovery::write_draft_recovery,
             file_system::read_markdown_document,
+            file_system::inspect_markdown_save_target,
             file_system::write_markdown_document,
             file_system::write_markdown_document_safe_v2,
             file_system::recover_markdown_document_safe_v2,

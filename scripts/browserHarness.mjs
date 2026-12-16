@@ -213,6 +213,24 @@ async function open({
           }
           if (cmd === 'plugin:dialog|save')
             return test.exportSave ? test.exportSave(args) : (test.savePath ?? null)
+          if (cmd === 'plugin:dialog|message') {
+            test.confirmations ??= []
+            test.confirmations.push(args)
+            const accepted = test.confirmReplacement ? await test.confirmReplacement(args) : true
+            return args.buttons.OkCancelCustom[accepted ? 0 : 1]
+          }
+          if (cmd === 'inspect_markdown_save_target')
+            return {
+              path: args.path,
+              expectedDisk: files.has(args.path)
+                ? {
+                    path: args.path,
+                    markdown: files.get(args.path),
+                    hasBom: false,
+                    lineEnding: 'lf',
+                  }
+                : null,
+            }
           if (cmd === 'browse_markdown_folder') {
             test.browseCalls.push(args)
             if (test.browse) return test.browse(args)

@@ -1,5 +1,6 @@
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { save } from '@tauri-apps/plugin-dialog'
+import { validateSaveDialogPath } from '../file-system/saveDialogPath'
 import type { ConfirmExportLinkLoss, DocumentSnapshot } from './documentExport'
 import {
   awaitExport,
@@ -43,7 +44,7 @@ export async function exportSnapshot(
     )
     checkExportCancelled(signal)
     if (!selected) return 'cancelled'
-    const path = /\.html$/i.test(selected) ? selected : selected + '.html'
+    const path = validateSaveDialogPath(selected, ['html'])!
     options.onProgress?.({ stage: 'output', cancellable: false, destination: format })
     // No await between the final cancellation check and the write invocation.
     checkExportCancelled(signal)

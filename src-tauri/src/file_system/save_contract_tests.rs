@@ -18,6 +18,7 @@ fn save(
             markdown: disk.markdown.clone(),
             has_bom: disk.has_bom,
         }),
+        create_new: false,
     };
     run_request(request)
 }
@@ -28,6 +29,115 @@ fn run_request(request: MarkdownWriteRequest) -> Result<MarkdownDocument, String
         crate::disk_job::Lane::Documents,
         move || write_markdown_document_impl(path, request),
     ))
+}
+
+#[test]
+fn save_target_inspection_is_read_only_and_captures_exact_destination_bytes() {
+    let fixture = Fixture::new("save-target-inspection");
+    let path = fixture.directory.join("中文 目标 #%25.MARKDOWN");
+    let absent = inspect_markdown_save_target_impl(path.clone()).unwrap();
+    assert!(absent.expected_disk.is_none());
+    assert!(!path.exists());
+    fs::write(&path, b"\xef\xbb\xbfB target\r\n").unwrap();
+    let target = inspect_markdown_save_target_impl(path.clone()).unwrap();
+    let expected = target.expected_disk.unwrap();
+    assert_eq!(expected.markdown, "B target\r\n");
+    assert!(expected.has_bom);
+    assert_eq!(target.path, expected.path);
+    assert_eq!(fs::read(&path).unwrap(), b"\xef\xbb\xbfB target\r\n");
+    let folder = fixture.directory.join("directory.md");
+    fs::create_dir(&folder).unwrap();
+    assert!(inspect_markdown_save_target_impl(folder).is_err());
+    assert!(temporary_files(&fixture.directory).is_empty());
+}
+
+// Spawn a distinct process to represent an external editor, not Milo's disk
+// lane or a second copy of the product writer. The normal test run does no I/O.
+#[test]
+fn external_process_writer() {
+    if let Some(path) = std::env::var_os("MILO_SYNTHETIC_EXTERNAL_TARGET") {
+        let bytes = std::env::var("MILO_SYNTHETIC_EXTERNAL_TEXT").unwrap();
+        fs::write(path, bytes.as_bytes()).unwrap();
+    }
+}
+
+fn external_write(path: &Path, text: &str) {
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "file_system::save_contract_tests::external_process_writer",
+            "--nocapture",
+        ])
+        .env("MILO_SYNTHETIC_EXTERNAL_TARGET", path)
+        .env("MILO_SYNTHETIC_EXTERNAL_TEXT", text)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{:?}", output);
+    assert_eq!(fs::read(path).unwrap(), text.as_bytes());
+}
+
+#[test]
+fn exclusive_new_save_never_overwrites_a_destination_created_before_commit() {
+    let fixture = Fixture::new("exclusive-new-target");
+    let path = fixture.directory.join("提交前 新建 中文 #%25.md");
+    let error = write_atomically_with_commit(&path, b"local unsaved contents\n", true, || {
+        external_write(&path, "external process created this target\r\n");
+        Ok(())
+    })
+    .unwrap_err();
+    assert_eq!(
+        fs::read(&path).unwrap(),
+        b"external process created this target\r\n"
+    );
+    assert!(temporary_files(&fixture.directory).is_empty());
+    fixture.record(serde_json::json!({"case":"exclusive-new-target","error":error,"externalProcessWriteVerified":true,"originalIntact":true,"temporaryFiles":[]}));
+}
+
+#[test]
+fn target_replacement_uses_b_baseline_and_rejects_a_real_external_process_change() {
+    let fixture = Fixture::new("target-b-confirmation");
+    let source = fixture.directory.join("source A.md");
+    let target = fixture.directory.join("目标 B #%25.md");
+    fs::write(&source, b"A original\n").unwrap();
+    fs::write(&target, b"\xef\xbb\xbfB confirmed\r\n").unwrap();
+    let confirmed = inspect_markdown_save_target_impl(target.clone())
+        .unwrap()
+        .expected_disk
+        .unwrap();
+    external_write(&target, "B external process version\r\n");
+    #[cfg(target_os = "macos")]
+    let result = write_markdown_document_safe_v2_impl(SafeMarkdownWriteRequest {
+        path: target.to_string_lossy().into_owned(),
+        markdown: "A local unsaved\n".into(),
+        line_ending: LineEnding::Lf,
+        has_bom: false,
+        expected_markdown: Some(confirmed.markdown),
+        expected_line_ending: Some(confirmed.line_ending),
+        expected_has_bom: Some(confirmed.has_bom),
+        failure_point: None,
+    });
+    #[cfg(not(target_os = "macos"))]
+    let result = save(
+        &target,
+        "A local unsaved\n",
+        LineEnding::Lf,
+        false,
+        Some(&confirmed),
+    );
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    {
+        let error = result.unwrap_err();
+        assert!(error.contains("external change conflict"));
+        assert_eq!(
+            fs::read(&target).unwrap(),
+            b"B external process version\r\n"
+        );
+        assert_eq!(fs::read(&source).unwrap(), b"A original\n");
+        assert!(temporary_files(&fixture.directory).is_empty());
+        fixture.record(serde_json::json!({"case":"target-b-external-process-conflict","error":error,"externalBytesVerified":true,"sourceIntact":true,"targetIntact":true,"temporaryFiles":[]}));
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let _ = result;
 }
 
 #[test]
@@ -206,6 +316,7 @@ fn rejects_external_changes_after_temporary_flush_before_replacement() {
             markdown: expected.markdown,
             has_bom: expected.has_bom,
         }),
+        create_new: false,
     };
     let write_path = path.clone();
     let error = tauri::async_runtime::block_on(crate::disk_job::run(

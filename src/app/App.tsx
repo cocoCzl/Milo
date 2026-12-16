@@ -903,7 +903,10 @@ export function App() {
 
   const nativeOpenError = useNativeFileOpenListener(
     session.openNativeDocumentAtPath,
-    startupSessionRestored && !session.closePending && session.closingTabId === null,
+    startupSessionRestored &&
+      !session.closePending &&
+      session.closingTabId === null &&
+      !session.saveTargetPending,
   )
 
   useEffect(() => {

@@ -28,6 +28,9 @@ import type { EditorFlush } from '../editor/editorFlush'
 import {
   pickMarkdownFile,
   pickMarkdownSavePath,
+  inspectMarkdownSaveTarget,
+  confirmMarkdownReplacement,
+  type MarkdownSaveTarget,
   recoverAndReadMarkdownFile,
   type PastedImage,
   usesMacOSSafeSaveV2,
@@ -68,6 +71,7 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
   const flushersRef = useRef(new Map<number, EditorFlush>())
   const savingRef = useRef(new Map<number, Promise<boolean>>())
   const savePickersRef = useRef(new Map<number, Promise<boolean>>())
+  const saveTargetsRef = useRef(new Map<string, number>())
   const [savePickerIds, setSavePickerIds] = useState<ReadonlySet<number>>(new Set())
   const removingRef = useRef(new Map<number, Promise<boolean>>())
   const closeAllRef = useRef<{ complete: () => Promise<void>; failed?: () => void } | null>(null)
@@ -445,6 +449,8 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
           recoverAndReadMarkdownFile(path),
         )
         if (cancelled()) return false
+        if (saveTargetsRef.current.has(file.path))
+          throw new Error('This destination is being saved. Open it after the save finishes.')
         const duplicateTab = tabsRef.current.find((tab) => tab.document.path === file.path)
         if (duplicateTab) {
           activeTabIdRef.current = duplicateTab.id
@@ -456,6 +462,8 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
           inspectMarkdownDocument(file.markdown),
         )
         if (cancelled()) return false
+        if (saveTargetsRef.current.has(file.path))
+          throw new Error('This destination is being saved. Open it after the save finishes.')
         stageOpenProfile(file.path, profile, file.markdown)
         documentId += 1
         appendTab({
@@ -490,7 +498,8 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
 
   const openNativeDocumentAtPath = useCallback(
     async (path: string) => {
-      const closing = () => Boolean(closeAllRef.current || closingRef.current !== null)
+      const closing = () =>
+        Boolean(closeAllRef.current || closingRef.current !== null || savePickersRef.current.size)
       if (closing()) return 'deferred' as const
       let deferred = false
       const opened = await openDocumentAtPath(path, {
@@ -651,6 +660,7 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
       path: string,
       allowExternalOverwrite = false,
       expectedRevision?: number,
+      target?: MarkdownSaveTarget,
     ): Promise<boolean> => {
       if (
         flushersRef.current.get(origin.tabId)?.({
@@ -703,8 +713,9 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
         )
       const safeSaveEnabled = usesMacOSSafeSaveV2()
       const windowsSaveEnabled = usesWindowsSaveGuard()
-      let expectedDisk =
-        savedSnapshot.path !== path || savedSnapshot.persistedMarkdown === null
+      let expectedDisk = target
+        ? target.expectedDisk
+        : savedSnapshot.path !== path || savedSnapshot.persistedMarkdown === null
           ? null
           : {
               path,
@@ -785,11 +796,36 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
           lineEnding: savedSnapshot.lineEnding,
           hasBom: savedSnapshot.hasBom,
         }
+        if (target) {
+          if (tabsRef.current.some((tab) => tab.id !== origin.tabId && tab.document.path === path))
+            throw new Error(
+              'The destination is open in another tab. Save that tab or choose another filename.',
+            )
+          // The snapshot precedes our explicit replacement confirmation. Never
+          // refresh it here and accidentally authorize a later external edit.
+          if (target.expectedDisk) {
+            const disk = (await inspectMarkdownSaveTarget(path)).expectedDisk
+            if (
+              !disk ||
+              disk.path !== path ||
+              disk.markdown !== target.expectedDisk.markdown ||
+              disk.hasBom !== target.expectedDisk.hasBom ||
+              disk.lineEnding !== target.expectedDisk.lineEnding
+            )
+              throw new Error(
+                `Save destination changed after confirmation. Choose it again: ${path}`,
+              )
+          }
+        }
         const savedFile = safeSaveEnabled
           ? await writeMarkdownFileSafely(writeSnapshot, expectedDisk)
           : windowsSaveEnabled
-            ? await writeMarkdownFile(writeSnapshot, expectedDisk)
-            : await writeMarkdownFile(writeSnapshot)
+            ? target && !expectedDisk
+              ? await writeMarkdownFile(writeSnapshot, null, true)
+              : await writeMarkdownFile(writeSnapshot, expectedDisk)
+            : target && !expectedDisk
+              ? await writeMarkdownFile(writeSnapshot, null, true)
+              : await writeMarkdownFile(writeSnapshot)
         traceInput('session:write-complete', {
           ...saveTrace,
           latestRevision: getOriginTab(origin)?.document.revision ?? -1,
@@ -841,8 +877,9 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
       } catch (reason) {
         traceInput('session:write-failed', { ...saveTrace })
         const externalConflict =
-          (safeSaveEnabled && String(reason).includes('Safe Save external change conflict')) ||
-          (windowsSaveEnabled && String(reason).includes('Markdown external change conflict:'))
+          !target &&
+          ((safeSaveEnabled && String(reason).includes('Safe Save external change conflict')) ||
+            (windowsSaveEnabled && String(reason).includes('Markdown external change conflict:')))
         if (getOriginTab(origin))
           replaceTab(origin.tabId, (tab) => ({
             ...tab,
@@ -887,25 +924,54 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
       if (id === null) return Promise.resolve(false)
       const pending = savePickersRef.current.get(id)
       if (pending) return pending
+      let reserved: string | undefined
       const operation = (async () => {
         if (!(await waitUntilStable(id))) return false
         const tab = getTab(id)
         if (!tab || tab.isComposing || (tab.document.protectionReason && !tab.document.sourceMode))
           return false
         const defaultPath = tab.document.path ?? `${untitledTitleRef.current}.md`
-        const path = await pickMarkdownSavePath(defaultPath)
-        return path && (await waitUntilStable(id)) ? saveToPath(originForTab(tab), path) : false
-      })().finally(() => {
-        if (savePickersRef.current.get(id) === operation) {
-          savePickersRef.current.delete(id)
-          setSavePickerIds(new Set(savePickersRef.current.keys()))
-        }
-      })
+        const selected = await pickMarkdownSavePath(defaultPath)
+        if (!selected || !(await waitUntilStable(id))) return false
+        // Same-file Save As retains the session's original conflict baseline.
+        if (selected === getTab(id)?.document.path) return saveToPath(originForTab(tab), selected)
+        const target = await inspectMarkdownSaveTarget(selected)
+        const { path, expectedDisk: disk } = target
+        if (path === getTab(id)?.document.path) return saveToPath(originForTab(tab), path)
+        if (tabsRef.current.some((other) => other.id !== id && other.document.path === path))
+          throw new Error(
+            'The destination is open in another tab. Save that tab or choose another filename.',
+          )
+        if (saveTargetsRef.current.has(path))
+          throw new Error('Another document is being saved to this destination.')
+        saveTargetsRef.current.set(path, id)
+        reserved = path
+        if (disk && !(await confirmMarkdownReplacement(path))) return false
+        if (!(await waitUntilStable(id))) return false
+        return saveToPath(originForTab(tab), path, false, undefined, { path, expectedDisk: disk })
+      })()
+        .catch((reason) => {
+          replaceTab(id, (tab) => ({
+            ...tab,
+            saveError: readableError(reason, 'Could not choose a Markdown destination.'),
+            error: readableError(reason, 'Could not choose a Markdown destination.'),
+            errorSource: 'save',
+          }))
+          return false
+        })
+        .finally(() => {
+          if (reserved && saveTargetsRef.current.get(reserved) === id)
+            saveTargetsRef.current.delete(reserved)
+          if (savePickersRef.current.get(id) === operation) {
+            savePickersRef.current.delete(id)
+            setSavePickerIds(new Set(savePickersRef.current.keys()))
+          }
+        })
       savePickersRef.current.set(id, operation)
       setSavePickerIds(new Set(savePickersRef.current.keys()))
       return operation
     },
-    [getTab, originForTab, saveToPath, waitUntilStable],
+    [getTab, originForTab, replaceTab, saveToPath, waitUntilStable],
   )
 
   const saveDocument = useCallback(
@@ -1671,6 +1737,7 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
     closingTabId,
     closePending,
     closeWaiting,
+    saveTargetPending: savePickerIds.size > 0,
     closeSavePending:
       closingTabId !== null &&
       (savePickerIds.has(closingTabId) || savingRef.current.has(closingTabId)),

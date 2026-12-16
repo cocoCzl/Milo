@@ -122,6 +122,7 @@ jobs:
           node scripts/test-writing-tools-browser.mjs
           node scripts/test-quick-open-browser.mjs
           node scripts/test-close-recovery-browser.mjs
+          node scripts/test-save-target-browser.mjs
           node scripts/test-native-open-browser.mjs
           node scripts/test-shortcuts-browser.mjs
           node scripts/test-ui-polish-browser.mjs
@@ -162,6 +163,7 @@ jobs:
           node scripts/test-find-history-browser.mjs
           node scripts/test-source-find-browser.mjs
           node scripts/test-source-reveal-browser.mjs
+          node scripts/test-save-target-browser.mjs
           node scripts/test-preview-export-browser.mjs
           node scripts/test-task-export-browser.mjs
           node scripts/test-presentation-browser.mjs

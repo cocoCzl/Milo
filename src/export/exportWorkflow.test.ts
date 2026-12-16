@@ -48,6 +48,21 @@ const outputCalls = () =>
       ([command]) => command === 'write_document_export' || command === 'print_document_export',
     )
 
+it.each(['/tmp/note.txt', '/tmp/note', 'C:\\中文 空格 #%\\note.HTML '])(
+  'does not write HTML to a path different from the native-authorized %s',
+  async (selected) => {
+    vi.mocked(save).mockResolvedValueOnce(selected)
+    await expect(exportSnapshot(snapshot('# Only text'), 'html')).rejects.toThrow('extension')
+    expect(outputCalls()).toEqual([])
+  },
+)
+it('uses the exact HTML dialog destination including uppercase extension and literal characters', async () => {
+  const selected = 'C:\\中文 空格 #%\\note.HTML'
+  vi.mocked(save).mockResolvedValueOnce(selected)
+  expect(await exportSnapshot(snapshot('# Only text'), 'html')).toBe('written')
+  expect(outputCalls()[0][1]).toMatchObject({ path: selected })
+})
+
 it.each(['html', 'pdf'] as const)(
   'preflights every image before any Mermaid or output for %s',
   async (format) => {

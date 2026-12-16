@@ -24,6 +24,8 @@ pub struct MarkdownWriteRequest {
     has_bom: bool,
     #[cfg_attr(not(windows), allow(dead_code))]
     expected_disk: Option<ExpectedDiskVersion>,
+    #[serde(default)]
+    create_new: bool,
 }
 
 #[derive(Deserialize)]
@@ -254,6 +256,52 @@ fn read_markdown_document_impl(path: PathBuf) -> Result<MarkdownDocument, String
     })
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MarkdownSaveTarget {
+    path: String,
+    expected_disk: Option<MarkdownDocument>,
+}
+
+#[tauri::command]
+pub async fn inspect_markdown_save_target(path: String) -> Result<MarkdownSaveTarget, String> {
+    crate::disk_job::run(crate::disk_job::Lane::Documents, move || {
+        inspect_markdown_save_target_impl(markdown_path(path)?)
+    })
+    .await
+}
+
+fn inspect_markdown_save_target_impl(path: PathBuf) -> Result<MarkdownSaveTarget, String> {
+    match fs::symlink_metadata(&path) {
+        Ok(metadata) => {
+            if !metadata.is_file() || metadata.file_type().is_symlink() {
+                return Err(
+                    "Choose a regular Markdown destination, not a directory or symbolic link."
+                        .into(),
+                );
+            }
+            let document = read_markdown_document_impl(path)?;
+            Ok(MarkdownSaveTarget {
+                path: document.path.clone(),
+                expected_disk: Some(document),
+            })
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            let parent = path
+                .parent()
+                .ok_or("Invalid save destination")?
+                .canonicalize()
+                .map_err(|e| e.to_string())?;
+            let path = parent.join(path.file_name().ok_or("Invalid save filename")?);
+            Ok(MarkdownSaveTarget {
+                path: path.to_string_lossy().into_owned(),
+                expected_disk: None,
+            })
+        }
+        Err(error) => Err(format!("Could not inspect save destination: {error}")),
+    }
+}
+
 #[tauri::command]
 pub async fn write_markdown_document(
     app: AppHandle,
@@ -273,15 +321,19 @@ fn write_markdown_document_impl(
 ) -> Result<MarkdownDocument, String> {
     let bytes = encode_markdown(&request.markdown, request.line_ending, request.has_bom);
 
-    #[cfg(windows)]
-    write_atomically_with_check(&path, &bytes, || {
-        if let Some(expected) = &request.expected_disk {
-            verify_expected_disk(&path, expected)?;
-        }
-        Ok(())
-    })?;
-    #[cfg(not(windows))]
-    write_atomically(&path, &bytes)?;
+    if request.create_new {
+        write_new_atomically(&path, &bytes)?;
+    } else {
+        #[cfg(windows)]
+        write_atomically_with_check(&path, &bytes, || {
+            if let Some(expected) = &request.expected_disk {
+                verify_expected_disk(&path, expected)?;
+            }
+            Ok(())
+        })?;
+        #[cfg(not(windows))]
+        write_atomically(&path, &bytes)?;
+    }
 
     // Save dialogs can return /tmp while reads resolve /private/tmp (and
     // similarly for symlinked parent directories). Publish one file identity
@@ -364,7 +416,7 @@ fn write_markdown_document_safe_v2_impl(
                     // New documents have no inode to preserve. This is an
                     // explicit creation path, never a fallback after a Safe
                     // Save failure.
-                    write_atomically(&path, &new_bytes)?;
+                    write_new_atomically(&path, &new_bytes)?;
                 }
                 Ok(_) => {
                     return Err(
@@ -791,6 +843,19 @@ fn write_atomically_with_check(
     contents: &[u8],
     before_replace: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), String> {
+    write_atomically_with_commit(destination, contents, false, before_replace)
+}
+
+fn write_new_atomically(destination: &Path, contents: &[u8]) -> Result<(), String> {
+    write_atomically_with_commit(destination, contents, true, || Ok(()))
+}
+
+fn write_atomically_with_commit(
+    destination: &Path,
+    contents: &[u8],
+    create_new: bool,
+    before_replace: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
     let parent = destination
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
@@ -822,8 +887,13 @@ fn write_atomically_with_check(
         #[cfg(all(windows, test))]
         save_contract_tests::apply_external_interference(destination);
         before_replace()?;
-        fs::rename(&temporary_path, destination)
-            .map_err(|error| format!("Could not replace Markdown file safely: {error}"))
+        if create_new {
+            rename_new(&temporary_path, destination)
+                .map_err(|error| format!("Could not create Markdown destination without replacing an existing file: {error}"))
+        } else {
+            fs::rename(&temporary_path, destination)
+                .map_err(|error| format!("Could not replace Markdown file safely: {error}"))
+        }
     })();
 
     if result.is_err() {
@@ -831,6 +901,49 @@ fn write_atomically_with_check(
     }
 
     result
+}
+
+// Exclusive publication closes the absent-target -> rename overwrite window.
+// Existing documents retain their platform-specific save implementation.
+#[cfg(target_os = "macos")]
+fn rename_new(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::{ffi::CString, os::unix::ffi::OsStrExt};
+    extern "C" {
+        fn renamex_np(
+            from: *const std::ffi::c_char,
+            to: *const std::ffi::c_char,
+            flags: u32,
+        ) -> i32;
+    }
+    let from = CString::new(from.as_os_str().as_bytes())?;
+    let to = CString::new(to.as_os_str().as_bytes())?;
+    // RENAME_EXCL: fail atomically if to already exists. Never unlink to.
+    if unsafe { renamex_np(from.as_ptr(), to.as_ptr(), 0x4) } == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn rename_new(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    let from: Vec<u16> = from.as_os_str().encode_wide().chain(Some(0)).collect();
+    let to: Vec<u16> = to.as_os_str().encode_wide().chain(Some(0)).collect();
+    if unsafe {
+        windows_sys::Win32::Storage::FileSystem::MoveFileExW(from.as_ptr(), to.as_ptr(), 0)
+    } != 0
+    {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn rename_new(from: &Path, to: &Path) -> std::io::Result<()> {
+    fs::hard_link(from, to)?;
+    fs::remove_file(from)
 }
 
 #[cfg(windows)]
@@ -972,6 +1085,7 @@ mod tests {
                 line_ending: super::LineEnding::Lf,
                 has_bom: false,
                 expected_disk: None,
+                create_new: false,
             },
         )
         .unwrap();

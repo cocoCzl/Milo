@@ -1,6 +1,7 @@
 import { measureRuntimeAsync } from '../diagnostics/openProfile'
 import { invoke } from '@tauri-apps/api/core'
-import { open, save } from '@tauri-apps/plugin-dialog'
+import { confirm, open, save } from '@tauri-apps/plugin-dialog'
+import { validateSaveDialogPath } from './saveDialogPath'
 
 export type LineEnding = 'lf' | 'crlf'
 
@@ -9,6 +10,28 @@ export type MarkdownFile = {
   markdown: string
   hasBom: boolean
   lineEnding: LineEnding
+}
+
+export type MarkdownSaveTarget = { path: string; expectedDisk: MarkdownFile | null }
+
+// Inspection never recovers/writes the target: cancelling must leave B intact.
+export function inspectMarkdownSaveTarget(path: string): Promise<MarkdownSaveTarget> {
+  return invoke('inspect_markdown_save_target', { path })
+}
+
+export function confirmMarkdownReplacement(path: string): Promise<boolean> {
+  const chinese = document.querySelector('main[lang]')?.getAttribute('lang') === 'zh-CN'
+  return confirm(
+    chinese
+      ? `替换以下文件的当前磁盘版本？\n\n${path}\n\n确认期间文件发生变化时将停止保存。`
+      : `Replace the current disk version of this file?\n\n${path}\n\nChanges made while confirming will stop this save.`,
+    {
+      title: chinese ? '确认替换文件' : 'Confirm file replacement',
+      kind: 'warning',
+      okLabel: chinese ? '替换此版本' : 'Replace this version',
+      cancelLabel: chinese ? '取消' : 'Cancel',
+    },
+  )
 }
 
 export type MarkdownTreeNode = {
@@ -57,7 +80,7 @@ export async function pickMarkdownSavePath(defaultPath: string): Promise<string 
     filters: markdownFilter,
   })
 
-  return selection ? ensureMarkdownExtension(selection) : null
+  return validateSaveDialogPath(selection, ['md', 'markdown'])
 }
 
 export async function readMarkdownFile(path: string): Promise<MarkdownFile> {
@@ -91,6 +114,7 @@ export async function recoverAndReadMarkdownFile(
 export async function writeMarkdownFile(
   document: MarkdownFile,
   expectedDisk: MarkdownFile | null = null,
+  createNew = false,
 ): Promise<MarkdownFile> {
   const request =
     usesWindowsSaveGuard() && expectedDisk
@@ -100,7 +124,9 @@ export async function writeMarkdownFile(
         }
       : document
   return measureRuntimeAsync('save-ipc', () =>
-    invoke<MarkdownFile>('write_markdown_document', { request }),
+    invoke<MarkdownFile>('write_markdown_document', {
+      request: createNew ? { ...request, createNew: true } : request,
+    }),
   )
 }
 
