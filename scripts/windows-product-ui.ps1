@@ -188,7 +188,7 @@ function Product-NativeState([IntPtr] $Main) {
  return [ordered]@{main=$mainState;foreground=[MiloProductUi]::Describe($foreground);windows=@([MiloProductUi]::Windows($mainState.Pid));foregroundControls=@([MiloProductUi]::Controls($foreground));filenameEdit=$edit.ToInt64();filename=if($edit -ne [IntPtr]::Zero){[MiloProductUi]::ControlText($edit)}else{$null}}
 }
 
-function Product-SavePicker([IntPtr] $Main,[string] $Path,[uint32] $PrintHostPid=0) {
+function Product-SavePicker([IntPtr] $Main,[string] $Path,[uint32] $PrintHostPid=0,[switch] $ConfirmOverwrite,[switch] $KeepDefault) {
  $pickerState=@{dialog=[IntPtr]::Zero;last=''}
  Wait-Observed {
   $foreground=[MiloProductUi]::GetForegroundWindow()
@@ -213,6 +213,13 @@ function Product-SavePicker([IntPtr] $Main,[string] $Path,[uint32] $PrintHostPid
  [ordered]@{dialog=$state;confirm=$confirm} | ConvertTo-Json -Depth 5 | Set-Content "$Path.dialog-purpose.json" -Encoding utf8
  $confirmText=if($null -ne $confirm){$confirm.Text}else{'<missing>'}
  Assert-Check ($confirmText.Replace('&','') -eq 'Save') "Expected Save dialog; got '$($state.Text)' / '$confirmText'"
+ if($KeepDefault) {
+  Assert-Check ($env:GITHUB_ACTIONS -eq 'true') 'Synthetic default-path navigation only on runner'
+  Assert-Check ([MiloProductUi]::Chord(@(0x12,0x44)) -eq 4) 'Native address bar focus failed'
+  Set-Clipboard -Value ([IO.Path]::GetDirectoryName($Path))
+  Assert-Check ([MiloProductUi]::Chord(@(0x11,0x56)) -eq 4) 'Native directory paste failed'
+  Assert-Check ([MiloProductUi]::Chord(@(0x0d)) -eq 2) 'Native directory navigation failed'
+ }
  Assert-Check ([MiloProductUi]::Chord(@(0x12,0x4e)) -eq 4) 'Native file name focus failed'
  Wait-Observed {[MiloProductUi]::FocusedPickerEdit($dialog) -ne [IntPtr]::Zero} 'focused enabled native filename Edit'
  $edit=[MiloProductUi]::FocusedPickerEdit($dialog)
@@ -220,13 +227,28 @@ function Product-SavePicker([IntPtr] $Main,[string] $Path,[uint32] $PrintHostPid
  # user action. WM_SETTEXT can change the displayed Edit without its model.
  # This helper is restricted to disposable runners with synthetic paths.
  Assert-Check ($env:GITHUB_ACTIONS -eq 'true') 'Clipboard input only on disposable runner'
- Set-Clipboard -Value $Path
- Assert-Check ((Get-Clipboard -Raw) -ceq $Path) 'Synthetic filename clipboard mismatch'
- Assert-Check ([MiloProductUi]::Chord(@(0x11,0x41)) -eq 4) 'Native filename selection failed'
- Assert-Check ([MiloProductUi]::Chord(@(0x11,0x56)) -eq 4) 'Native filename paste failed'
- Wait-Observed {[MiloProductUi]::ControlText($edit) -ceq $Path} 'exact native filename text'
+ if(-not $KeepDefault) {
+  Set-Clipboard -Value $Path
+  Assert-Check ((Get-Clipboard -Raw) -ceq $Path) 'Synthetic filename clipboard mismatch'
+  Assert-Check ([MiloProductUi]::Chord(@(0x11,0x41)) -eq 4) 'Native filename selection failed'
+  Assert-Check ([MiloProductUi]::Chord(@(0x11,0x56)) -eq 4) 'Native filename paste failed'
+  Wait-Observed {[MiloProductUi]::ControlText($edit) -ceq $Path} 'exact native filename text'
+ }
  [ordered]@{scope='OS clipboard paste into native IFileDialog + WM_GETTEXT readback + OS Enter';dialog=$dialog.ToInt64();edit=$edit.ToInt64();path=[MiloProductUi]::ControlText($edit)} | ConvertTo-Json | Set-Content "$Path.picker.json" -Encoding utf8
  Assert-Check ([MiloProductUi]::GetForegroundWindow() -eq $dialog) 'Native save picker lost foreground'
  Assert-Check ([MiloProductUi]::Chord(@(0x0d)) -eq 2) 'Native file save Enter failed'
+ if($ConfirmOverwrite) {
+  $overwrite=@{dialog=[IntPtr]::Zero}
+  Wait-Observed {
+   if(-not [MiloProductUi]::IsWindowVisible($dialog)){return $true}
+   $top=[MiloProductUi]::GetForegroundWindow()
+   if($top -ne $dialog -and [MiloProductUi]::IsProductPicker($top,$Main) -and $null -ne (Product-Button $top 'Yes')) {$overwrite.dialog=$top;return $true}
+   return $false
+  } 'native Save result or explicit overwrite confirmation'
+  if($overwrite.dialog -ne [IntPtr]::Zero) {
+   Product-Snapshot $overwrite.dialog "$Path.native-overwrite"
+   Product-Click $overwrite.dialog 'Yes'
+  }
+ }
  Wait-Observed {-not [MiloProductUi]::IsWindowVisible($dialog)} 'native Save dialog dismissed'
 }

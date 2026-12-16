@@ -184,6 +184,7 @@ try {
     $observations.Add([ordered]@{ stage = 'normal-menu-quit'; label = $quitLabel; exitCode = $process.ExitCode })
     Assert-Check ($process.ExitCode -eq 0) 'Installed product exited with error'
     & "$PSScriptRoot/test-windows-menu-quit.ps1" -Executable (Join-Path $install 'milo.exe') -Output (Join-Path $Output 'menu-quit')
+    & "$PSScriptRoot/test-windows-save-targets.ps1" -Executable (Join-Path $install 'milo.exe') -Output (Join-Path $Output 'save-targets')
     & "$PSScriptRoot/test-windows-task-export.ps1" -Executable (Join-Path $install 'milo.exe') -Output (Join-Path $Output 'task-export')
     Run-Installer $installer "/S /D=$install" 'same-version-reinstall'
     Check-Installed 'same-version-reinstall-inspection'
