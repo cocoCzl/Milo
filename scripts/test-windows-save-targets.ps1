@@ -31,4 +31,4 @@ foreach($scenario in @('cancel','cancel-edit','changed','reload','copy','overwri
 }
 $failed=@($results | Where-Object {-not $_.passed})
 [ordered]@{sourceSha=(git rev-parse HEAD).Trim();passed=$failed.Count -eq 0;cases=$results;failedCases=@($failed | ForEach-Object {$_.scenario});scope='installed ordinary Release, isolated actual GUI cases; all cases required; no production debugging ports or probes'} | ConvertTo-Json -Depth 8 | Set-Content "$Output/save-target-native-report.json" -Encoding utf8
-Assert-Check ($failed.Count -eq 0) "Native save verification failed: $($failed.scenario -join ', ')"
+Assert-Check ($failed.Count -eq 0) "Native save verification failed: $(($failed | ForEach-Object { $_.scenario }) -join ', ')"
