@@ -242,10 +242,37 @@ function Product-NativeState([IntPtr] $Main) {
  return [ordered]@{main=$mainState;foreground=[MiloProductUi]::Describe($foreground);windows=@([MiloProductUi]::Windows($mainState.Pid));foregroundControls=@([MiloProductUi]::Controls($foreground));filenameEdit=$edit.ToInt64();filename=if($edit -ne [IntPtr]::Zero){[MiloProductUi]::ControlText($edit)}else{$null}}
 }
 
+function Product-IsUnavailableUiaElement([Exception] $Exception) {
+ # PowerShell wraps UIA calls in MethodInvocationException. Handle only the
+ # actual element-retirement condition; unrelated errors remain failures.
+ for($cause=$Exception;$null -ne $cause;$cause=$cause.InnerException) {
+  if($cause.GetType().FullName -eq 'System.Windows.Automation.ElementNotAvailableException' -or $cause.HResult -eq -2147220991){return $true}
+ }
+ return $false
+}
+
+function Product-FilenameHostSnapshot([IntPtr] $Dialog) {
+ # Reacquire from the live HWND on every sample. FindFirst avoids enumerating
+ # unrelated shell/provider descendants which may retire during FindAll.
+ try {
+  $root=[Windows.Automation.AutomationElement]::FromHandle($Dialog)
+  $condition=[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty,'FileNameControlHost')
+  $filenameHostElement=$root.FindFirst([Windows.Automation.TreeScope]::Descendants,$condition)
+  if($null -eq $filenameHostElement){return @{available=$false;reason='filename-host-not-mounted';error=$null}}
+  # Explicit getters preserve the original provider exception inside the
+  # PowerShell method wrapper instead of a later missing-property error.
+  $current=$filenameHostElement.get_Current()
+  return @{available=$true;reason=$null;error=$null;bounds=$current.get_BoundingRectangle();nativeHandle=$current.get_NativeWindowHandle();automationId=$current.get_AutomationId()}
+ } catch {
+  if(-not (Product-IsUnavailableUiaElement $_.Exception)){throw}
+  return @{available=$false;reason='retired-uia-element';error=$_.Exception.ToString()}
+ }
+}
+
 function Product-FilenameObservation([IntPtr] $Dialog,[string] $EvidencePath,[string] $Stage) {
  $filenameEdit=[MiloProductUi]::FocusedPickerEdit($Dialog)
- $filenameHost=@(Product-Elements $Dialog | Where-Object {$_.Current.AutomationId -eq 'FileNameControlHost'}) | Select-Object -First 1
- $hostRect=if($filenameHost){$filenameHost.Current.BoundingRectangle}else{$null}
+ $hostSnapshot=Product-FilenameHostSnapshot $Dialog
+ $hostRect=if($hostSnapshot.available){$hostSnapshot.bounds}else{$null}
  $editState=if($filenameEdit -ne [IntPtr]::Zero){[MiloProductUi]::Describe($filenameEdit)}else{$null}
  $dialogState=[MiloProductUi]::Describe($Dialog)
  $isFilename=$false
@@ -255,20 +282,31 @@ function Product-FilenameObservation([IntPtr] $Dialog,[string] $EvidencePath,[st
   $isFilename=$editState.Pid -eq $dialogState.Pid -and $editState.Class -eq 'Edit' -and $editState.Visible -and $editState.Enabled -and
    $hostRect.Contains([Windows.Point]::new($editState.Left+$editState.Width/2,$editState.Top+$editState.Height/2))
  }
- $observation=[ordered]@{atUtc=[DateTime]::UtcNow.ToString('o');stage=$Stage;dialog=$dialogState;foreground=[MiloProductUi]::Describe([MiloProductUi]::GetForegroundWindow());inputFocus=[MiloProductUi]::ReadInputFocus($Dialog);edit=$editState;filenameHost=if($filenameHost){@{automationId=$filenameHost.Current.AutomationId;nativeHandle=$filenameHost.Current.NativeWindowHandle;bounds=@($hostRect.X,$hostRect.Y,$hostRect.Width,$hostRect.Height)}}else{$null};isFilename=$isFilename;text=if($filenameEdit -ne [IntPtr]::Zero){[MiloProductUi]::ControlText($filenameEdit)}else{$null};selection=if($isFilename){[MiloProductUi]::ReadEditSelection($filenameEdit)}else{$null};clipboardSequence=[MiloProductUi]::GetClipboardSequenceNumber();clipboardOwner=[MiloProductUi]::GetClipboardOwner().ToInt64();clipboardText=Get-Clipboard -Raw}
+ $observation=[ordered]@{atUtc=[DateTime]::UtcNow.ToString('o');stage=$Stage;available=$hostSnapshot.available;uiaReason=$hostSnapshot.reason;uiaError=$hostSnapshot.error;dialog=$dialogState;foreground=[MiloProductUi]::Describe([MiloProductUi]::GetForegroundWindow());inputFocus=[MiloProductUi]::ReadInputFocus($Dialog);edit=$editState;filenameHost=if($hostSnapshot.available){@{automationId=$hostSnapshot.automationId;nativeHandle=$hostSnapshot.nativeHandle;bounds=@($hostRect.X,$hostRect.Y,$hostRect.Width,$hostRect.Height)}}else{$null};isFilename=$isFilename;text=if($filenameEdit -ne [IntPtr]::Zero){[MiloProductUi]::ControlText($filenameEdit)}else{$null};selection=if($isFilename){[MiloProductUi]::ReadEditSelection($filenameEdit)}else{$null};clipboardSequence=[MiloProductUi]::GetClipboardSequenceNumber();clipboardOwner=[MiloProductUi]::GetClipboardOwner().ToInt64();clipboardText=Get-Clipboard -Raw}
  $observation | ConvertTo-Json -Depth 7 -Compress | Add-Content $EvidencePath -Encoding utf8
  return $observation
+}
+
+function Product-CurrentFilenameObservation([IntPtr] $Dialog,[string] $EvidencePath,[string] $Stage) {
+ $filenameSample=@{value=$null}
+ Wait-Observed {
+  $candidate=Product-FilenameObservation $Dialog $EvidencePath $Stage
+  if(-not $candidate.available){return $false}
+  $filenameSample.value=$candidate
+  return $true
+ } "current filename observation: $Stage"
+ return $filenameSample.value
 }
 
 function Product-PasteFilename([IntPtr] $Dialog,[string] $Path) {
  Assert-Check ($env:GITHUB_ACTIONS -eq 'true') 'Native filename input only on disposable runner'
  $inputLog="$Path.filename-input.jsonl";$filenameInput=@{edit=0L;key='';stable=0;clipboardSequence=0U}
- Product-FilenameObservation $Dialog $inputLog 'before-filename-focus' | Out-Null
+ Product-CurrentFilenameObservation $Dialog $inputLog 'before-filename-focus' | Out-Null
  $focusQueued=[MiloProductUi]::Chord(@(0x12,0x4e))
  Assert-Check ($focusQueued -eq 4) 'Native file name focus input not queued'
  Wait-Observed {
   $seen=Product-FilenameObservation $Dialog $inputLog 'wait-real-filename-focus'
-  if(-not $seen.isFilename -or $seen.foreground.Handle -ne $Dialog.ToInt64() -or $seen.inputFocus.Ctrl -or $seen.inputFocus.Alt -or $seen.inputFocus.Shift){$filenameInput.stable=0;return $false}
+  if(-not $seen.available -or -not $seen.isFilename -or $seen.foreground.Handle -ne $Dialog.ToInt64() -or $seen.inputFocus.Ctrl -or $seen.inputFocus.Alt -or $seen.inputFocus.Shift){$filenameInput.stable=0;return $false}
   $key="$($seen.edit.Handle)|$($seen.text)|$($seen.selection.Start):$($seen.selection.End)"
   if($key -eq $filenameInput.key){$filenameInput.stable++}else{$filenameInput.key=$key;$filenameInput.stable=1}
   $filenameInput.edit=$seen.edit.Handle
@@ -277,7 +315,7 @@ function Product-PasteFilename([IntPtr] $Dialog,[string] $Path) {
  $edit=[IntPtr]::new($filenameInput.edit)
  Set-Clipboard -Value $Path
  $filenameInput.clipboardSequence=[MiloProductUi]::GetClipboardSequenceNumber()
- $before=Product-FilenameObservation $Dialog $inputLog 'before-select-and-paste'
+ $before=Product-CurrentFilenameObservation $Dialog $inputLog 'before-select-and-paste'
  Assert-Check ($before.isFilename -and $before.edit.Handle -eq $filenameInput.edit -and $before.foreground.Handle -eq $Dialog.ToInt64()) 'Filename control/focus changed before input'
  Assert-Check ($before.clipboardText -ceq $Path -and $before.clipboardSequence -eq $filenameInput.clipboardSequence) 'Filename clipboard changed before paste'
  Assert-Check ($before.text.Length -lt 65535) 'Filename selection exceeds observable native range'
@@ -288,6 +326,7 @@ function Product-PasteFilename([IntPtr] $Dialog,[string] $Path) {
  [MiloProductUi]::SelectEditText($edit)
  Wait-Observed {
   $seen=Product-FilenameObservation $Dialog $inputLog 'selection-processed'
+  if(-not $seen.available){return $false}
   Assert-Check ($seen.isFilename -and $seen.edit.Handle -eq $filenameInput.edit) 'Filename Edit changed while selecting'
   return $seen.selection.Start -eq 0 -and $seen.selection.End -eq $seen.text.Length
  } 'native filename select-all actually processed'
@@ -295,6 +334,7 @@ function Product-PasteFilename([IntPtr] $Dialog,[string] $Path) {
  [MiloProductUi]::PasteEditClipboard($edit)
  Wait-Observed {
   $seen=Product-FilenameObservation $Dialog $inputLog 'paste-processed'
+  if(-not $seen.available){return $false}
   Assert-Check ($seen.isFilename -and $seen.edit.Handle -eq $filenameInput.edit) 'Filename Edit changed while pasting'
   Assert-Check ($seen.clipboardText -ceq $Path -and $seen.clipboardSequence -eq $filenameInput.clipboardSequence) 'Filename clipboard changed during paste'
   return $seen.text -ceq $Path -and $seen.foreground.Handle -eq $Dialog.ToInt64()

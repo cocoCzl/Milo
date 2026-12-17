@@ -15,6 +15,10 @@ foreach($script in @('test-windows-save-target-case.ps1','windows-product-ui.ps1
  [void][Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot $script),[ref]$tokens,[ref]$errors)
  Assert-Check ($errors.Count -eq 0) "PowerShell parse failed: $script : $errors"
 }
+# Isolate the fake UIA provider used by host regressions from the real UIA
+# client below. This checks tool recovery only, never counts as native GUI.
+& (Get-Command pwsh).Source -NoProfile -File "$PSScriptRoot/test-windows-uia-observation.ps1" 1> "$Output/uia-host-regression.log" 2> "$Output/uia-host-regression-errors.log"
+Assert-Check ($LASTEXITCODE -eq 0) 'UIA observation host regression failed'
 foreach($scenario in @('cancel','cancel-edit','changed','reload','copy','overwrite','replace','open-target','names')) {
  $directory=Join-Path $Output $scenario
  $exitCode=1
