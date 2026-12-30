@@ -61,6 +61,23 @@ try {
  $box=(PrinterCombo).Current.BoundingRectangle
  [MiloProductUi]::Click([int]($box.X+$box.Width/2),[int]($box.Y+$box.Height/2))
  Wait-Observed {@(Product-Elements $h | Where-Object {$_.Current.Name -match 'Save as PDF|See more|Add printer|Print to PDF' -and $_.Current.ControlType -ne [Windows.Automation.ControlType]::Text}).Count -gt 0} 'expanded printer choices' 10
+ Product-Snapshot $h "$output/expanded"
+ $item=Product-Elements $h | Where-Object {$_.Current.Name -eq 'Save as PDF' -and $_.Current.ControlType -eq [Windows.Automation.ControlType]::ListItem} | Select-Object -First 1
+ $rect=$item.Current.BoundingRectangle
+ Assert-Check ($rect.Width -gt 0 -and $rect.Height -gt 0) 'No visible Save as PDF destination'
+ [MiloProductUi]::Click([int]($rect.X+$rect.Width/2),[int]($rect.Y+$rect.Height/2))
+ Product-Click $h 'Save' "$output/save-click.jsonl"
+ Wait-Observed {
+  $d=[MiloProductUi]::GetForegroundWindow()
+  [MiloProductUi]::GetAncestor($d,3) -eq $h -and ([MiloProductUi]::Describe($d)).Class -eq '#32770'
+ } 'WebView2 Save destination'
+ $owner=([MiloProductUi]::Describe([MiloProductUi]::GetForegroundWindow())).Pid
+ $file=Join-Path $output 'preview-save.pdf'
+ Product-SavePicker $h $file $owner
+ Wait-Observed {
+  if(-not (Test-Path $file)){return $false}
+  try{return [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($file)).TrimEnd().EndsWith('%%EOF')}catch{return $false}
+ } 'browser Save as PDF file'
 } finally {
  if(-not $p.HasExited){
   Product-Snapshot $p.MainWindowHandle "$output/choices"
