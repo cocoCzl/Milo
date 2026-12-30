@@ -17,9 +17,17 @@ function Read-QuitSelection($Field) {
   $end=[Windows.Automation.Text.TextPatternRangeEndpoint]::End
   $selection.text=$range.GetText(-1)
   $selection.document=$doc.GetText(-1)
-  $endsTogether=$range.CompareEndpoints($end,$doc,$end) -eq 0
-  $selection.all=$endsTogether -and $range.CompareEndpoints($start,$doc,$start) -eq 0
-  $selection.atEnd=$endsTogether -and $range.CompareEndpoints($start,$range,$end) -eq 0
+  # In run 52752644966 the visible selection contained the entire document
+  # but WebView's selection and document endpoints compared unequal. Compare
+  # actual text in the same TextPattern, never just the selection length.
+  $selection.all=$selection.document.Length -gt 0 -and $selection.text.Equals($selection.document,[StringComparison]::Ordinal)
+  if($selection.text.Length -eq 0 -and $selection.document.Length -gt 0){
+   # Move a copy of the accessibility range, never the user's caret.
+   $prefix=$doc.Clone()
+   $prefix.MoveEndpointByRange($end,$range,$start)
+   $selection.prefix=$prefix.GetText(-1)
+   $selection.atEnd=$selection.prefix.Equals($selection.document,[StringComparison]::Ordinal)
+  }
  }
  return $selection
 }
