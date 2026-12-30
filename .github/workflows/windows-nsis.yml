@@ -39,6 +39,13 @@ jobs:
         if: matrix.suite == 'full'
         shell: pwsh
         run: ./scripts/test-windows-nsis.ps1 -Package "$env:RUNNER_TEMP/milo-nsis-package" -Output "$env:RUNNER_TEMP/milo-nsis-verification"
+      - name: Check text in installed Milo's direct PDF files
+        if: matrix.suite == 'full'
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check pypdf==6.6.2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/check-windows-pdf.py "$env:RUNNER_TEMP/milo-nsis-verification/direct-pdf"
       - name: Verify installed save safety independently
         if: matrix.suite == 'save'
         shell: pwsh

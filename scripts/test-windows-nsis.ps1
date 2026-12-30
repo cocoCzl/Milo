@@ -216,6 +216,7 @@ try {
     & "$PSScriptRoot/test-windows-save-targets.ps1" -Executable (Join-Path $install 'milo.exe') -Output (Join-Path $Output 'save-targets') -IncludeSafety
     & "$PSScriptRoot/test-windows-task-export.ps1" -Executable (Join-Path $install 'milo.exe') -Output (Join-Path $Output 'task-export')
     & "$PSScriptRoot/test-windows-system-print.ps1" -Executable (Join-Path $install 'milo.exe') -Document (Join-Path $Output 'task-export/tasks.md') -Output (Join-Path $Output 'system-print')
+    & "$PSScriptRoot/test-windows-pdf-export.ps1" -Executable (Join-Path $install 'milo.exe') -Document (Join-Path $Output 'task-export/tasks.md') -Output (Join-Path $Output 'direct-pdf')
     Run-Installer $installer "/S /D=$install" 'same-version-reinstall'
     Check-Installed 'same-version-reinstall-inspection'
     Assert-Check ((Get-FileHash $insideDocument).Hash -eq $insideHash) 'Reinstall changed a user document'
