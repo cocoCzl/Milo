@@ -76,12 +76,21 @@ try {
  Product-SavePicker $h $file $owner
  Wait-Observed {
   if(-not (Test-Path $file)){return $false}
-  try{return [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($file)).TrimEnd().EndsWith('%%EOF')}catch{return $false}
+  try {
+   $bytes=[IO.File]::ReadAllBytes($file)
+   $ascii=[Text.Encoding]::ASCII.GetString($bytes)
+   if(-not $ascii.StartsWith('%PDF-') -or -not $ascii.TrimEnd().EndsWith('%%EOF')){return $false}
+   [IO.File]::WriteAllBytes((Join-Path $output 'captured-preview.pdf'),$bytes)
+   return $true
+  }catch{return $false}
  } 'browser Save as PDF file'
+ Get-ChildItem -Force $output -Filter '*.pdf' | Select-Object FullName,Length,Attributes,@{n='hash';e={(Get-FileHash -LiteralPath $_.FullName).Hash}} | ConvertTo-Json | Set-Content "$output/before-close.json"
 } finally {
  if(-not $p.HasExited){
   Product-Snapshot $p.MainWindowHandle "$output/choices"
   Product-DesktopSnapshot "$output/choices"
   [void]$p.CloseMainWindow()
+  [void]$p.WaitForExit(10000)
+  Get-ChildItem -Force $output -Filter '*.pdf' | Select-Object FullName,Length,Attributes,@{n='hash';e={(Get-FileHash -LiteralPath $_.FullName).Hash}} | ConvertTo-Json | Set-Content "$output/after-close.json"
  }
 }
