@@ -29,6 +29,19 @@ function Pdf-Record([string] $Action,$Data) {
  Add-Content "$Output/stages.jsonl" $line -Encoding utf8
  Write-Host $line
 }
+function Pdf-MenuIdentity {
+ $bar=[MiloProductUi]::GetMenu($h)
+ $sub=[MiloProductUi]::GetSubMenu($bar,0)
+ $entries=@(for($i=0;$i -lt [MiloProductUi]::GetMenuItemCount($sub);$i++){
+  $name=[Text.StringBuilder]::new(256)
+  [void][MiloProductUi]::GetMenuString($sub,$i,$name,256,0x400)
+  @{name=$name.ToString().Split("`t")[0].Replace('&','');id=[MiloProductUi]::GetMenuItemID($sub,$i)}
+ })
+ Pdf-Record 'main-menu' @{hwnd=$h.ToInt64();menu=$bar.ToInt64();submenu=$sub.ToInt64();items=$entries}
+ $quit=@($entries | Where-Object {$_.name -eq 'Quit Milo'})
+ Assert-Check ($quit.Count -eq 1 -and $quit[0].id -ne [uint32]::MaxValue) 'Main Quit command missing'
+ return "$bar/$sub/$($quit[0].id)"
+}
 function Pdf-Launch([string] $InputFile) {
  $start=[Diagnostics.ProcessStartInfo]::new($Executable)
  $start.UseShellExecute=$false
@@ -42,6 +55,7 @@ function Pdf-Launch([string] $InputFile) {
  } "opened $tabName"
  Assert-Check ($p.MainModule.FileName -eq [IO.Path]::GetFullPath($Executable)) 'Unexpected executable'
  Pdf-Record 'launch' @{pid=$p.Id;input=$InputFile;sha256=(Get-FileHash -LiteralPath $InputFile).Hash}
+ $script:initialMenu=Pdf-MenuIdentity
 }
 function Pdf-Quit {
  Product-Menu $h 0 'Quit Milo'
@@ -70,6 +84,7 @@ function Pdf-Clean {
  $left=@(Get-ChildItem -LiteralPath $cache,$Output -Filter '.milo-pdf-*' -Force -File)
  Pdf-Record 'remaining-temporary-files' @($left | ForEach-Object {$_.FullName})
  Assert-Check ($left.Count -eq 0) 'PDF staging files remain'
+ Assert-Check ((Pdf-MenuIdentity) -eq $script:initialMenu) 'Export changed the main native menu'
 }
 function Pdf-Written([string] $Destination,[string] $Before='') {
  Wait-Observed {

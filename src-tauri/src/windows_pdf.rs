@@ -190,6 +190,9 @@ fn render(main: &WebviewWindow, html: String) -> Result<Vec<u8>, String> {
         "document-pdf",
         WebviewUrl::External(url.clone()),
     )
+    // Tauri otherwise attaches the app's shared HMENU. DestroyWindow can
+    // invalidate that menu for the main window, including its Quit command.
+    .menu(tauri::menu::Menu::new(main).map_err(|e| e.to_string())?)
     .visible(false)
     .title("Milo — PDF export")
     .focused(false)
@@ -246,7 +249,10 @@ fn render(main: &WebviewWindow, html: String) -> Result<Vec<u8>, String> {
             .recv_timeout(Duration::from_secs(120))
             .map_err(|_| "WebView2 did not complete PDF export.")?
     })();
+    // Detach the private menu from Tauri's menu stash even on render failure.
+    let detached = view.remove_menu();
     view.destroy().map_err(|e| e.to_string())?;
+    detached.map_err(|e| e.to_string())?;
     snapshot.close().map_err(|e| e.to_string())?;
     result
 }
