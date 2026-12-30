@@ -131,17 +131,12 @@ it.each(['html', 'pdf', 'pdfFile'] as const)(
     snapshot.title = 'After'
     confirm(true)
     await pending
-    const output = vi
-      .mocked(invoke)
-      .mock.calls.find(
-        ([name]) =>
-          name ===
-          {
-            html: 'write_document_export',
-            pdf: 'print_document_export',
-            pdfFile: 'export_document_pdf',
-          }[format],
-      )!
+    const command = {
+      html: 'write_document_export',
+      pdf: 'print_document_export',
+      pdfFile: 'export_document_pdf',
+    }[format]
+    const output = vi.mocked(invoke).mock.calls.find(([name]) => name === command)!
     const html = (output[1] as { html: string }).html
     const doc = new DOMParser().parseFromString(html, 'text/html')
     expect(doc.title).toBe('Before')
