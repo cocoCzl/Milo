@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory)][string] $Package,
-    [Parameter(Mandatory)][string] $Output
+    [Parameter(Mandatory)][string] $Output,
+    [switch] $SaveOnly
 )
 . "$PSScriptRoot/windows-package-common.ps1"
 # Installs and edits synthetic HKCU state ONLY on an ephemeral Actions runner.
@@ -13,6 +14,7 @@ $Output = (Resolve-Path $Output).Path
 $Package = (Resolve-Path $Package).Path
 $build = Get-Content "$Package/build-report.json" -Raw | ConvertFrom-Json
 Assert-Check ($build.sourceSha -eq (git rev-parse HEAD).Trim()) 'Package/source SHA mismatch'
+Assert-Check ($build.profile -eq 'release' -and $build.productFeatures -eq '[]') 'Ordinary Release required'
 $installer = Join-Path $Package $build.installer.name
 Assert-Check ((Get-FileHash $installer -Algorithm SHA256).Hash.ToLowerInvariant() -eq $build.installer.sha256) 'Installer hash mismatch'
 $root = Join-Path $env:RUNNER_TEMP ('milo-install-' + [Guid]::NewGuid().ToString('N'))
@@ -116,6 +118,13 @@ try {
     $uninstaller = Read-BinaryInfo "$install/uninstall.exe" "$Output/uninstaller.ico"
     Assert-Check ($uninstaller.signature -eq 'NotSigned') 'Unexpected uninstaller signature'
     $report.uninstaller = $uninstaller
+    $report.saveOnly = $SaveOnly.IsPresent
+    if ($SaveOnly) {
+        # Independent fresh runner. Preserve the full installation gate below,
+        # including its existing save cases, even if this job fails.
+        Assert-Check (-not (Test-Path (Join-Path $env:APPDATA 'io.github.milo.editor'))) 'Expected a clean synthetic profile'
+        & "$PSScriptRoot/test-windows-save-targets.ps1" -Executable (Join-Path $install 'milo.exe') -Output (Join-Path $Output 'save-targets') -IncludeSafety
+    } else {
 
     # Launch the INSTALLED ordinary product. No probe, diagnostics or automation IPC.
     $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $install 'milo.exe'))
@@ -189,6 +198,7 @@ try {
     Run-Installer $installer "/S /D=$install" 'same-version-reinstall'
     Check-Installed 'same-version-reinstall-inspection'
     Assert-Check ((Get-FileHash $insideDocument).Hash -eq $insideHash) 'Reinstall changed a user document'
+    }
     # NSIS _?= must be last and unquoted; execute an evidence copy to allow deletion.
     Copy-Item "$install/uninstall.exe" "$root/uninstall-test.exe"
     Run-Installer "$root/uninstall-test.exe" "/S _?=$install" 'uninstall'

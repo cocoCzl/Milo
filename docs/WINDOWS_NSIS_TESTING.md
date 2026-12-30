@@ -13,7 +13,11 @@ npm ci
 npm run tauri -- build --config src-tauri/tauri.windows.conf.json --target x86_64-pc-windows-msvc --bundles nsis --ci -- --locked --no-default-features
 ```
 
-没有 `--debug`、`instance-test`、`diagnostics` 或 `native-test`；构建脚本额外检查实际 Cargo 产品 fingerprint。安装验收在另一个全新 Windows runner 下载该安装包进行，不启动原生探针。普通双平台 CI 继续独立执行。该 workflow 只有 contents:read，没有发布权限、标签触发或 Release 上传步骤；不调用现有 release workflow。
+没有 `--debug`、`instance-test`、`diagnostics` 或 `native-test`。构建脚本额外检查实际 Cargo 产品 fingerprint。完整验收和保存专项分别在全新的 Windows runner 上自行构建、校验并安装普通 Release。安装器只留在各自的临时 runner 上，公开 Actions 只上传合成验证证据和构建元数据。普通双平台 CI 继续独立执行。该 workflow 只有 contents:read，没有发布权限、标签触发或 Release 上传步骤，不调用现有 release workflow。
+
+两个作业都必须通过，任一失败不会取消另一作业。`full` 保留快捷键、菜单退出、原保存矩阵、导出、重装及卸载验收。`save` 通过 `-SaveOnly` 在安装后直接执行中文界面跨会话取消、明确替换、只读解除与跨标签保护，以及原保存矩阵，成功后验证卸载。仅在一次性 Windows Actions 环境运行，脚本会归档切换合成配置，切勿在日常账户运行。
+
+保存专项证据位于 `windows-x64-save-verification` 的 `milo-nsis-verification/save-targets`。先查 `save-target-native-report.json`，再按用例查看 `events.jsonl`、截图和 `case-result.json`。用例分别记录实际按钮、完整路径、编辑器标记、进程退出及磁盘字节。独立文件系统通知只能证明系统观察到了属性变化，不能证明 Milo 内部回调已完成。检查点之间的瞬时写入和写入进程身份也不能由终值哈希确定。
 
 构建脚本保留源码 SHA、完整命令、CLI/Rust 版本、普通应用/安装器的版本资源、PE 架构、图标、签名状态、字节大小和 SHA-256、实际生成的 NSIS 脚本及许可证。普通 Release 应用必须为 GUI 子系统，避免附带控制台。锁定 Tauri 打包器临时将普通 exe 的唯一 `__TAURI_BUNDLE_TYPE_VAR_UNK` 标记改为 `NSS` 放入安装器，再还原构建目录 exe；因此脚本用 runner 现有 7-Zip 提取真实包内应用，逐字节哈希核对它与普通构建仅有该标记差异，安装后哈希必须等于实际包内应用，不能拿还原后的 exe 哈希误报。NSIS 的安装器引擎本身可为 x86，**安装的应用必须是 AMD64 (0x8664)**；不能仅凭安装器 PE 头推断应用架构。
 

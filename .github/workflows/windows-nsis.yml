@@ -10,7 +10,12 @@ permissions:
 
 jobs:
   build:
-    name: Build ordinary Release NSIS (x64, unsigned)
+    name: Ordinary Release NSIS (x64, unsigned) / ${{ matrix.suite }}
+    # Separate disposable desktops. No installer is uploaded between jobs.
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [full, save]
     runs-on: windows-latest
     steps:
       - run: git config --global core.autocrlf false
@@ -28,14 +33,20 @@ jobs:
         run: ./scripts/build-windows-nsis.ps1 -Output "$env:RUNNER_TEMP/milo-nsis-package"
       # This regression stage keeps installers on the disposable runner only.
       # Publish evidence, never a new publicly downloadable installer.
-      - run: npx playwright install chromium
+      - if: matrix.suite == 'full'
+        run: npx playwright install chromium
       - name: Verify installed ordinary Milo
+        if: matrix.suite == 'full'
         shell: pwsh
         run: ./scripts/test-windows-nsis.ps1 -Package "$env:RUNNER_TEMP/milo-nsis-package" -Output "$env:RUNNER_TEMP/milo-nsis-verification"
+      - name: Verify installed save safety independently
+        if: matrix.suite == 'save'
+        shell: pwsh
+        run: ./scripts/test-windows-nsis.ps1 -Package "$env:RUNNER_TEMP/milo-nsis-package" -Output "$env:RUNNER_TEMP/milo-nsis-verification" -SaveOnly
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: windows-x64-nsis-verification
+          name: ${{ matrix.suite == 'full' && 'windows-x64-nsis-verification' || 'windows-x64-save-verification' }}
           path: |
             ${{ runner.temp }}/milo-nsis-verification
             ${{ runner.temp }}/milo-nsis-package/*.json
