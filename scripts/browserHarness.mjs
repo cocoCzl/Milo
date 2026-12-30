@@ -315,7 +315,10 @@ async function open({
             cmd === 'update_native_menu'
           )
             return null
-          if (cmd === 'plugin:fs|watch') return ++id
+          if (cmd === 'plugin:fs|watch') {
+            test.onWatch?.(args)
+            return ++id
+          }
           if (cmd === 'pending_markdown_open_requests') return [...openRequests]
           if (cmd === 'acknowledge_markdown_open_request') {
             const index = openRequests.findIndex((request) => request.id === args.id)

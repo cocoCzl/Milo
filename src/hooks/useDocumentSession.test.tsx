@@ -2949,6 +2949,128 @@ describe('useDocumentSession', () => {
     expect(draftMocks.queueDraft).not.toHaveBeenCalledWith(before.recoveryId, null)
   })
 
+  it.each(['Windows', 'macOS'])(
+    'keeps same-named files distinct after two cancelled replacements across %s sessions',
+    async (platform) => {
+      const windows = platform === 'Windows'
+      mocks.usesMacOSSafeSaveV2.mockReturnValue(!windows)
+      mocks.usesWindowsSaveGuard.mockReturnValue(windows)
+      const writer = windows ? mocks.writeMarkdownFile : mocks.writeMarkdownFileSafely
+      const [a, b, nextA, nextB] = ['first/A', 'first/B', 'second/A', 'second/B'].map((name) =>
+        windows
+          ? '\\\\?\\C:\\合成\\' + name.replace('/', '\\') + '.md'
+          : '/tmp/合成/' + name + '.md',
+      )
+      const files = new Map([
+        [a, 'first A'],
+        [b, 'first B'],
+        [nextA, 'second A'],
+        [nextB, 'second B'],
+      ])
+      const read = (path: string) => ({
+        path,
+        markdown: files.get(path)!,
+        hasBom: false,
+        lineEnding: 'lf',
+      })
+      mocks.readMarkdownFile.mockImplementation(async (path) => read(path))
+      mocks.inspectMarkdownSaveTarget.mockImplementation(async (path) => ({
+        path,
+        expectedDisk: read(path),
+      }))
+      mocks.confirmMarkdownReplacement.mockResolvedValue(false)
+      writer.mockImplementation(async (file) => {
+        files.set(file.path, file.markdown)
+        return file
+      })
+      const first = renderHook(() => useDocumentSession())
+      await act(async () => first.result.current.openNativeDocumentAtPath(a))
+      mocks.pickMarkdownSavePath.mockResolvedValueOnce(b)
+      await act(async () => expect(await first.result.current.saveAsDocument()).toBe(false))
+      const startup = {
+        activeDocumentPath: first.result.current.document.path,
+        openDocumentPaths: first.result.current.tabs.map((tab) => tab.document.path!),
+      }
+      expect(startup).toEqual({ activeDocumentPath: a, openDocumentPaths: [a] })
+      const quit = vi.fn(async () => undefined)
+      await act(async () => {
+        first.result.current.requestCloseAll(quit)
+      })
+      expect(quit).toHaveBeenCalledOnce()
+      first.unmount()
+      const second = renderHook(() => useDocumentSession())
+      await act(async () => second.result.current.restoreStartupSession(startup))
+      expect(second.result.current.document).toMatchObject({ path: a, markdown: 'first A' })
+      await act(async () => second.result.current.openNativeDocumentAtPath(nextA))
+      mocks.pickMarkdownSavePath.mockResolvedValueOnce(nextB)
+      await act(async () => expect(await second.result.current.saveAsDocument()).toBe(false))
+      expect(mocks.confirmMarkdownReplacement.mock.calls).toEqual([[b], [nextB]])
+      expect(writer).not.toHaveBeenCalled()
+      expect(second.result.current.document).toMatchObject({ path: nextA, markdown: 'second A' })
+      vi.useFakeTimers()
+      act(() => updateActive(second, 'second A AUTO-1B'))
+      act(() => second.result.current.selectTab(second.result.current.tabs[0].id))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2000)
+      })
+      expect(writer).toHaveBeenCalledOnce()
+      expect(writer.mock.calls[0][0].path).toBe(nextA)
+      expect([...files.values()]).toEqual(['first A', 'first B', 'second A AUTO-1B', 'second B'])
+    },
+  )
+
+  it('preserves a failed dirty revision across unchanged watcher reads, unlock and tab changes', async () => {
+    mocks.usesWindowsSaveGuard.mockReturnValue(true)
+    const session = await openSavedDocument()
+    const dirtyId = session.result.current.activeTabId!
+    const watchB = notifyChange!
+    const local = fileOnDisk + 'DIRTY-2'
+    const failure = 'Could not replace Markdown file safely: Access denied (os error 5)'
+    mocks.writeMarkdownFile.mockRejectedValueOnce(new Error(failure))
+    vi.useFakeTimers()
+    act(() => updateActive(session, local))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000)
+    })
+    const before = session.result.current.document
+    expect(before).toMatchObject({ path, markdown: local, isDirty: true })
+    expect(session.result.current.saveError).toBe(failure)
+    // Writes would now succeed. Deliver the unchanged disk version, including
+    // a second read completing after the active tab has changed.
+    await act(async () => {
+      watchB()
+    })
+    expect(session.result.current.document).toEqual(before)
+    const other = '/tmp/other.md'
+    mocks.recoverAndReadMarkdownFile.mockResolvedValueOnce({
+      path: other,
+      markdown: 'other',
+      hasBom: false,
+      lineEnding: 'lf',
+    })
+    await act(async () => session.result.current.openNativeDocumentAtPath(other))
+    await act(async () => {
+      watchB()
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000)
+    })
+    mocks.pickMarkdownSavePath.mockResolvedValueOnce(path)
+    mocks.inspectMarkdownSaveTarget.mockResolvedValueOnce({
+      path,
+      expectedDisk: await mocks.readMarkdownFile(path),
+    })
+    await act(async () => expect(await session.result.current.saveAsDocument()).toBe(false))
+    expect(session.result.current.saveError).toContain('another tab')
+    expect(mocks.confirmMarkdownReplacement).not.toHaveBeenCalled()
+    act(() => session.result.current.selectTab(dirtyId))
+    expect(session.result.current.document).toEqual(before)
+    expect(session.result.current.saveError).toBe(failure)
+    expect(session.result.current.externalChange).toBeNull()
+    expect(mocks.writeMarkdownFile).toHaveBeenCalledOnce()
+    expect(fileOnDisk).toBe('# Before\n')
+  })
+
   it('refuses Save As into another open dirty tab, including a canonical path alias', async () => {
     const session = await openSavedDocument()
     const first = session.result.current.activeTabId!
