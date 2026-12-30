@@ -1,7 +1,8 @@
 param(
  [Parameter(Mandatory)][string] $Executable,
  [Parameter(Mandatory)][string] $Output,
- [Parameter(Mandatory)][ValidateSet('names','replace','cancel','cancel-edit','changed','reload','copy','overwrite','open-target')][string] $Scenario
+ [Parameter(Mandatory)][ValidateSet('names','replace','cancel','cancel-edit','changed','reload','copy','overwrite','open-target',
+ 'sessions-edit','sessions-source','control-edit','unlock-edit','unlock-source')][string] $Scenario
 )
 . "$PSScriptRoot/windows-product-ui.ps1"
 Assert-Check ($IsWindows -and $env:GITHUB_ACTIONS -eq 'true') 'Disposable Windows runner only'
@@ -12,6 +13,7 @@ $Output=(Resolve-Path $Output).Path
 $checks=[Collections.Generic.List[object]]::new()
 $report=[ordered]@{scenario=$Scenario;sourceSha=(git rev-parse HEAD).Trim();executable=$Executable;sha256=(Get-FileHash -LiteralPath $Executable).Hash;passed=$false;checks=$checks;scope='installed ordinary Release; real OS menus/input, native dialogs and filesystem; no product probes or debugging ports; Unicode injection is not IME acceptance'}
 $p=$null;$h=[IntPtr]::Zero;$phase='prepare';$clock=[Diagnostics.Stopwatch]::StartNew();$dialog=[IntPtr]::Zero
+$safety=$Scenario -match '^(sessions|control|unlock)-'
 function Event([string] $Name,$Data=$null) {
  [ordered]@{atUtc=[DateTime]::UtcNow.ToString('o');elapsedMs=$clock.ElapsedMilliseconds;phase=$script:phase;event=$Name;data=$Data} | ConvertTo-Json -Depth 12 -Compress | Add-Content "$Output/events.jsonl" -Encoding utf8
 }
@@ -61,8 +63,9 @@ function Start-Product([string] $Document='') {
  $script:p=[Diagnostics.Process]::Start($start)
  Wait-State {$script:p.Refresh();-not $script:p.HasExited -and $script:p.MainWindowHandle -ne [IntPtr]::Zero} 'main-window' 45
  $script:h=$script:p.MainWindowHandle
- Wait-State {$null -ne (Product-Button $script:h 'New document')} 'frontend-ready' 45
- if($Document){
+ $newLabel=if($safety){'新建文档'}else{'New document'}
+ Wait-State {$null -ne (Product-Button $script:h $newLabel)} 'frontend-ready' 45
+ if($Document -and -not $safety){
   $name=[IO.Path]::GetFileName($Document)
   Wait-State {@(Product-Elements $script:h | Where-Object {$_.Current.ControlType -eq [Windows.Automation.ControlType]::TabItem -and $_.Current.Name -eq $name}).Count -eq 1} 'requested-tab'
   Product-Click $script:h 'Source'
@@ -95,21 +98,32 @@ function Ready-AfterDialog([string] $Label) {
  Event 'dialog-dismissed-workspace' @{native=State;workspace=Workspace;sourceReadOnly=$readOnly}
  Evidence "$Label-restored"
 }
-function Replace-Choice([string] $Target,[switch] $Cancel,[string] $ExternalText='') {
+function Replace-Choice([string] $Target,[switch] $Cancel,[string] $ExternalText='',[string] $Stage='version') {
+ $accept=if($safety){'替换此版本'}else{'Replace this version'}
+ $reject=if($safety){'取消'}else{'Cancel'}
+ $buttonName=if($Cancel){$reject}else{$accept}
  $choice=@{handle=[IntPtr]::Zero}
  Wait-State {
   $top=[MiloProductUi]::GetForegroundWindow()
-  if([MiloProductUi]::IsProductPicker($top,$script:h) -and $null -ne (Product-NativeButton $top 'Replace this version')){$choice.handle=$top;return $true}
+  if([MiloProductUi]::IsProductPicker($top,$script:h) -and $null -ne (Product-NativeButton $top $accept)){$choice.handle=$top;return $true}
   return $false
  } 'version-confirmation-visible'
  $script:dialog=$choice.handle
  $text=(Product-Elements $script:dialog | ForEach-Object {$_.Current.Name}) -join "`n"
- Assert-Check ($text.Contains([IO.Path]::GetFileName($Target))) 'Confirmation named another target'
- Product-Snapshot $script:dialog "$Output/version-confirmation"
- Event 'version-confirmation' @{target=$Target;message=$text;native=State}
+ Product-Snapshot $script:dialog "$Output/$Stage-confirmation"
+ Event 'version-confirmation' @{target=$Target;message=$text;native=State;tabs=Tabs}
+ if($safety){
+  $beforeChoice=@(Read-SafetyFiles)
+  Event 'disk-before-choice' $beforeChoice
+  Assert-Check (@($beforeChoice | Where-Object {-not $_.matches}).Count -eq 0) 'Disk changed before replacement choice'
+ }
+ # The Rust reader canonicalizes these local drive paths with the extended prefix.
+ $lines=$text -split '\r?\n'
+ Assert-Check ($lines -ccontains $Target -or $lines -ccontains ('\\?\'+$Target)) 'Confirmation full path does not match the intended target'
  if($ExternalText){External-Write $Target $ExternalText}
- Product-NativeClick $script:dialog $(if($Cancel){'Cancel'}else{'Replace this version'}) "$Output/version-choice-click.jsonl"
- Ready-AfterDialog $(if($Cancel){'cancel'}else{'replace'})
+ Product-NativeClick $script:dialog $buttonName "$Output/$Stage-choice-click.jsonl"
+ Event 'clicked-version-choice' @{button=$buttonName;target=$Target;native=State}
+ Ready-AfterDialog "$Stage-$(if($Cancel){'cancel'}else{'replace'})"
 }
 function External-Write([string] $Path,[string] $Text) {
  $start=[Diagnostics.ProcessStartInfo]::new('pwsh');$start.UseShellExecute=$false
@@ -123,9 +137,9 @@ function External-Write([string] $Path,[string] $Text) {
  Copy-Item -LiteralPath $Path -Destination "$Output/external-written-version.md"
 }
 function Quit-Once([switch] $Discard) {
- $script:phase='quit-before-dispatch';Evidence 'before-quit';Event 'quit-before-dispatch' @{native=State;workspace=Workspace}
+ $script:phase='quit-before-dispatch';Evidence "before-quit-$($script:p.Id)";Event 'quit-before-dispatch' @{native=State;workspace=Workspace}
  Assert-Check ([MiloProductUi]::IsWindowEnabled($script:h)) 'Do not send Quit to disabled main window'
- Product-Menu $script:h 0 'Quit Milo'
+ Product-Menu $script:h 0 $(if($safety){'退出 Milo'}else{'Quit Milo'})
  Event 'one-quit-command-posted' (State)
  if($Discard){
   Wait-State {$null -ne (Product-Button $script:h 'Discard changes')} 'actual-unsaved-quit-confirmation'
@@ -138,7 +152,7 @@ function Quit-Once([switch] $Discard) {
  $report.quitVerified=$true
 }
 function SaveAs([string] $Target) {
- Product-Menu $script:h 1 'Save As…'
+ Product-Menu $script:h 1 $(if($safety){'另存为…'}else{'Save As…'})
  Product-SavePicker $script:h $Target -ConfirmOverwrite
 }
 try {
@@ -146,6 +160,10 @@ try {
  # Archive (never delete) the preceding test session while no Milo is running.
  $profile=Join-Path $env:APPDATA 'io.github.milo.editor'
  if(Test-Path -LiteralPath $profile){Move-Item -LiteralPath $profile -Destination "$Output/prior-synthetic-profile";Event 'prior-synthetic-profile-archived'}
+ if($safety) {
+  . "$PSScriptRoot/windows-save-safety.ps1"
+  Invoke-SaveSafety
+ } else {
  $source=Join-Path $Output 'source A.md';$target=Join-Path $Output 'target B.md'
  $original='SOURCE_A_BYTES';$targetOriginal='TARGET_B_BYTES'
  [IO.File]::WriteAllText($source,$original);[IO.File]::WriteAllText($target,$targetOriginal)
@@ -318,9 +336,10 @@ try {
   Assert-Check ($p.ExitCode -eq 0) 'Open target case quit failed'
   $report.quitVerified=$true
  }
+ }
  $report.passed=$true;Event 'case-passed'
 } catch {
- $report.error=$_.Exception.ToString();$report.failedPhase=$script:phase
+ $report.error=$_.Exception.ToString();$report.failedPhase=$script:phase;$report.stack=$_.ScriptStackTrace
  Event 'case-failed' $report.error;Evidence 'failure-before-cleanup'
 } finally {
  if($p -and -not $p.HasExited){$report.forcedFailureCleanup=$true;Event 'forced-failure-cleanup' @{pid=$p.Id};$p.Kill($true);[void]$p.WaitForExit(10000)}

@@ -162,7 +162,7 @@ function Product-Foreground([IntPtr] $Handle) {
  Wait-Observed { [MiloProductUi]::GetForegroundWindow() -eq $Handle } 'ordinary product foreground'
 }
 function Product-Source([IntPtr] $Handle) {
- return @(Product-Elements $Handle | Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::Edit -and $_.Current.Name -like '*Markdown source*' }) | Select-Object -First 1
+ return @(Product-Elements $Handle | Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::Edit -and $_.Current.Name -match 'Markdown (source|源码)' }) | Select-Object -First 1
 }
 function Product-Value($Element) {
  if ($null -eq $Element) { return $null }
@@ -420,6 +420,7 @@ function Product-SavePicker([IntPtr] $Main,[string] $Path,[uint32] $PrintHostPid
    Product-Snapshot $overwrite.dialog "$Path.native-overwrite"
    Assert-Check ([MiloProductUi]::ControlText([IntPtr]::new((Product-NativeButton $overwrite.dialog 'Yes').Handle)) -eq '&Yes') 'Native overwrite mnemonic changed'
    Assert-Check ([MiloProductUi]::Chord(@(0x12,0x59)) -eq 4) 'Native overwrite Yes mnemonic failed'
+   [ordered]@{atUtc=[DateTime]::UtcNow.ToString('o');button='Yes';dialog=$overwrite.dialog.ToInt64();path=$Path} | ConvertTo-Json -Compress | Add-Content "$Path.dialog-transitions.jsonl"
   }
  }
  Wait-Observed {-not [MiloProductUi]::IsWindowVisible($dialog)} 'native Save dialog dismissed'
