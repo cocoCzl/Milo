@@ -144,7 +144,9 @@ try {
  $picker=[MiloProductUi]::GetForegroundWindow()
  Product-PasteFilename $picker $cancelPath
  Product-Snapshot $picker "$Output/cancel-picker"
- Assert-Check ([MiloProductUi]::Chord(@(0x1b)) -eq 2) 'Picker Escape failed'
+ # IFileDialog can suggest the adjacent filename-input evidence log. Escape
+ # dismisses that dropdown alone. Target the actual dialog button once.
+ Product-NativeClick $picker 'Cancel' "$Output/clicks.jsonl"
  Wait-Observed {-not [MiloProductUi]::IsWindowVisible($picker)} 'native Save cancelled'
  Pdf-Text 'Export cancelled.'
  Assert-Check (-not (Test-Path -LiteralPath $cancelPath)) 'File created after cancel'
