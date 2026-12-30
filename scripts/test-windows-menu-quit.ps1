@@ -1,10 +1,11 @@
-param([Parameter(Mandatory)][string] $Executable,[Parameter(Mandatory)][string] $Output,[switch] $Baseline)
+param([Parameter(Mandatory)][string] $Executable,[Parameter(Mandatory)][string] $Output,[switch] $Baseline,[switch] $AppendControl)
 . "$PSScriptRoot/windows-product-ui.ps1"
+. "$PSScriptRoot/windows-quit-input.ps1"
 Assert-Check ($IsWindows -and $env:GITHUB_ACTIONS -eq 'true') 'Only disposable Windows runner'
 New-Item -ItemType Directory -Force $Output | Out-Null
 $Output=(Resolve-Path $Output).Path
 $checks=[Collections.Generic.List[object]]::new()
-$report=[ordered]@{baseline=$Baseline.IsPresent;executable=$Executable;checks=$checks;passed=$false;scope='installed ordinary Release; OS menu WM_COMMAND, Unicode SendInput and UIAutomation; not IME acceptance'}
+$report=[ordered]@{baseline=$Baseline.IsPresent;appendControl=$AppendControl.IsPresent;executable=$Executable;checks=$checks;passed=$false;scope='installed ordinary Release; OS menu WM_COMMAND, Unicode SendInput and UIAutomation; not IME acceptance'}
 $p=$null
 try {
  $cleanPath=Join-Path $Output 'clean.md'
@@ -18,7 +19,13 @@ try {
  Product-Menu $h 1 'New Document'
  Product-Click $h 'Source'
  $draft="# W-01 native menu quit`n`nUNSAVED_中文_001"
- Product-Type $h $draft
+ if($Baseline){
+  Product-Type $h $draft
+ } else {
+  $seed=if($AppendControl){"# W-01 native menu quit"}else{'REPLACE_CONTROL'}
+  Product-Type $h $seed
+  Test-QuitInput 'ordinary' $seed $draft -Append:$AppendControl
+ }
  Product-Snapshot $h "$Output/dirty-before-quit"
  $checks.Add(@{stage='dirty-source-before-quit';source=(Product-Value (Product-Source $h));pid=$p.Id;visible=[MiloProductUi]::IsWindowVisible($h)})
  Product-Menu $h 0 'Quit Milo'
@@ -30,9 +37,18 @@ try {
   Wait-Observed {$null -ne (Product-Button $h 'Keep editing')} 'unsaved close confirmation'
   Assert-Check (-not $p.HasExited -and [MiloProductUi]::IsWindowVisible($h)) 'Quit terminated or hid dirty app'
   Product-Snapshot $h "$Output/dirty-quit-confirmation"
-  Product-Click $h 'Keep editing'
-  Product-Type $h ($draft+"`nAFTER_CANCEL")
-  $checks.Add(@{stage='cancel';resident=$true;editableFullSource=(Product-Value (Product-Source $h))})
+  $after=$draft+"`nAFTER_CANCEL"
+  Test-QuitInput 'cancel' $draft $after -Append:$AppendControl -Cancel
+  Product-Menu $h 0 'Quit Milo'
+  Test-QuitInput 'repeat-cancel' $after ($after+"`nAFTER_SECOND_CANCEL") -Append:$AppendControl -Cancel
+  if($AppendControl){
+   Product-Menu $h 0 'Quit Milo'
+   Product-Click $h 'Discard changes'
+   Wait-Observed {$p.HasExited} 'explicit discard exits append control'
+   Assert-Check ($p.ExitCode -eq 0) 'Append control quit failed'
+   $report.passed=$true
+   return
+  }
   # A clean named tab plus two independently dirty drafts. Discarding one
   # must not approve exit for the remaining draft; cancellation stays editable.
   Product-Menu $h 1 'New Document'
@@ -43,8 +59,7 @@ try {
   Product-Click $h 'Discard changes'
   Wait-Observed {@(Product-Elements $h | Where-Object {$_.Current.Name -like '*1 document remaining*'}).Count -gt 0} 'remaining dirty document still protected'
   Assert-Check (-not $p.HasExited) 'First discard bypassed remaining dirty tab'
-  Product-Click $h 'Keep editing'
-  Product-Type $h 'REMAINING_EDIT_AFTER_CANCEL'
+  Test-QuitInput 'remaining' 'SECOND_DIRTY_002' 'REMAINING_EDIT_AFTER_CANCEL' -Cancel
   Product-Menu $h 0 'Quit Milo'
   Product-Click $h 'Discard changes'
   Wait-Observed {$p.HasExited} 'explicit final discard exits'
@@ -97,10 +112,7 @@ try {
    Assert-Check (-not $p.HasExited -and [MiloProductUi]::IsWindowVisible($h)) 'Save failure lost live window'
    Assert-Check ([IO.File]::ReadAllText($failurePath) -ceq 'ORIGINAL_BYTES') 'Save failure changed original'
    Product-Snapshot $h "$Output/save-failure-confirmation"
-   Product-Click $h 'Keep editing'
-   Wait-Observed { (Product-Value (Product-Source $h)) -ceq 'UNSAVED_AFTER_WRITE_FAILURE' } 'cancelled failure returns exact unsaved Source text'
-   Product-Snapshot $h "$Output/save-failure-cancelled"
-   Product-Type $h 'EDITABLE_AFTER_FAILED_QUIT'
+   Test-QuitInput 'failed-save-cancel' 'UNSAVED_AFTER_WRITE_FAILURE' 'EDITABLE_AFTER_FAILED_QUIT' -Cancel -TabName '只读退出失败.md'
    $checks.Add(@{stage='save-failure';originalIntact=$true;windowVisible=$true;cancelledAndEditable=$true;source=(Product-Value (Product-Source $h))})
    Product-Menu $h 0 'Quit Milo'
    Product-Click $h 'Discard changes'
@@ -110,7 +122,8 @@ try {
  }
  $report.passed=$true
 } catch {
- $report.error=$_.Exception.ToString()
+ $report.error=$_.Exception.ToString();$report.stack=$_.ScriptStackTrace
+ try {Product-DesktopSnapshot "$Output/failure";Quit-Event 'failure' (Read-QuitSource)}catch{$report.observationError=$_.Exception.Message}
  # Preserve actual startup/recent paths if a native picker outcome differs
  # from its visible filename. These profiles exist only on a fresh runner.
  try {
@@ -123,7 +136,7 @@ try {
  throw
 }
 finally {
- if($p -and -not $p.HasExited) {try{Product-Snapshot $p.MainWindowHandle "$Output/failure"}catch{};$p.Kill($true);$report.forcedFailureCleanup=$true}
+ if($p -and -not $p.HasExited) {try{Product-Snapshot $p.MainWindowHandle "$Output/failure"}catch{};$p.Kill($true);[void]$p.WaitForExit(10000);$report.forcedFailureCleanup=$true}
  $report | ConvertTo-Json -Depth 8 | Set-Content "$Output/menu-quit-report.json" -Encoding utf8
  Write-Host ($report | ConvertTo-Json -Depth 8)
 }
