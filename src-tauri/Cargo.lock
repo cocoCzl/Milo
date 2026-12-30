@@ -2111,6 +2111,9 @@ dependencies = [
  "tauri-plugin-fs",
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
+ "tempfile",
+ "webview2-com",
+ "windows",
  "windows-sys 0.60.2",
 ]
 

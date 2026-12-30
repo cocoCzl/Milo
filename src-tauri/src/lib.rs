@@ -22,6 +22,8 @@ mod save_test_support;
 mod settings;
 #[cfg(target_os = "windows")]
 mod windows_instance;
+#[cfg(windows)]
+mod windows_pdf;
 
 use tauri::{Emitter, Manager};
 
@@ -253,6 +255,8 @@ pub fn run() {
             document_export::read_document_export_image,
             document_export::write_document_export,
             document_export::print_document_export,
+            #[cfg(windows)]
+            windows_pdf::export_document_pdf,
             settings::load_application_settings,
             settings::save_application_settings,
             initial_launch_markdown_file
