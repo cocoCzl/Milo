@@ -192,9 +192,30 @@ try {
     Wait-Observed { $process.HasExited } 'normal native-menu quit via product frontend' 45
     $observations.Add([ordered]@{ stage = 'normal-menu-quit'; label = $quitLabel; exitCode = $process.ExitCode })
     Assert-Check ($process.ExitCode -eq 0) 'Installed product exited with error'
-    & "$PSScriptRoot/test-windows-menu-quit.ps1" -Executable (Join-Path $install 'milo.exe') -Output (Join-Path $Output 'menu-quit')
-    & "$PSScriptRoot/test-windows-save-targets.ps1" -Executable (Join-Path $install 'milo.exe') -Output (Join-Path $Output 'save-targets')
+    # Keep independent failure evidence for both input paths. A failed
+    # comparison remains fatal, even if every later installation check passes.
+    $report.quitFailures = @()
+    foreach ($suite in @('menu-quit', 'menu-quit-append')) {
+        $append = $suite -eq 'menu-quit-append'
+        $caseOutput = Join-Path $Output $suite
+        try {
+            & "$PSScriptRoot/test-windows-menu-quit.ps1" -Executable (Join-Path $install 'milo.exe') -Output $caseOutput -AppendControl:$append
+            $quit = Get-Content "$caseOutput/menu-quit-report.json" -Raw | ConvertFrom-Json
+            Assert-Check ($quit.passed -and $quit.appendControl -eq $append) "$suite did not complete"
+        } catch {
+            $report.quitFailures += @{ suite = $suite; error = $_.Exception.Message; stack = $_.ScriptStackTrace }
+        }
+        Assert-Check (@(Get-Process milo -ErrorAction SilentlyContinue).Count -eq 0) "$suite still running"
+        # Only the disposable runner's synthetic profile. Never recover an
+        # earlier failed comparison's draft into the other control.
+        $syntheticProfile = Join-Path $env:APPDATA 'io.github.milo.editor'
+        if (Test-Path -LiteralPath $syntheticProfile) {
+            Move-Item -LiteralPath $syntheticProfile -Destination "$caseOutput/synthetic-profile"
+        }
+    }
+    & "$PSScriptRoot/test-windows-save-targets.ps1" -Executable (Join-Path $install 'milo.exe') -Output (Join-Path $Output 'save-targets') -IncludeSafety
     & "$PSScriptRoot/test-windows-task-export.ps1" -Executable (Join-Path $install 'milo.exe') -Output (Join-Path $Output 'task-export')
+    & "$PSScriptRoot/test-windows-system-print.ps1" -Executable (Join-Path $install 'milo.exe') -Document (Join-Path $Output 'task-export/tasks.md') -Output (Join-Path $Output 'system-print')
     Run-Installer $installer "/S /D=$install" 'same-version-reinstall'
     Check-Installed 'same-version-reinstall-inspection'
     Assert-Check ((Get-FileHash $insideDocument).Hash -eq $insideHash) 'Reinstall changed a user document'
@@ -212,6 +233,9 @@ try {
     Check-ProtectedState
     Assert-Check ((Get-FileHash $insideDocument).Hash -eq $insideHash) 'Uninstall removed/changed a user document'
     $observations.Add([ordered]@{ stage = 'uninstall-inspection'; appAndUninstallerRemoved = $true; uninstallRegistrationRemoved = $true; associationCandidateRemoved = $true; previousDefaultsPreserved = $true; syntheticDocumentsIntact = $true })
+    if (-not $SaveOnly) {
+        Assert-Check ($report.quitFailures.Count -eq 0) "W-01 failed: $(($report.quitFailures | ForEach-Object { $_.suite }) -join ', ')"
+    }
     $report.passed = $true
 } catch {
     $report.error = $_.Exception.ToString()
