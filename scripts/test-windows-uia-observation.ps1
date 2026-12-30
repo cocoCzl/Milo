@@ -3,6 +3,13 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $env:GITHUB_ACTIONS='true'
+# Reproduce a host that has already resolved the real UIA types. A fake
+# System.Windows.Automation.AutomationElement can otherwise lose type lookup
+# to the desktop provider and send synthetic HWND 10 to the actual desktop.
+if($IsWindows){
+ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+ Write-Output "Desktop provider loaded: $([Windows.Automation.AutomationElement].Assembly.FullName)"
+}
 Add-Type @'
 using System;
 public static class FilenameFixture {
@@ -16,8 +23,10 @@ public static class MiloProductUi {
  public static void SelectEditText(IntPtr h){FilenameFixture.Selects++;}
  public static void PasteEditClipboard(IntPtr h){FilenameFixture.Pastes++;}
 }
-namespace System.Windows.Automation {
- public class ElementNotAvailableException:Exception {public ElementNotAvailableException():base("retired fixture element"){} }
+namespace MiloFilenameFixture {
+ public class ElementNotAvailableException:Exception {
+  public ElementNotAvailableException():base("retired fixture element"){HResult=unchecked((int)0x80040201);} // UIA_E_ELEMENTNOTAVAILABLE
+ }
  public enum TreeScope {Descendants}
  public class PropertyCondition {
   public PropertyCondition(object property,string value){if(value!="FileNameControlHost")throw new InvalidOperationException("Wrong filename selector");}
@@ -41,14 +50,19 @@ namespace System.Windows.Automation {
 }
 '@
 
-# Extract actual tool functions without loading the real native driver/UIA.
+# Bind only the provider types in the extracted snapshot to this fixture.
+# Keep the production exception filter, wait predicates and input counts.
 $tokens=$null;$errors=$null
 $tree=[Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'windows-product-ui.ps1'),[ref]$tokens,[ref]$errors)
 if($errors.Count){throw $errors}
 foreach($name in @('Product-IsUnavailableUiaElement','Product-FilenameHostSnapshot','Product-CurrentFilenameObservation','Product-PasteFilename')) {
  $definition=@($tree.FindAll({param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst]},$true) | Where-Object {$_.Name -eq $name})
  if($definition.Count -ne 1){throw "Missing actual tool function: $name"}
- . ([scriptblock]::Create($definition[0].Extent.Text))
+ $body=$definition[0].Extent.Text
+ if($name -eq 'Product-FilenameHostSnapshot'){
+  $body=$body.Replace('[Windows.Automation.', '[MiloFilenameFixture.')
+ }
+ . ([scriptblock]::Create($body))
 }
 function Assert-Check([bool] $Condition,[string] $Message){if(-not $Condition){throw $Message}}
 function Wait-Observed([scriptblock] $Check,[string] $Label) {
