@@ -50,6 +50,10 @@ const englishCopy = {
     `${count} relative links will become plain text in this export. The source document is unchanged.`,
   exportLinkContinue: 'Continue export, converting these links to plain text',
   exportHTML: 'Export current document as HTML…',
+  exportPDFFile: 'Export current document as PDF…',
+  exportPDFWriting: 'Exporting PDF',
+  exportPDFBoundary:
+    'Choose a location or cancel in the save dialog. After confirmation, wait for export to finish.',
   exportPDF: 'Print current document / Save as PDF…',
   exportProgress: 'Export progress',
   exportCheck: 'Checking content',
@@ -300,6 +304,9 @@ const chineseCopy = {
     `本次导出中有 ${count} 个相对链接将转为普通文字。源文档不会改变。`,
   exportLinkContinue: '继续导出，将这些链接转为普通文字',
   exportHTML: '将当前文档导出为 HTML…',
+  exportPDFFile: '将当前文档导出为 PDF…',
+  exportPDFWriting: '正在导出 PDF',
+  exportPDFBoundary: '可在保存框中选择位置或取消。确认后请等待导出完成。',
   exportPDF: '打印当前文档／存储为 PDF…',
   exportProgress: '导出进度',
   exportCheck: '检查内容',
@@ -514,6 +521,7 @@ export function interfaceCopy(locale: 'en' | 'zh-CN'): InterfaceCopy {
   if (/Win/i.test(platform))
     return {
       ...copy,
+      exportPDF: locale === 'zh-CN' ? '打印当前文档…' : 'Print current document…',
       revealInFinder: locale === 'zh-CN' ? '在文件资源管理器中显示' : 'Show in File Explorer',
     }
   if (/Mac|iPhone|iPad|iPod/i.test(platform)) return copy

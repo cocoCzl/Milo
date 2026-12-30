@@ -205,6 +205,31 @@ try {
     )
     await oversized.close()
   }
+  const win = await open({ locale: 'en', platform: 'Win32', content: '# Direct PDF' })
+  for (const written of [false, true]) {
+    await win.evaluate((value) => {
+      window.__miloOutlineTest.pdfResult = value
+    }, written)
+    await win.getByRole('button', { name: 'More actions', exact: true }).click()
+    const item = (name) => win.getByRole('menuitem', { name, exact: true })
+    assert.equal(await item('Print current document / Save as PDF…').count(), 0)
+    await item('Print current document…').waitFor()
+    await item('Export current document as PDF…').click()
+    await win.waitForFunction(
+      (count) =>
+        window.__miloOutlineTest.pdfRequests.length === count &&
+        !document.querySelector('.export-progress'),
+      written ? 2 : 1,
+    )
+    if (!written) await win.getByText('Export cancelled. No output was submitted.').waitFor()
+  }
+  const result = await win.evaluate(() => {
+    const t = window.__miloOutlineTest
+    return { pdf: t.pdfRequests, other: t.printRequests.length + t.exports.length }
+  })
+  assert.equal(result.other, 0)
+  assert.match(result.pdf[1].html, /Direct PDF/)
+  await win.close()
   assert.deepEqual(errors, [])
   await writeFile(`${output}/export-workflow.json`, JSON.stringify(observations, null, 2))
   console.log(

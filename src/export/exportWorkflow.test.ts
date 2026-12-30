@@ -44,8 +44,8 @@ afterEach(() => {
 const outputCalls = () =>
   vi
     .mocked(invoke)
-    .mock.calls.filter(
-      ([command]) => command === 'write_document_export' || command === 'print_document_export',
+    .mock.calls.filter(([command]) =>
+      ['write_document_export', 'print_document_export', 'export_document_pdf'].includes(command),
     )
 
 it.each(['/tmp/note.txt', '/tmp/note', 'C:\\中文 空格 #%\\note.HTML '])(
@@ -63,7 +63,7 @@ it('uses the exact HTML dialog destination including uppercase extension and lit
   expect(outputCalls()[0][1]).toMatchObject({ path: selected })
 })
 
-it.each(['html', 'pdf'] as const)(
+it.each(['html', 'pdf', 'pdfFile'] as const)(
   'preflights every image before any Mermaid or output for %s',
   async (format) => {
     for (const [image, path, error] of [
@@ -140,7 +140,7 @@ it('rejects base HTML and SVG overflow before subsequent expensive work, and cap
   expect(() => budget.add(1)).toThrow('output budget')
 })
 
-it.each(['html', 'pdf'] as const)(
+it.each(['html', 'pdf', 'pdfFile'] as const)(
   'cancels each preparation stage before output for %s',
   async (format) => {
     for (const stage of ['check', 'diagrams', 'images', 'output']) {
@@ -160,7 +160,7 @@ it.each(['html', 'pdf'] as const)(
   },
 )
 
-it.each(['html', 'pdf'] as const)(
+it.each(['html', 'pdf', 'pdfFile'] as const)(
   'discards running Mermaid results and can retry %s after cancellation',
   async (format) => {
     let complete!: (svg: string) => void
@@ -178,7 +178,7 @@ it.each(['html', 'pdf'] as const)(
     complete(svg)
     await Promise.resolve()
     expect(outputCalls()).toHaveLength(0)
-    expect(await exportSnapshot(snapshot(), format)).toBe(format === 'html' ? 'written' : 'print')
+    expect(await exportSnapshot(snapshot(), format)).toBe(format === 'pdf' ? 'print' : 'written')
     expect(outputCalls()).toHaveLength(1)
   },
 )
@@ -251,14 +251,14 @@ it('cancels while the native save picker waits and ignores its late chosen path'
   expect(outputCalls()).toHaveLength(0)
 })
 
-it.each(['html', 'pdf'] as const)(
+it.each(['html', 'pdf', 'pdfFile'] as const)(
   'does not report cancellation after committing %s output',
   async (format) => {
     let complete!: () => void
     vi.mocked(invoke).mockImplementationOnce(
       () =>
         new Promise((resolve) => {
-          complete = () => resolve(undefined)
+          complete = () => resolve(format === 'pdfFile' ? true : undefined)
         }),
     )
     const controller = new AbortController()
@@ -271,7 +271,7 @@ it.each(['html', 'pdf'] as const)(
     expect(progress.at(-1)).toEqual({ stage: 'output', cancellable: false, destination: format })
     controller.abort()
     complete()
-    expect(await pending).toBe(format === 'html' ? 'written' : 'print')
+    expect(await pending).toBe(format === 'pdf' ? 'print' : 'written')
     expect(outputCalls()).toHaveLength(1)
   },
 )
@@ -338,4 +338,26 @@ it('preserves SVG foreign-content escaping rather than turning style text into m
   const parsed = new DOMParser().parseFromString(html, 'text/html')
   expect(parsed.querySelector('script')).toBeNull()
   expect(parsed.querySelector('svg style')?.textContent).toBe('</style><script>bad</script>')
+})
+
+it('hands only the offline snapshot and a suggestion to native PDF export, with cancellation, failure and retry', async () => {
+  const input = { ...snapshot('# Only text'), title: '中文 #% Test.MARKDOWN' }
+  vi.mocked(invoke)
+    .mockResolvedValueOnce(false)
+    .mockRejectedValueOnce(new Error('file in use'))
+    .mockResolvedValueOnce(true)
+  const run = () => exportSnapshot(input, 'pdfFile', undefined, { locale: 'zh-CN' })
+  expect(await run()).toBe('cancelled')
+  await expect(run()).rejects.toThrow('file in use')
+  expect(await run()).toBe('written')
+  expect(save).not.toHaveBeenCalled()
+  expect(outputCalls()).toHaveLength(3)
+  for (const [name, args] of outputCalls()) {
+    expect(name).toBe('export_document_pdf')
+    expect(args).toEqual({
+      filename: '中文 #% Test.pdf',
+      chinese: true,
+      html: expect.stringContaining("default-src 'none'; img-src data:"),
+    })
+  }
 })

@@ -24,7 +24,7 @@ it('exports complete supported structure using the editor schema without alterin
   expect(doc.querySelectorAll('script')).toHaveLength(0)
   expect(source).toContain('# Title')
 })
-it.each(['html', 'pdf'] as const)(
+it.each(['html', 'pdf', 'pdfFile'] as const)(
   'stops %s export before output for unsupported content',
   async (format) => {
     vi.clearAllMocks()
@@ -92,7 +92,7 @@ it('renders Mermaid and rejects raw HTML or missing local images instead of inco
   ).rejects.toThrow('Save the document location')
 })
 
-it.each(['html', 'pdf'] as const)(
+it.each(['html', 'pdf', 'pdfFile'] as const)(
   'requires explicit link-loss confirmation for %s and keeps its snapshot',
   async (format) => {
     vi.clearAllMocks()
@@ -135,7 +135,12 @@ it.each(['html', 'pdf'] as const)(
       .mocked(invoke)
       .mock.calls.find(
         ([name]) =>
-          name === (format === 'html' ? 'write_document_export' : 'print_document_export'),
+          name ===
+          {
+            html: 'write_document_export',
+            pdf: 'print_document_export',
+            pdfFile: 'export_document_pdf',
+          }[format],
       )!
     const html = (output[1] as { html: string }).html
     const doc = new DOMParser().parseFromString(html, 'text/html')

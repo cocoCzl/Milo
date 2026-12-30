@@ -71,6 +71,10 @@ import { DocumentContext } from './DocumentContext'
 import { DocumentPanel } from './DocumentPanel'
 import { pruneTabState } from './tabViewState'
 
+const exportFormats = /Win/i.test(navigator.platform)
+  ? (['html', 'pdfFile', 'pdf'] as const)
+  : (['html', 'pdf'] as const)
+
 type DocumentViewState = {
   scrollTop: number
 }
@@ -1284,10 +1288,14 @@ export function App() {
             <ApplicationMoreMenu
               fileActions={[
                 ...(hasActiveDocument
-                  ? (['html', 'pdf'] as const).map((format) => ({
-                      label: format === 'html' ? copy.exportHTML : copy.exportPDF,
+                  ? exportFormats.map((format) => ({
+                      label: {
+                        html: copy.exportHTML,
+                        pdfFile: copy.exportPDFFile,
+                        pdf: copy.exportPDF,
+                      }[format],
                       icon:
-                        format === 'html' ? (
+                        format !== 'pdf' ? (
                           <FileDown aria-hidden="true" size={15} />
                         ) : (
                           <Printer aria-hidden="true" size={15} />
@@ -1306,6 +1314,7 @@ export function App() {
                           void import('../export/exportActions')
                             .then(({ exportSnapshot }) =>
                               exportSnapshot(snapshot, format, confirmExportLinks, {
+                                locale,
                                 signal: job.controller.signal,
                                 onProgress: (progress) => {
                                   if (exportJob.current !== job) return

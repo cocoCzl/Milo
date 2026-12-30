@@ -141,6 +141,7 @@ async function open({
         writes: [],
         exports: [],
         printRequests: [],
+        pdfRequests: [],
         exportImageReads: [],
         reads: [],
         browseCalls: [],
@@ -262,6 +263,10 @@ async function open({
             if (test.exportOutput) await test.exportOutput(args)
             test.exports.push(args)
             return null
+          }
+          if (cmd === 'export_document_pdf') {
+            test.pdfRequests.push(args)
+            return test.pdfResult ?? true
           }
           if (cmd === 'print_document_export') {
             if (test.exportOutput) await test.exportOutput(args)

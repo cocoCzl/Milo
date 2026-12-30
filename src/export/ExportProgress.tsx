@@ -10,15 +10,22 @@ export function ExportProgress({
   copy: InterfaceCopy
   onCancel: () => void
 }) {
+  const destination = progress.destination ?? 'html'
+  const output = {
+    html: copy.exportWriting,
+    pdf: copy.exportPrinting,
+    pdfFile: copy.exportPDFWriting,
+  }
+  const boundary = {
+    html: copy.exportWriteBoundary,
+    pdf: copy.exportPrintBoundary,
+    pdfFile: copy.exportPDFBoundary,
+  }
   const labels = {
     check: copy.exportCheck,
     diagrams: copy.exportDiagrams,
     images: copy.exportImages,
-    output: progress.cancellable
-      ? copy.exportOutput
-      : progress.destination === 'pdf'
-        ? copy.exportPrinting
-        : copy.exportWriting,
+    output: progress.cancellable ? copy.exportOutput : output[destination],
   }
   return (
     <aside className="export-progress" aria-label={copy.exportProgress}>
@@ -31,9 +38,7 @@ export function ExportProgress({
           {copy.exportCancel}
         </button>
       ) : (
-        <small>
-          {progress.destination === 'pdf' ? copy.exportPrintBoundary : copy.exportWriteBoundary}
-        </small>
+        <small>{boundary[destination]}</small>
       )}
     </aside>
   )

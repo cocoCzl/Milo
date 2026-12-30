@@ -62,7 +62,7 @@ try {
  Print-Event 'read-captured' 'Review screenshot separately; accessible frame alone does not prove SVG fits'
  $phase='print-action'
  Product-Click $h 'More actions' "$Output/clicks.jsonl"
- Product-Click $h 'Print current document / Save as PDF…' "$Output/clicks.jsonl"
+ Product-Click $h 'Print current document…' "$Output/clicks.jsonl"
  Wait-Observed {@([MiloProductUi]::Windows($p.Id) | Where-Object {$_.Visible -and $_.Text -eq 'Milo — Print / Save as PDF'}).Count -eq 1} 'actual product print window'
  $preview=[IntPtr]::new(@([MiloProductUi]::Windows($p.Id) | Where-Object {$_.Visible -and $_.Text -eq 'Milo — Print / Save as PDF'})[0].Handle)
  $phase='webview-print-ui'

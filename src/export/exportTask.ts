@@ -1,11 +1,14 @@
+// 'pdf' is the existing system print flow. Only Windows also has direct output.
+export type ExportDestination = 'html' | 'pdf' | 'pdfFile'
 export type ExportProgress = {
   stage: 'check' | 'diagrams' | 'images' | 'output'
   completed?: number
   total?: number
   cancellable: boolean
-  destination?: 'html' | 'pdf'
+  destination?: ExportDestination
 }
 export type ExportOptions = {
+  locale?: 'en' | 'zh-CN'
   signal?: AbortSignal
   onProgress?: (progress: ExportProgress) => void
   // May lower the limit for callers/tests, never raise the backend's 48 MiB cap.

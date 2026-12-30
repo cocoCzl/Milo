@@ -8,11 +8,12 @@ import {
   ExportCancelled,
   exportCheckpoint,
   type ExportOptions,
+  type ExportDestination,
 } from './exportTask'
 
 export async function exportSnapshot(
   input: DocumentSnapshot,
-  format: 'html' | 'pdf',
+  format: ExportDestination,
   confirmLinkLoss?: ConfirmExportLinkLoss,
   options: ExportOptions = {},
 ): Promise<'cancelled' | 'written' | 'print'> {
@@ -26,12 +27,20 @@ export async function exportSnapshot(
     checkExportCancelled(signal)
     options.onProgress?.({ stage: 'output', cancellable: true, destination: format })
     await exportCheckpoint(signal)
-    if (format === 'pdf') {
-      // This is the commit boundary: cancellation now belongs to the system
-      // print window. Never report app cancellation after handing it off.
+    if (format !== 'html') {
+      // The native picker or print dialog now owns cancellation. Never report
+      // app cancellation after handing the snapshot over to the native side.
       checkExportCancelled(signal)
       options.onProgress?.({ stage: 'output', cancellable: false, destination: format })
       checkExportCancelled(signal)
+      if (format === 'pdfFile') {
+        const written = await invoke<boolean>('export_document_pdf', {
+          html,
+          filename: snapshot.title.replace(/\.(md|markdown)$/i, '') + '.pdf',
+          chinese: options.locale === 'zh-CN',
+        })
+        return written ? 'written' : 'cancelled'
+      }
       await invoke('print_document_export', { html })
       return 'print'
     }
