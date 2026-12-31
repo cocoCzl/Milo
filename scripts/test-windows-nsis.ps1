@@ -3,7 +3,7 @@ param(
     [Parameter(Mandatory)][string] $Output,
     [switch] $SaveOnly
 )
-. "$PSScriptRoot/windows-package-common.ps1"
+. "$PSScriptRoot/windows-product-ui.ps1"
 # Installs and edits synthetic HKCU state ONLY on an ephemeral Actions runner.
 Assert-Check ($IsWindows -and $env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_OS -eq 'Windows') 'Only run on an isolated Windows Actions runner'
 Assert-Check (-not (Test-Path $Output)) 'Evidence directory must be fresh'
@@ -131,14 +131,13 @@ try {
     $start.UseShellExecute = $false
     $start.ArgumentList.Add($document)
     $process = [Diagnostics.Process]::Start($start)
-    Wait-Observed { $process.Refresh(); -not $process.HasExited -and $process.MainWindowHandle -ne [IntPtr]::Zero } 'installed main window' 45
-    $handle = $process.MainWindowHandle
+    $handle = Wait-ProductMainWindow $process
     $children = @()
     Wait-Observed {
         $script:children = @(Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" | Where-Object { $_.ParentProcessId -eq $process.Id })
         $script:children.Count -gt 0
     } 'installed WebView2 child process' 30
-    $observations.Add([ordered]@{ stage = 'installed-ordinary-launch'; pid = $process.Id; windowHandle = $handle.ToInt64(); windowTitle = $process.MainWindowTitle; webviewChildren = @($children | Select-Object ProcessId, ParentProcessId, ExecutablePath) })
+    $observations.Add([ordered]@{ stage = 'installed-ordinary-launch'; pid = $process.Id; windowHandle = $handle.ToInt64(); windowTitle = [MiloProductUi]::Describe($handle).Text; webviewChildren = @($children | Select-Object ProcessId, ParentProcessId, ExecutablePath) })
     # Preserve optional accessibility/screenshot evidence; do not call it full GUI acceptance.
     try {
         Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
@@ -160,7 +159,8 @@ try {
     } catch { $report.optionalGuiEvidenceError = $_.Exception.Message }
     . "$PSScriptRoot/test-windows-shortcuts.ps1"
     Test-InstalledShortcuts -Handle $handle -Output $Output -Report $report
-    Assert-Check ($process.CloseMainWindow()) 'Could not request normal window close'
+    # CloseMainWindow resolves MainWindowHandle again, potentially closing a helper.
+    Assert-Check ([MiloProductUi]::PostMessage($handle,0x10,[UIntPtr]::Zero,[IntPtr]::Zero)) 'Could not request normal window close'
     # Product complete_close("window") intentionally hides; it does not quit.
     Wait-Observed { -not [MiloInstallerUi]::IsWindowVisible($handle) } 'normal window-close hides installed product' 45
     Assert-Check (-not $process.HasExited) 'Window close unexpectedly terminated the resident app'
@@ -171,6 +171,7 @@ try {
     Assert-Check ($second.WaitForExit(30000)) 'Ordinary installed second process did not exit'
     Assert-Check ($second.ExitCode -eq 0) 'Ordinary installed second process failed'
     Wait-Observed { [MiloInstallerUi]::IsWindowVisible($handle) } 'duplicate startup restores original main window' 30
+    Assert-Check ((Wait-ProductMainWindow $process) -eq $handle) 'Restored a different main window'
     $observations.Add([ordered]@{ stage = 'ordinary-installed-repeat-launch'; originalPid = $process.Id; secondaryPid = $second.Id; secondaryExitCode = $second.ExitCode; originalWindowRestored = $true })
     # Invoke the real native Quit menu with WM_COMMAND. No custom product IPC,
     # diagnostic feature or probe; this goes through normal exit protection.

@@ -61,10 +61,9 @@ function Start-Product([string] $Document='') {
  $start=[Diagnostics.ProcessStartInfo]::new($Executable);$start.UseShellExecute=$false
  if($Document){$start.ArgumentList.Add($Document)}
  $script:p=[Diagnostics.Process]::Start($start)
- Wait-State {$script:p.Refresh();-not $script:p.HasExited -and $script:p.MainWindowHandle -ne [IntPtr]::Zero} 'main-window' 45
- $script:h=$script:p.MainWindowHandle
  $newLabel=if($safety){'新建文档'}else{'New document'}
- Wait-State {$null -ne (Product-Button $script:h $newLabel)} 'frontend-ready' 45
+ $script:h=[IntPtr]::Zero
+ $script:h=Wait-ProductMainWindow $script:p $newLabel
  if($Document -and -not $safety){
   $name=[IO.Path]::GetFileName($Document)
   Wait-State {@(Product-Elements $script:h | Where-Object {$_.Current.ControlType -eq [Windows.Automation.ControlType]::TabItem -and $_.Current.Name -eq $name}).Count -eq 1} 'requested-tab'

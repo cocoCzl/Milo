@@ -54,8 +54,7 @@ try {
  Export-Phase 'launch'
  $start=[Diagnostics.ProcessStartInfo]::new($Executable);$start.UseShellExecute=$false;$start.ArgumentList.Add($path)
  $p=[Diagnostics.Process]::Start($start)
- Export-Wait {$p.Refresh();-not $p.HasExited -and $p.MainWindowHandle -ne [IntPtr]::Zero} 'export product window' 45
- $h=$p.MainWindowHandle
+ $h=Wait-ProductMainWindow $p 'More actions'
  Export-Phase 'frontend-ready'
  Export-Wait {$null -ne (Product-Button $h 'More actions')} 'product export frontend ready' 45
  Export-Wait {@(Product-Elements $h | Where-Object {$_.Current.ControlType -eq [Windows.Automation.ControlType]::TabItem -and $_.Current.Name -eq 'tasks.md'}).Count -gt 0} 'export source document loaded'

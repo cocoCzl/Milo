@@ -47,8 +47,7 @@ function Pdf-Launch([string] $InputFile) {
  $start.UseShellExecute=$false
  $start.ArgumentList.Add($InputFile)
  $script:p=[Diagnostics.Process]::Start($start)
- Wait-Observed {$p.Refresh();-not $p.HasExited -and $p.MainWindowHandle -ne [IntPtr]::Zero} 'installed window' 45
- $script:h=$p.MainWindowHandle
+ $script:h=Wait-ProductMainWindow $p 'More actions'
  $tabName=[IO.Path]::GetFileName($InputFile)
  Wait-Observed {
   @(Product-Elements $h | Where-Object {$_.Current.ControlType -eq [Windows.Automation.ControlType]::TabItem -and $_.Current.Name -ceq $tabName}).Count -eq 1

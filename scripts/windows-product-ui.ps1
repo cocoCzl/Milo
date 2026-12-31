@@ -161,6 +161,36 @@ function Product-Foreground([IntPtr] $Handle) {
  }
  Wait-Observed { [MiloProductUi]::GetForegroundWindow() -eq $Handle } 'ordinary product foreground'
 }
+# MainWindowHandle can refer to the 16x16 single-instance or event window.
+# Re-enumerate on each observation. The WebView's UIA provider runs in a
+# different process, so bind PID at the native root, not at the toolbar.
+function Wait-ProductMainWindow([Diagnostics.Process] $Product,[string] $Control='New document') {
+ $result=@{handle=[IntPtr]::Zero}
+ Wait-Observed {
+  $Product.Refresh()
+  Assert-Check (-not $Product.HasExited) 'Product exited before the main window was usable'
+  $windows=@([MiloProductUi]::Windows($Product.Id) | Where-Object {$_.Visible})
+  $matchesFound=@()
+  foreach($w in $windows){
+   if($w.Pid -ne $Product.Id -or $w.Owner -ne 0 -or $w.Class -cne 'Tauri Window' -or
+      $w.Width -le 16 -or $w.Height -le 16 -or -not $w.Enabled -or $w.Hung){continue}
+   $candidate=[IntPtr]::new($w.Handle)
+   if([MiloProductUi]::GetMenu($candidate) -eq [IntPtr]::Zero){continue}
+   try {
+    $button=Product-Button $candidate $Control
+    if($button -and -not $button.Current.IsOffscreen){$matchesFound+=$candidate}
+   } catch {if(-not (Product-IsUnavailableUiaElement $_.Exception)){throw}}
+  }
+  [ordered]@{atUtc=[DateTime]::UtcNow.ToString('o');pid=$Product.Id;reported=$Product.MainWindowHandle.ToInt64()
+   visible=$windows;control=$Control;matches=@($matchesFound | ForEach-Object {$_.ToInt64()})} |
+   ConvertTo-Json -Depth 5 -Compress | Add-Content "$Output/main-windows.jsonl" -Encoding utf8
+  if($matchesFound.Count -ne 1){return $false}
+  $result.handle=$matchesFound[0]
+  return $true
+ } "unique live Milo main window with $Control" 45
+ return $result.handle
+}
+
 function Product-Source([IntPtr] $Handle) {
  return @(Product-Elements $Handle | Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::Edit -and $_.Current.Name -match 'Markdown (source|源码)' }) | Select-Object -First 1
 }

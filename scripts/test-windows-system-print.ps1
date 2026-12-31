@@ -51,8 +51,7 @@ function Print-NativeButton([IntPtr] $Dialog,[int] $ButtonId,[string] $ButtonLab
 try {
  $start=[Diagnostics.ProcessStartInfo]::new($Executable);$start.UseShellExecute=$false;$start.ArgumentList.Add($Document)
  $p=[Diagnostics.Process]::Start($start)
- Wait-Observed {$p.Refresh();-not $p.HasExited -and $p.MainWindowHandle -ne [IntPtr]::Zero} 'system print product window' 45
- $h=$p.MainWindowHandle
+ $h=Wait-ProductMainWindow $p 'Read'
  Wait-Observed {$null -ne (Product-Button $h 'Read')} 'Read control ready'
  $phase='read'
  Product-Click $h 'Read' "$Output/clicks.jsonl"

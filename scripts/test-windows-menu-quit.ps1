@@ -6,15 +6,13 @@ New-Item -ItemType Directory -Force $Output | Out-Null
 $Output=(Resolve-Path $Output).Path
 $checks=[Collections.Generic.List[object]]::new()
 $report=[ordered]@{baseline=$Baseline.IsPresent;appendControl=$AppendControl.IsPresent;executable=$Executable;checks=$checks;passed=$false;scope='installed ordinary Release; OS menu WM_COMMAND, Unicode SendInput and UIAutomation; not IME acceptance'}
-$p=$null
+$p=$null;$h=[IntPtr]::Zero
 try {
  $cleanPath=Join-Path $Output 'clean.md'
  [IO.File]::WriteAllText($cleanPath,'CLEAN_NAMED_TAB')
  $initial=[Diagnostics.ProcessStartInfo]::new($Executable);$initial.UseShellExecute=$false;$initial.ArgumentList.Add($cleanPath)
  $p=[Diagnostics.Process]::Start($initial)
- Wait-Observed {$p.Refresh();-not $p.HasExited -and $p.MainWindowHandle -ne [IntPtr]::Zero} 'ordinary application main window' 45
- $h=$p.MainWindowHandle
- Wait-Observed {$null -ne (Product-Button $h 'New document')} 'ordinary frontend ready' 45
+ $h=Wait-ProductMainWindow $p
  Wait-Observed {@(Product-Elements $h | Where-Object {$_.Current.ControlType -eq [Windows.Automation.ControlType]::TabItem -and $_.Current.Name -eq 'clean.md'}).Count -gt 0} 'initial clean document loaded'
  Product-Menu $h 1 'New Document'
  Product-Click $h 'Source'
@@ -68,10 +66,9 @@ try {
   function Start-Product([string] $Path = '') {
    $start=[Diagnostics.ProcessStartInfo]::new($Executable);$start.UseShellExecute=$false
    if($Path){$start.ArgumentList.Add($Path)}
+   $script:h=[IntPtr]::Zero
    $script:p=[Diagnostics.Process]::Start($start)
-   Wait-Observed {$script:p.Refresh();-not $script:p.HasExited -and $script:p.MainWindowHandle -ne [IntPtr]::Zero} 'product relaunch' 45
-   $script:h=$script:p.MainWindowHandle
-   Wait-Observed {$null -ne (Product-Button $script:h 'New document')} 'frontend relaunch ready' 45
+   $script:h=Wait-ProductMainWindow $script:p
    if($Path) {
     $name=[IO.Path]::GetFileName($Path)
     Wait-Observed {@(Product-Elements $script:h | Where-Object {$_.Current.ControlType -eq [Windows.Automation.ControlType]::TabItem -and $_.Current.Name -eq $name}).Count -gt 0} 'requested document loaded'
@@ -136,7 +133,7 @@ try {
  throw
 }
 finally {
- if($p -and -not $p.HasExited) {try{Product-Snapshot $p.MainWindowHandle "$Output/failure"}catch{};$p.Kill($true);[void]$p.WaitForExit(10000);$report.forcedFailureCleanup=$true}
+ if($p -and -not $p.HasExited) {try{Product-Snapshot $h "$Output/failure"}catch{};$p.Kill($true);[void]$p.WaitForExit(10000);$report.forcedFailureCleanup=$true}
  $report | ConvertTo-Json -Depth 8 | Set-Content "$Output/menu-quit-report.json" -Encoding utf8
  Write-Host ($report | ConvertTo-Json -Depth 8)
 }
