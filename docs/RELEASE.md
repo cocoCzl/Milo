@@ -12,9 +12,9 @@
 
 ## Windows NSIS 测试构建（非正式发布）
 
-macOS 应用/DMG 仍由 macOS runner 和原发布门禁生成。Windows readiness CI 保留无安装包应用构建；新增独立 Windows x64 NSIS workflow，构建普通 Release 未签名测试安装包，并在另一隔离 Windows runner 验证实际安装、启动、同版本重装、卸载与候选文件关联。
+普通 Windows CI 检查无安装包的 Debug 构建。[Windows NSIS 工作流](../.github/workflows/windows-nsis.yml)的 `full` 与 `save` 在两个独立的 Windows runner 上各自构建、检查并安装未签名 x64 Release。两者均要求保存专项通过，完整验收另含启动、退出、导出、同版本重装等。安装器保留在各自临时 runner 内，作业间不传递安装器。
 
-详细配置、锁定工具链、WebView2 联网部署策略、默认编辑器保护、原生/GUI 验证边界和精简测试清单见 [Windows NSIS 测试说明](WINDOWS_NSIS_TESTING.md)。测试产物仅上传到公开仓库的 Actions artifact，不是私有分发，不作为 Release 资产或 README 下载入口；不执行现有发布工作流，不新增 0.4.x 发布标签或正式安装包。MSI、ARM64、自动更新、签名及跨版本升级留待另行授权验证。
+该工作流只向公开仓库 Actions 上传合成验收证据和构建元数据，不上传可下载的安装器。详见 [Windows NSIS 测试说明](WINDOWS_NSIS_TESTING.md)。macOS 发布工作流继续由 macOS runner 构建 Universal DMG 和校验文件。当前无 Windows 发布步骤。MSI、ARM64、自动更新、签名及跨版本升级另行验证。
 
 ## 发布前检查
 
@@ -31,9 +31,9 @@ macOS 应用/DMG 仍由 macOS runner 和原发布门禁生成。Windows readines
 node scripts/check-release-version.mjs "v$(node -p 'require("./package.json").version')"
 ```
 
-检查覆盖 npm/Cargo/Tauri 元数据及锁文件，同时校验应用标识 `io.github.milo.editor`、最低 macOS 13.0 和 ad-hoc 签名配置。关于菜单使用应用元数据，打包脚本读取 `package.json`，不要另加硬编码版本或修改第三方版本。普通 master push／PR 的 CI 也执行该检查，但不会创建标签或 Release。独立 NSIS workflow 仅生成测试 artifact，不上传正式发布资产。
+检查覆盖 npm/Cargo/Tauri 元数据及锁文件，同时校验应用标识 `io.github.milo.editor`、最低 macOS 13.0 和 ad-hoc 签名配置。关于菜单使用应用元数据，打包脚本读取 `package.json`，不要另加硬编码版本或修改第三方版本。普通 master push／PR 的 CI 也执行该检查，但不会创建标签或 Release。独立 NSIS 工作流不触发发布。
 
-获准构建后使用：
+获准构建后，在 macOS 上使用开发指南所列工具及 ripgrep 执行以下命令。
 
 ```sh
 ./scripts/build-macos-universal.sh

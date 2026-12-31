@@ -1,6 +1,6 @@
 # Windows 单实例与文件打开转发（0.4.1 开发版本）
 
-仅 Windows 注册 Tauri Single Instance；macOS 的 Opened、Reopen、窗口关闭与退出钩子保留原路径。没有安装器或系统关联注册；Windows 正式支持仍计划于 0.5.0。
+仅 Windows 注册 Tauri Single Instance；macOS 的 Opened、Reopen、窗口关闭与退出钩子保留原路径。[Windows NSIS 测试包](WINDOWS_NSIS_TESTING.md)注册“打开方式”候选，保留系统默认编辑器。Windows 支持仍在验证。
 
 ## 打开与激活
 
@@ -19,7 +19,7 @@ Windows 原生协调器记录激活代次；关闭提交前发现新激活或未
 
 插件 2.4.5 在创建 IPC 窗口之前建立单实例 mutex，因此附加 Windows 启动就绪门闩，将并发冷启动串行到 Ready。等待接收方就绪最多 30 秒，失败明确报错；事件循环线程在退出时只尝试取得门闩，绝不阻塞等待正在转发的进程。单实例 IPC 本身仍使用官方插件，不维护第二套转发协议。
 
-依赖锁定 `tauri-plugin-single-instance = 2.4.5`，兼容当前 Tauri 2.11.5，声明最低 Rust 1.77.2；只在 Windows 加载。直接使用的 windows-sys 0.60.2 已存在于原锁文件；没有升级已有第三方依赖。
+依赖锁定 `tauri-plugin-single-instance = 2.4.5`，兼容当前 Tauri 2.11.5，插件自身声明最低 Rust 1.77.2，项目锁定依赖整体要求见[开发指南](DEVELOPMENT.md#环境与启动)；只在 Windows 加载。直接使用的 windows-sys 0.60.2 已存在于原锁文件；没有升级已有第三方依赖。
 
 ## 自动化检查入口与证据等级
 
@@ -40,6 +40,6 @@ Windows 原生结果由对应 SHA 的 CI 实际执行结果决定，不能用 ma
 - 真实桌面的前台聚焦策略、隐藏／最小化恢复；原生窗口 API 状态通过不等于人工确认窗口前台可见。
 - 实际 UNC 服务器的权限与离线行为、长路径配置、大小写敏感目录、符号链接／别名；测试中的 UNC 词法断言不等于网络文件已打开。
 - 不同提权级别／不同桌面会话之间的转发，插件同步 Win32 消息及权限边界。离线网络路径验证可能延迟主线程与后续进程退出，尚未作原生时延保证。
-- 资源管理器双击、系统默认应用和关联注册留到安装阶段，本轮不作验收。
+- NSIS 作业检查关联注册和清理。资源管理器实际选择、默认应用策略和双击行为需按桌面环境记录。
 
 版本维持 0.4.1 未发布开发版本；不变更保存机制，不新增公开下载、标签、Release 或安装包。本阶段证据入口为仓库外 `~/Documents/Milo-verification/2026-12-10/windows-instance/ARCHIVE_README.md`，实际结果与最终 SHA 在该处记录。

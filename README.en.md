@@ -4,7 +4,7 @@
 
 Milo is a local Markdown editor for macOS with visual writing, source editing and reading views. Your documents remain ordinary Markdown files on your own disk.
 
-The current `master` source is **0.4.1, an unreleased development version**, with no installer for this version. Public downloads remain v0.4.0 below. Windows support is planned for 0.5.0 and is still under development and validation.
+The current `master` source is **0.4.1, an unreleased development version**, with no public installer for this version. Public downloads remain v0.4.0 below. Windows support is planned for 0.5.0 and is still under development and validation.
 
 ## Download v0.4.0 Pre-release
 
@@ -14,7 +14,7 @@ Requires **macOS 13 or later**. The Universal package contains Apple Silicon (ar
 
 This is a prerelease; use backed-up files. The package is **ad-hoc signed, not Apple-notarized, and has no Developer ID identity signature**.
 
-## Core features
+## v0.4.0 features (macOS)
 
 - **Three document views**: visual editing, Read and Source modes for headings, lists, tables, task lists, images and code blocks.
 - **Document find**: visual Edit supports find and single/all replacement; Read offers find only. Source offers whole-file find only, with match counts, a case toggle, no-results feedback and cyclic previous/next navigation.
@@ -43,14 +43,16 @@ See [Known issues](docs/KNOWN_ISSUES.md) for details, workarounds and verificati
 
 ## Development and feedback
 
-Only developers need macOS, Node.js 24, stable Rust and Xcode Command Line Tools:
+For development on `master`, use Git, Node.js 24 (npm 11) and stable Rust (minimum 1.88.0). macOS requires Xcode Command Line Tools. Windows x64 testing requires MSVC C++ Build Tools, the Windows SDK and WebView2.
+
+The Windows development build offers direct export to searchable PDF and a separate system print command. Microsoft Print to PDF may produce pages without selectable text. On macOS, use Save as PDF in the system print dialog.
 
 ```sh
 npm ci
 npm run tauri -- dev
 ```
 
-- [Report an issue](https://github.com/cocoCzl/Milo/issues): include the version, macOS, chip and reproduction steps; avoid uploading private documents.
+- [Report an issue](https://github.com/cocoCzl/Milo/issues): include the version, operating system, chip and reproduction steps; avoid uploading private documents.
 - [Development guide](docs/DEVELOPMENT.md): setup, checks, master-only workflow and diagnostic entry points.
 - [Domain and engineering contracts](CONTEXT.md): file semantics, saving, privacy and history ownership.
 - [Release guide](docs/RELEASE.md): versions, fixed tags, package verification and publication.

@@ -20,7 +20,7 @@ npm run tauri -- dev
 ```
 
 `npm ci` 的安装脚本会校验并应用锁定 Milkdown 7.22.1 的局部 matcher 补丁，
-不升级依赖。补丁范围、schema 生命周期、失效及撤回步骤见
+不升级依赖。直接克隆即可，保留自己的 Git 配置。仓库文本、补丁、Markdown fixture 和快照按 LF 检出。该规则只影响仓库文件，Milo 打开和保存用户文档的 BOM、LF、CRLF 规则不变。补丁范围、schema 生命周期、失效及撤回步骤见
 [依赖补丁说明](../patches/README.md)。使用 `--ignore-scripts` 安装后须显式运行
 `node scripts/apply-dependency-patches.mjs`；遇到版本或文件哈希不一致应停止检查
 原因，不能跳过补丁继续构建。
@@ -31,7 +31,7 @@ npm run tauri -- dev
 
 项目首页以 [README.md](../README.md) 的中文内容为默认，英文版为 [README.en.md](../README.en.md)；[旧中文入口](../README.zh-CN.md) 只用于历史链接跳转。两版功能、下载、版本和限制须同步。
 
-在仓库根目录运行；CI 定义以 [.github/workflows/ci.yml](../.github/workflows/ci.yml) 为准。
+在仓库根目录运行。以下示例采用 Bash（Windows 可用 Git Bash）。CI 定义以 [.github/workflows/ci.yml](../.github/workflows/ci.yml) 为准。
 
 ```sh
 node scripts/check-release-version.mjs "v$(node -p 'require("./package.json").version')"
@@ -43,7 +43,15 @@ npm run build
 cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
 cargo test --manifest-path src-tauri/Cargo.toml --locked
+```
+
+桌面构建按宿主选择一条命令。
+
+```sh
+# macOS
 npm run tauri -- build --debug
+# Windows x64
+npm run tauri -- build --debug --no-bundle
 ```
 
 Markdown 被全仓 Prettier 配置排除，修改文档时显式检查，例如 `npx prettier --check --ignore-path /dev/null README.md README.en.md README.zh-CN.md CONTEXT.md 'docs/*.md'`。测试 fixture 的精确文本仍应保持不变。默认测试并发失败与低并发重跑须分别记录，不放宽断言或随意延长超时来掩盖问题。
@@ -55,7 +63,7 @@ npx playwright install --with-deps chromium webkit
 npm run dev -- --host 127.0.0.1
 ```
 
-在测试终端运行：
+在 macOS 的测试终端运行以下命令。Windows 上将输出路径换为仓库外的可写临时目录。
 
 ```sh
 MILO_OUTLINE_ARTIFACTS=/private/tmp/milo-browser-check npm run test:browser
@@ -66,28 +74,21 @@ MILO_OUTLINE_ARTIFACTS=/private/tmp/milo-browser-check-webkit MILO_BROWSER=webki
 
 呈现监听的开发构建检查以已访问标签重新激活为边界。WebKit 开发 StrictMode 首次异步挂载曾出现句柄仍显示、resize 监听已被清理的差异；生产前端同一路径未复现，本轮未改动该开发生命周期问题。对普通生产前端额外设置 `MILO_PRESENTATION_FIRST_MOUNT=1` 运行 `test-presentation-browser.mjs`，直接检查首次挂载的订阅，而不先执行标签重新激活。
 
-### Windows readiness（第一阶段）
-
-CI 的独立 `windows-latest` 作业检查锁文件安装、版本一致性、前端格式／类型／测试／lint／构建，以及 Rust fmt／严格 Clippy／测试，最后执行 `npm run tauri -- build --debug --no-bundle`。检出时禁用 CRLF 自动转换，保留补丁、fixture 与快照的精确字节。直接推送 master、PR 或手动 CI 会运行该作业；release 传入 `source_ref` 复用的现有 macOS 门禁保持原样。
-
-此阶段只验证 Windows runner 的自动化测试和无安装包构建，不表示 Windows 正式支持或原生交互已通过。路径比较、文件监听、Markdown 相对链接、单实例与文件关联、已有文件覆盖及安装包按后续阶段分别处理。中文／UNC 路径、资源授权、真实外部修改、重复打开与窗口聚焦、保存及导出均**需要 Windows 实机验证**。不以 macOS Safe Save V2 测试代替 Windows 保存验收；第一阶段不更改其运行时语义，也不生成 NSIS／MSI 包。
-
-当前源码为 **`0.4.1` 未发布开发版本**；公开下载仍为既有 `v0.4.0`，没有 `0.4.1` 正式安装包或发布标签；独立 NSIS 测试 artifact 见下文。开发期间不创建 `0.4.x` 发布标签或正式安装包。Windows 全部实机验证通过且没有阻塞问题后，再统一准备 `0.5.0` 候选，并等待维护者最终发布确认；完整约定见[发布指南](RELEASE.md#windows-开发与-050-版本策略)。
-
 ### 构建宿主与当前产物
 
-Windows 单实例与文件请求现复用 OpenQueue；首次启动支持多个文件，后续激活显示／恢复已有窗口，关闭期间保留请求。实现边界、参数处理、真实双进程 CI 探针及仍需原生验收项目见 [Windows 单实例说明](WINDOWS_SINGLE_INSTANCE.md)。探针不用 WebView，不能代替未保存编辑器内容的 Windows 实机验收；该历史探针不替代普通产品安装验收；新增 NSIS 阶段另见下文。
+当前 `master` 为 **0.4.1 未发布开发版**。公开下载仍为 macOS v0.4.0。开发期间不创建 0.4.x 发布标签或正式安装包，详见[发布指南](RELEASE.md#windows-开发与-050-版本策略)。
 
-| 检查或产物            | 构建宿主                                     | 当前范围                                                                           |
-| --------------------- | -------------------------------------------- | ---------------------------------------------------------------------------------- |
-| macOS CI              | `macos-latest` runner                        | 前端／Rust 检查、Chromium／WebKit 回归、macOS debug 构建                           |
-| macOS Universal DMG   | `macos-latest` runner，现有 release workflow | 两个 Apple Rust target，macOS ad-hoc 签名及 DMG／SHA-256；只在获准发布时执行       |
-| Windows readiness CI  | `windows-latest` runner                      | 前端／Rust 检查及 `tauri build --debug --no-bundle`，只生成 Windows 应用可执行文件 |
-| Windows x64 NSIS 测试 | 独立 `windows-latest` 构建及安装 runner      | 普通 Release、未签名测试 artifact；实际安装/重装/卸载结果与完整 GUI 待验分开记录   |
+`npm run build` 只生成前端 `dist/`。本机执行 `npm run tauri -- build` 默认构建宿主架构的 Release，macOS 使用基础配置生成 DMG，Windows 合并 `tauri.windows.conf.json` 生成 NSIS。未指定 target 时看 `src-tauri/target/release/bundle/` 下的 `dmg/` 或 `nsis/`。指定 Windows x64 target 的命令和输出位置见 [NSIS 测试说明](WINDOWS_NSIS_TESTING.md)。本机单架构构建不能当作 macOS Universal 发行包。
 
-macOS 与 Windows 原生应用分别在对应系统的 runner 生成；前端构建通过不等于桌面应用或另一平台的安装包通过。本机隔离 `.app` 冒烟与 GitHub runner 构建也须分别记录，不能混为发行包验收。当前 Windows 测试安装包配置、构建入口与验收边界见 [NSIS 测试说明](WINDOWS_NSIS_TESTING.md)。
+| 作业             | 宿主与产物                                                           | 验证范围                                                                                           |
+| ---------------- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| macOS CI         | macos-latest，本机架构 Debug 应用和 DMG                              | 前端、Chromium／WebKit、Rust 与原生构建                                                            |
+| Windows 安装依赖 | 三个 windows-latest 作业                                             | 首次检出前分别设置作业内的 autocrlf 为 true、false、input，验证两次 npm ci、重复补丁与拒绝异常输入 |
+| Windows CI       | windows-latest，Debug 应用，无安装包                                 | 前端、Rust、原生文件操作和独立双进程探针                                                           |
+| Windows x64 NSIS | full、save 各用独立 windows-latest，各自构建并安装普通未签名 Release | 两者均执行 14 项保存回归，full 还验证快捷键、退出、导出和同版本重装等。只上传证据与构建元数据      |
+| macOS 发布工作流 | macos-latest，Universal DMG 和 SHA-256                               | 仅授权发布时构建两个 Apple target，检查 ad-hoc 签名和包体                                          |
 
-Windows 快捷键的显示/ARIA、事件与 accelerator 对照及原生按键验证边界见[快捷键说明](WINDOWS_SHORTCUTS.md)；后续[完整 Windows GUI 人工清单](WINDOWS_GUI_ACCEPTANCE.md)只使用合成文档，不重复 macOS 全量清单。
+普通 CI 在 master 推送、PR 或手动运行时执行，发布工作流传入 `source_ref` 时仍复用原有 macOS 门禁。独立 NSIS 工作流只在 master 推送或手动运行时执行。两种 runner 上的证据、[单实例探针](WINDOWS_SINGLE_INSTANCE.md)、[快捷键回归](WINDOWS_SHORTCUTS.md)与[真人 GUI 验收](WINDOWS_GUI_ACCEPTANCE.md)分开记录。
 
 ### 第一阶段 CI 的首次失败与重跑
 

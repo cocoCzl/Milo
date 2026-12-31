@@ -4,7 +4,7 @@
 
 Milo 是面向 macOS 的本地 Markdown 编辑器，支持可视化写作、源码编辑和阅读，文档始终保存在你自己的 Markdown 文件中。
 
-当前 `master` 源码为 **0.4.1 未发布开发版本**，暂无该版本安装包。公开下载仍为下方 v0.4.0；0.5.0 是计划正式支持 Windows 的版本，当前 Windows 支持仍在开发和验证中。
+当前 `master` 源码为 **0.4.1 未发布开发版本**，没有公开发布的 0.4.1 安装包。公开下载仍为下方 v0.4.0；0.5.0 是计划正式支持 Windows 的版本，当前 Windows 支持仍在开发和验证中。
 
 ## 下载 v0.4.0 预发布版
 
@@ -14,7 +14,7 @@ Milo 是面向 macOS 的本地 Markdown 编辑器，支持可视化写作、源�
 
 这是预发布版本，请使用已备份文件。安装包采用 **ad-hoc 签名，未经 Apple 公证，也没有 Developer ID 身份签名**。
 
-## 核心功能
+## v0.4.0 核心功能（macOS）
 
 - **三种写作视图**：可视化编辑、阅读和源码模式，支持标题、列表、表格、任务列表、图片与代码块。
 - **文内查找**：可视化编辑模式支持查找及单次／全部替换，阅读模式仅查找；源码模式仅提供全文查找、匹配计数、大小写切换、无结果提示及前后循环定位。
@@ -43,14 +43,16 @@ Milo 是面向 macOS 的本地 Markdown 编辑器，支持可视化写作、源�
 
 ## 开发与反馈
 
-仅开发者需要 macOS、Node.js 24、稳定版 Rust 和 Xcode Command Line Tools：
+开发 `master` 推荐 Git、Node.js 24（npm 11）和稳定版 Rust（最低 1.88.0）。macOS 需要 Xcode Command Line Tools。Windows x64 测试开发需要 MSVC C++ 构建工具、Windows SDK 和 WebView2。
+
+Windows 开发版可直接导出带可搜索文字的 PDF，也可使用系统打印。Microsoft Print to PDF 的输出可能无法选择文字。macOS 继续使用系统打印中的“存储为 PDF”。
 
 ```sh
 npm ci
 npm run tauri -- dev
 ```
 
-- [问题反馈](https://github.com/cocoCzl/Milo/issues)：请提供版本、macOS、芯片和复现步骤，避免上传私人文档。
+- [问题反馈](https://github.com/cocoCzl/Milo/issues)：请提供版本、操作系统、芯片和复现步骤，避免上传私人文档。
 - [开发指南](docs/DEVELOPMENT.md)：环境、检查、master 分支约束和诊断入口。
 - [领域与工程契约](CONTEXT.md)：文件语义、保存、隐私和历史所有权。
 - [发布指南](docs/RELEASE.md)：版本、固定标签、安装包验证及发布流程。

@@ -1,6 +1,6 @@
 # 已知问题
 
-适用于 [v0.4.0 预发布版](https://github.com/cocoCzl/Milo/releases/tag/v0.4.0)。请使用已备份或可丢弃的文档；后续未复现某个历史失败，不代表根因已修复。开发与诊断约束见[开发指南](DEVELOPMENT.md)。
+以下两节适用于 [v0.4.0 预发布版](https://github.com/cocoCzl/Milo/releases/tag/v0.4.0)。请使用已备份或可丢弃的文档；后续未复现某个历史失败，不代表根因已修复。开发与诊断约束见[开发指南](DEVELOPMENT.md)。
 
 ## 当前问题与限制
 
@@ -25,3 +25,9 @@
 - **辅助功能与横向比较：尚未完成。** VoiceOver 实际朗读待真人验证，名称、角色和键盘检查不能代替朗读验收。没有 Typora 同机比较数据，不作全面性能或体验优劣结论。
 
 浏览器模拟 IPC 或合成事件不能代替原生文件系统与真人输入法验证。遇到异常时，先保留文档副本，并通过 [Issues](https://github.com/cocoCzl/Milo/issues) 提供版本、系统、芯片、查询／操作步骤和相关时序；不要上传私人文档。
+
+## master 的 Windows 验证范围（0.4.1 未发布）
+
+Windows x64 普通安装版已有[原生回归记录](WINDOWS_GUI_ACCEPTANCE.md)，覆盖保存、退出保护和直接导出带文字的 PDF。Microsoft Print to PDF 可能仅保留外观，需要搜索或复制时请使用“将当前文档导出为 PDF…”。不同阅读器的跨行搜索和复制仍可能有差异。macOS 继续通过系统打印存储 PDF。
+
+测试包未签名。缺少 WebView2、离线部署、企业策略、真实 UNC、提权、高 DPI、不同 Windows 版本和跨版本升级仍缺完整覆盖。详见 [NSIS 测试说明](WINDOWS_NSIS_TESTING.md)。

@@ -1,25 +1,27 @@
 # Windows x64 NSIS 测试包（0.4.1 未发布开发版本）
 
-本轮只新增测试安装包，不是正式 Windows 支持或 0.4.1 发布。公开下载仍为已有 v0.4.0，不增加 README 下载链接、标签或 Release。公开仓库 Actions artifact 可被有访问权限者下载，**不是私有分发**；保留 14 天，后续测试前核对来源 SHA 和 SHA-256。
+公开下载仅提供 macOS v0.4.0。Windows 支持仍在验证。当前 NSIS 作业的 Actions artifact 只含验收证据和构建元数据，保留 14 天，有仓库访问权限者可以下载。安装器不上传。
 
 ## 配置与构建边界
 
 锁文件当前为 Tauri 2.11.5、tauri-build 2.6.3、Tauri CLI 2.11.4，不升级依赖。`tauri.windows.conf.json` 只在 Windows 合并：NSIS、已有 ICO、当前用户安装、英文/简体中文、GPLv3 许可证页、禁止降级。不添加 MSI、ARM64 或自动更新；基础配置的产品 Milo、identifier `io.github.milo.editor`、版本来源保持不变。macOS DMG、Universal 构建和 release workflow 门禁原样保留。
 
-独立 [.github/workflows/windows-nsis.yml](../.github/workflows/windows-nsis.yml) 在 Windows runner 构建普通 Release：
+在装好[开发工具](DEVELOPMENT.md#环境与启动)的 Windows x64 主机上，从仓库根目录执行与 [NSIS 工作流](../.github/workflows/windows-nsis.yml)一致的普通 Release 构建。
 
 ```sh
 npm ci
 npm run tauri -- build --config src-tauri/tauri.windows.conf.json --target x86_64-pc-windows-msvc --bundles nsis --ci -- --locked --no-default-features
 ```
 
+指定目标后安装器位于 `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`。工作流的 `scripts/build-windows-nsis.ps1` 还依赖 64 位 PowerShell、7-Zip 和 runner 临时目录。日常开发只需上方构建命令。
+
 没有 `--debug`、`instance-test`、`diagnostics` 或 `native-test`。构建脚本额外检查实际 Cargo 产品 fingerprint。完整验收和保存专项分别在全新的 Windows runner 上自行构建、校验并安装普通 Release。安装器只留在各自的临时 runner 上，公开 Actions 只上传合成验证证据和构建元数据。普通双平台 CI 继续独立执行。该 workflow 只有 contents:read，没有发布权限、标签触发或 Release 上传步骤，不调用现有 release workflow。
 
-两个作业都必须通过，任一失败不会取消另一作业。`full` 保留快捷键、菜单退出、原保存矩阵、导出、重装及卸载验收。`save` 通过 `-SaveOnly` 在安装后直接执行中文界面跨会话取消、明确替换、只读解除与跨标签保护，以及原保存矩阵，成功后验证卸载。仅在一次性 Windows Actions 环境运行，脚本会归档切换合成配置，切勿在日常账户运行。
+两个作业都必须通过，任一失败不会取消另一作业。两个作业都执行包含跨会话及只读场景的 14 项保存验收。`full` 另验快捷键、菜单退出、HTML、系统打印、直接 PDF、同版本重装及卸载。仅在验收环境用 pypdf 检查直接导出的文字，应用不依赖 Python。`save` 通过 `-SaveOnly` 在安装后直接执行中文界面跨会话取消、明确替换、只读解除与跨标签保护，以及原保存矩阵，成功后验证卸载。仅在一次性 Windows Actions 环境运行，脚本会归档切换合成配置，切勿在日常账户运行。
 
 保存专项证据位于 `windows-x64-save-verification` 的 `milo-nsis-verification/save-targets`。先查 `save-target-native-report.json`，再按用例查看 `events.jsonl`、截图和 `case-result.json`。用例分别记录实际按钮、完整路径、编辑器标记、进程退出及磁盘字节。独立文件系统通知只能证明系统观察到了属性变化，不能证明 Milo 内部回调已完成。检查点之间的瞬时写入和写入进程身份也不能由终值哈希确定。
 
-构建脚本保留源码 SHA、完整命令、CLI/Rust 版本、普通应用/安装器的版本资源、PE 架构、图标、签名状态、字节大小和 SHA-256、实际生成的 NSIS 脚本及许可证。普通 Release 应用必须为 GUI 子系统，避免附带控制台。锁定 Tauri 打包器临时将普通 exe 的唯一 `__TAURI_BUNDLE_TYPE_VAR_UNK` 标记改为 `NSS` 放入安装器，再还原构建目录 exe；因此脚本用 runner 现有 7-Zip 提取真实包内应用，逐字节哈希核对它与普通构建仅有该标记差异，安装后哈希必须等于实际包内应用，不能拿还原后的 exe 哈希误报。NSIS 的安装器引擎本身可为 x86，**安装的应用必须是 AMD64 (0x8664)**；不能仅凭安装器 PE 头推断应用架构。
+构建脚本保留源码 SHA、完整命令、CLI/Rust 版本、普通应用/安装器的版本资源、PE 架构、图标、签名状态、字节大小和 SHA-256、实际生成的 NSIS 脚本及许可证校验值。普通 Release 应用必须为 GUI 子系统，避免附带控制台。锁定 Tauri 打包器临时将普通 exe 的唯一 `__TAURI_BUNDLE_TYPE_VAR_UNK` 标记改为 `NSS` 放入安装器，再还原构建目录 exe；因此脚本用 runner 现有 7-Zip 提取真实包内应用，逐字节哈希核对它与普通构建仅有该标记差异，安装后哈希必须等于实际包内应用，不能拿还原后的 exe 哈希误报。NSIS 的安装器引擎本身可为 x86，**安装的应用必须是 AMD64 (0x8664)**；不能仅凭安装器 PE 头推断应用架构。
 
 ## 文件关联：候选而不是默认编辑器
 
@@ -35,17 +37,17 @@ Windows 专用小型 NSIS hooks 只注册 `io.github.milo.editor.Markdown` ProgI
 
 ## 实际安装验证与限制
 
-`scripts/test-windows-nsis.ps1` 只允许在隔离 Windows Actions runner 执行，拒绝已有 Milo 安装/进程/ProgID。它使用合成文件、中文/空格/#/% 安装路径，执行一次静默安装、一次同版本重复安装、一次卸载，无自动重试。检查实际安装的普通 `milo.exe` 与构建哈希一致、注册版本及关联命令正确，保留模拟的既有默认关联和无关候选。原有 Explorer UserChoice 只读快照，不伪造其 hash 或写入系统选择。
+`scripts/test-windows-nsis.ps1` 只允许在隔离 Windows Actions runner 执行，拒绝已有 Milo 安装/进程/ProgID。完整作业使用合成文件、中文/空格/#/% 安装路径，执行一次静默安装、一次同版本重复安装、一次卸载。独立保存作业在保存验收后直接卸载。检查实际安装的普通 `milo.exe` 与构建哈希一致、注册版本及关联命令正确，保留模拟的既有默认关联和无关候选。原有 Explorer UserChoice 只读快照，不伪造其 hash 或写入系统选择。
 
 启动安装后的普通产品，观察主窗口句柄和真实 WebView2 子进程；尝试采集 accessibility 文档标签及窗口截图，结果单独记录，不能将缺失记录为通过。现有产品的窗口关闭会隐藏而不退出：先通过系统窗口关闭请求核对隐藏，再以安装的普通程序重复启动核对原窗口恢复、第二进程退出，最后通过实际原生菜单 Quit Milo（标准 WM_COMMAND）和前端退出保护正常退出。没有自定义诊断 IPC；若失败，保留失败，强制清理不能算作正常退出通过。重复安装不是跨版本升级。卸载后检查应用/卸载器/卸载注册/自己的候选清理，合成文档（安装目录外和目录内）字节完整，其他关联及默认值保持。
 
 这些检查不代替完整 Windows GUI 验收，也不保证桌面前台聚焦、渲染、输入法或关联选择界面。实际结论以最终 SHA 对应 workflow 和原始 JSON/日志为准，未执行项目不写为通过。
 
-后续测试者仅需本阶段精简清单：
+以下清单用于获准取得测试包后的实机抽查，按已有证据补缺。
 
 1. 在允许未签名测试软件的隔离 Windows x64 环境，核对 SHA-256，检查安装界面、图标、GPLv3 页、中文/空格路径和当前用户安装；保留任何安全阻止信息，不关闭系统保护。
 2. 确认原默认 Markdown 编辑器没有变化，通过“打开方式”显式选择 Milo，用合成中文/空格/#/% 文件检查冷启动、多文件和已有实例转发，确认真实编辑窗口显示；不重复此前全部人工回归。
 3. 关闭后同版本重装，再卸载；确认合成文档完整、Milo 候选和快捷方式清理、其他默认编辑器不变。该结果不标作跨版本升级通过。
-4. 在缺少 WebView2 的干净环境核对联网部署/失败反馈；离线或企业策略限制单独记录。跨版本升级、真实 UNC、提权和完整编辑/保存/打印/高 DPI 等仍按各阶段待验项保留。
+4. 在缺少 WebView2 的干净环境核对联网部署/失败反馈；离线或企业策略限制单独记录。跨版本升级、真实 UNC、提权和不同高 DPI 配置等仍需实机覆盖。
 
-仓库外持久证据计划入口：`~/Documents/Milo-verification/2026-12-10/windows-nsis/ARCHIVE_README.md`。包含源码 SHA、构建/安装运行链接、原始产物与哈希、实际检查及失败历史；未执行前不能引用为通过。
+历史阶段仓库外证据入口：`~/Documents/Milo-verification/2026-12-10/windows-nsis/ARCHIVE_README.md`。包含源码 SHA、构建/安装运行链接、原始产物与哈希、实际检查及失败历史；未执行前不能引用为通过。
