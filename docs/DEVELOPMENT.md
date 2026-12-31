@@ -179,6 +179,8 @@ MILO_TEST_URL=http://127.0.0.1:1420 MILO_OUTLINE_ARTIFACTS=/private/tmp/milo-che
 MILO_TEST_URL=http://127.0.0.1:1420 MILO_BROWSER=webkit MILO_OUTLINE_ARTIFACTS=/private/tmp/milo-check-webkit node scripts/test-find-history-browser.mjs
 ```
 
+Windows 安装版的资源和交互测量见[手动性能基线](WINDOWS_PERFORMANCE.md)。该流程独立于 CI 与 NSIS 验收。
+
 性能实验先固定样本及哈希、操作计划、构建配置与运行顺序；每组至少三次，普通／诊断分别报告。采样不得与编译或测试并行，保留全部有效结果至实验收口，后续按维护需要仅保留最小交接材料，构建和重复大产物可清理。输出使用明确的仓库外路径和不同 LABEL，避免覆盖；截图、日志、临时应用及内部报告不进入源码树，源码补丁、有效脚本和合成 fixture 应纳入 Git。
 
 持续编辑测量使用 80 ms 外部按键计划、合成纯文本粘贴；小样本在 JSON 沿用 `development` 名称，必须报告实际输入字节／哈希。诊断阶段记录 CDP Layout／Style／Script、CPU profile及完整输出；`MILO_EDITING_PHASES=1` 是单轮独立布局归因。`markdown-remark-stringify` 包含在 `markdown-serialize` 内，两者不能相加，差值也不是独立测得的纯遍历时间。rAF 仅是可渲染机会，Long Tasks 只观察 ≥50 ms，模拟 IPC 不代表原生磁盘；完整字节输出与保存状态仍须核验。输入应命中正文并由最终模型／保存全文确认。

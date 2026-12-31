@@ -1,0 +1,82 @@
+name: Windows native resource baseline
+
+on:
+  workflow_dispatch:
+    inputs:
+      pilot_run:
+        description: Leave empty for a pilot. For three serial runs enter a successful pilot run ID of this SHA.
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: milo-windows-profile
+  cancel-in-progress: false
+
+jobs:
+  measure:
+    name: Installed Milo / ${{ matrix.trial }}
+    if: github.ref == 'refs/heads/master'
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        trial: ${{ fromJSON(inputs.pilot_run && '["1","2","3"]' || '["pilot"]') }}
+    runs-on: windows-latest
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check scripts and pilot identity
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PILOT: ${{ inputs.pilot_run }}
+        run: |
+          if ($env:PILOT) {
+            if ($env:PILOT -notmatch '^\d+$') { throw 'Expected a numeric pilot run ID' }
+            $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:PILOT" | ConvertFrom-Json
+            $jobs = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:PILOT/jobs" | ConvertFrom-Json
+            if ($run.head_sha -ne $env:GITHUB_SHA -or $run.conclusion -ne 'success' -or
+                $run.path -ne '.github/workflows/windows-profile.yml' -or $jobs.total_count -ne 1 -or
+                $jobs.jobs[0].name -notmatch 'pilot' -or $jobs.jobs[0].conclusion -ne 'success') {
+              throw 'Run a successful pilot on this exact commit first'
+            }
+          }
+          foreach ($file in Get-ChildItem scripts/windows-profile/*.ps1) {
+            $tokens=$null; $problems=$null
+            $null=[Management.Automation.Language.Parser]::ParseFile($file.FullName,[ref]$tokens,[ref]$problems)
+            if ($problems.Count) { throw ($problems | Out-String) }
+          }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - run: npm ci
+      - name: Build and verify ordinary NSIS before measuring
+        shell: pwsh
+        run: ./scripts/build-windows-nsis.ps1 -Output "$env:RUNNER_TEMP/profile-package"
+      - name: Install and measure on the disposable desktop
+        shell: pwsh
+        env:
+          MILO_PROFILE_RUNNER: ${{ runner.environment }}
+        run: ./scripts/windows-profile/run.ps1 -Trial '${{ matrix.trial }}'
+      - name: Validate observations and summarize
+        shell: pwsh
+        run: node scripts/windows-profile/summary.mjs "$env:RUNNER_TEMP/milo-metrics"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: milo-profile-${{ matrix.trial }}
+          path: |
+            ${{ runner.temp }}/milo-metrics/*.json
+            ${{ runner.temp }}/milo-metrics/*.jsonl
+            ${{ runner.temp }}/milo-metrics/sampler-error.txt
+            ${{ runner.temp }}/milo-metrics/failure-desktop.png
+          retention-days: 7
+          if-no-files-found: warn
