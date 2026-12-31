@@ -195,7 +195,14 @@ function Save-Control {
     Assert-Check ([IO.File]::ReadAllText($file) -ceq 'SAVE_ORIGINAL') 'Autosave already won'
     $t=Now-Ms
     Product-Menu $script:h 1 'Save'
-    $null=Await-Ui 'disk saved' {[IO.File]::ReadAllText($file).TrimEnd("`n") -ceq $expected}
+    # Compare serialized UTF-8, not the UIA text. Milkdown escapes both
+    # underscores and emits a final LF for this edited visual paragraph.
+    $encoded=[Text.Encoding]::UTF8.GetBytes(('SAVE\_ORIGINAL\_NATIVE'+"`n"))
+    $null=Await-Ui 'disk saved' {
+        $actual=[IO.File]::ReadAllBytes($file)
+        $report.saveBytes=[Convert]::ToHexString($actual)
+        $report.saveBytes -ceq [Convert]::ToHexString($encoded)
+    }
     Emit 'action' 'save' $t
     $report.saveHash=(Get-FileHash $file).Hash
     Close-All
