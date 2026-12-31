@@ -59,8 +59,12 @@ for (let i = 1; i < samples.length; i++) {
     assert(r.length === 8 && r[2] > 0 && r[3] >= 0 && r[4] > 0 && r[6] >= 0 && r[7] >= 0)
     return [...r, ms]
   })
-  const busy = 100 * (1 - (b.idle - a.idle) / (b.total - a.total))
-  deltas.push({ start: a.ms, end: b.ms, dt, busy, rows, readMs: b.readMs, foreign: b.foreignWV })
+  // Process(_Total) sums live processes. Its raw value can decrease on exit.
+  // Idle is cumulative across processors. Use the same elapsed time base as
+  // process CPU and aggregate over whole intervals before computing the ratio.
+  const idleMs = (b.idle - a.idle) / 10000
+  assert(Number.isFinite(idleMs) && idleMs >= 0, 'Invalid system idle counter')
+  deltas.push({ start: a.ms, end: b.ms, dt, idleMs, rows, readMs: b.readMs, foreign: b.foreignWV })
 }
 function totals(rows) {
   return {
@@ -102,11 +106,7 @@ for (const e of idle) {
         owned.some((r) => r[3] > 0),
       'Missing WebView counters: ' + e.name,
     )
-    assert(
-      d.rows.some((r) => r[1] === 'sampler') &&
-        d.rows.some((r) => r[1] === 'driver') &&
-        Number.isFinite(d.busy),
-    )
+    assert(d.rows.some((r) => r[1] === 'sampler') && d.rows.some((r) => r[1] === 'driver'))
   }
   const kinds = [...new Set(tail.flatMap((d) => d.rows.map((r) => r[1])))]
   const byRole = Object.fromEntries(kinds.map((role) => [role, stats(tail, (r) => r[1] === role)]))
@@ -124,14 +124,18 @@ for (const e of idle) {
         ...totals(closest.rows.filter(app)),
       }
     }
+  const wall = sum(tail.map((d) => d.dt))
+  const busy = 100 * (1 - sum(tail.map((d) => d.idleMs)) / wall / processors)
+  const validLoad = busy >= 0 && busy <= 100
+  if (!validLoad) summary.warnings.push([e.name, 'Invalid VM idle delta', busy])
   summary.metrics[e.name] = {
     ...stats(tail, app),
     byRole,
     checkpoints,
     web: stats(tail, (r) => app(r) && r[1] !== 'main'),
-    vmBusyPct: round(mean(tail.map((d) => d.busy))),
+    vmBusyPct: validLoad ? round(busy) : null,
     samples: tail.length,
-    seconds: round(sum(tail.map((d) => d.dt)) / 1000),
+    seconds: round(wall / 1000),
     maxForeignWV: max(tail.map((d) => d.foreign)),
     peak: Object.fromEntries(
       Object.keys(peak[0]).map((k) => [k, round(max(peak.map((t) => t[k])))]),

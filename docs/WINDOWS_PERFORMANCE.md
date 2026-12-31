@@ -14,7 +14,7 @@
 
 ## 计数器与证据
 
-独立的 Windows PowerShell 采样器每秒读取系统 Process 计数器。记录格式见 [sample.ps1](../scripts/windows-profile/sample.ps1) 和 [summary.mjs](../scripts/windows-profile/summary.mjs)。每行含单调时间、整机总计与空闲计数、已排除的其他 WebView2 数量、读取耗时和进程数组。每个进程依次记录 PID/创建计数、角色、Private Bytes、Working Set - Private、Working Set、累计 CPU 时间（100 ns）、线程数、句柄数。按实际采样间隔和逻辑 CPU 数折算全机百分比。采样器和驱动单列，进程自行退出或不足一秒的短命进程可能少计。浏览器进程树按父子关系递归跟踪并用启动时间排除 PID 复用，辅以专属用户数据目录。原始命令行不上传。
+独立的 Windows PowerShell 采样器每秒读取系统 Process 计数器。记录格式见 [sample.ps1](../scripts/windows-profile/sample.ps1) 和 [summary.mjs](../scripts/windows-profile/summary.mjs)。每行含单调时间、整机总计与空闲计数、已排除的其他 WebView2 数量、读取耗时和进程数组。每个进程依次记录 PID/创建计数、角色、Private Bytes、Working Set - Private、Working Set、累计 CPU 时间（100 ns）、线程数、句柄数。按实际采样间隔和逻辑 CPU 数折算全机百分比。整机负载用统计窗口内累计 Idle 增量除以逻辑 CPU 总可用时间后取补数。Process(\_Total) 会随进程退出回落，只保留作辅助记录。采样器和驱动单列，进程自行退出或不足一秒的短命进程可能少计。浏览器进程树按父子关系递归跟踪并用启动时间排除 PID 复用，辅以专属用户数据目录。原始命令行不上传。
 
 私有提交量不等于驻留量，工作集求和重复统计共享页。报告以私有驻留为主，并列私有提交和工作集求和。不能直接对标 macOS physical footprint。磁盘区分文件长度和文件系统分配量，按安装目录、Roaming、Local、缓存子集分别记录。跳过重解析点，列出访问异常及多硬链接文件。临时文件检查只覆盖已知目录、测试文档旁与系统临时目录顶层的 Milo 命名文件。共享 WebView2 运行时不计入安装目录。
 
