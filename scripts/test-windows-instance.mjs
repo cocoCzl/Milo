@@ -1,9 +1,9 @@
 // Native Windows IPC/window test. No WebView/editor or real user files.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { resolve, join, basename } from 'node:path'
+import { resolve, join, basename, toNamespacedPath } from 'node:path'
 
 assert.equal(process.platform, 'win32', 'This probe requires a real Windows runner')
 const output = process.env.MILO_INSTANCE_ARTIFACTS || join(tmpdir(), 'milo-windows-instance')
@@ -171,7 +171,9 @@ async function measureSlowPath({
   assert.equal(result.final.requests.filter((r) => r.error).length, missing ? 1 : 0)
   for (const r of result.final.requests) {
     if (r.error) assert.match(r.error, /Could not resolve launch path/)
-    else assert(r.path.endsWith(join(cwd, basename(r.path))))
+    // TEMP can contain a DOS 8.3 alias (RUNNER~1). Compare the full resolved
+    // target, including the sender's directory and the extended path prefix.
+    else assert.equal(r.path, toNamespacedPath(await realpath(join(cwd, basename(r.path)))))
   }
   assert.equal(result.final.activationGeneration, senders.length)
   assert(result.final.visible && !result.final.minimized)
