@@ -191,37 +191,15 @@ function Wait-ProductMainWindow([Diagnostics.Process] $Product,[string] $Control
  return $result.handle
 }
 
-function Product-Source([IntPtr] $Handle) {
- return @(Product-Elements $Handle | Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::Edit -and $_.Current.Name -match 'Markdown (source|源码)' }) | Select-Object -First 1
-}
 function Product-Value($Element) {
  if ($null -eq $Element) { return $null }
  return $Element.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
 }
-function Product-Type([IntPtr] $Handle,[string] $Text) {
- Product-Foreground $Handle
- # Mode switches and dismissing a modal publish accessibility asynchronously.
- Wait-Observed { $null -ne (Product-Source $Handle) } 'accessible Source editor after transition'
- $source=Product-Source $Handle
- Assert-Check ($null -ne $source) 'Source edit field unavailable'
- $source.SetFocus()
- $inputReady=@{key='';stable=0}
- Wait-Observed {
-  $current=Product-Source $Handle
-  if($null -eq $current -or -not $current.Current.HasKeyboardFocus -or -not $current.Current.IsEnabled){$inputReady.stable=0;return $false}
-  $value=$current.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current
-  if($value.IsReadOnly){$inputReady.stable=0;return $false}
-  $key=($current.GetRuntimeId() -join ':')+'|'+$current.Current.Name+'|'+$value.Value
-  if($key -eq $inputReady.key){$inputReady.stable++}else{$inputReady.key=$key;$inputReady.stable=1}
-  return $inputReady.stable -ge 2
- } 'stable mounted Source owns actual keyboard focus'
- Assert-Check ([MiloProductUi]::Chord(@(0x11,0x41)) -eq 4) 'Ctrl+A input failed'
- Assert-Check ([MiloProductUi]::Text($Text) -eq $Text.Length*2) 'Unicode OS input failed'
- Wait-Observed { $actual=Product-Value (Product-Source $Handle); $null -ne $actual -and $actual.Replace("`r`n","`n") -ceq $Text.Replace("`r`n","`n") } 'full source publication'
-}
+. "$PSScriptRoot/windows-source-input.ps1"
 function Product-Menu([IntPtr] $Handle,[int] $Submenu,[string] $Label) {
- $tabsBefore=0
- if($Label -eq 'New Document') { $tabsBefore=@(Product-Elements $Handle | Where-Object {$_.Current.ControlType -eq [Windows.Automation.ControlType]::TabItem}).Count }
+ if($Label -eq 'New Document') {
+  $previousTabs=@(Product-Elements $Handle | Where-Object {$_.Current.ControlType -eq [Windows.Automation.ControlType]::TabItem} | ForEach-Object {$_.GetRuntimeId() -join ':'})
+ }
  $m=[MiloProductUi]::GetSubMenu([MiloProductUi]::GetMenu($Handle),$Submenu)
  $found=$false
  for($index=0;$index -lt [MiloProductUi]::GetMenuItemCount($m);$index++) {
@@ -237,7 +215,13 @@ function Product-Menu([IntPtr] $Handle,[int] $Submenu,[string] $Label) {
  if($Label -eq 'New Document') {
   # WM_COMMAND only enqueues the frontend action. An old Source field may
   # remain accessible until the new tab is committed; never type into it.
-  Wait-Observed {@(Product-Elements $Handle | Where-Object {$_.Current.ControlType -eq [Windows.Automation.ControlType]::TabItem}).Count -eq $tabsBefore+1} 'new document tab committed'
+  Wait-Observed {
+   $tabsNow=@(Product-Elements $Handle | Where-Object {$_.Current.ControlType -eq [Windows.Automation.ControlType]::TabItem})
+   if($tabsNow.Count -ne $previousTabs.Count+1){return $false}
+   $currentTab=@($tabsNow | Where-Object {$_.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected})
+   return $currentTab.Count -eq 1 -and $currentTab[0].Current.Name -ceq 'Untitled' -and
+    ($currentTab[0].GetRuntimeId() -join ':') -notin $previousTabs
+  } 'new document tab committed and selected'
  }
 }
 function Product-Snapshot([IntPtr] $Handle,[string] $Prefix) {

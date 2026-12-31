@@ -80,13 +80,20 @@ function Enter-SafetyDocument([string] $Path,[string] $Stage,[switch] $Forward) 
 function Add-SafetyMarker([string] $Path,[string] $Text,[string] $Suffix) {
  Product-Foreground $script:h
  $label=[IO.Path]::GetFileName($Path)+$(if($sourceMode){' Markdown 源码（完整文件）'}else{' Markdown 文档'})
- $field=@(Product-Elements $script:h | Where-Object {
+ $fields=@(Product-Elements $script:h | Where-Object {
   $_.Current.Name -ceq $label -and $_.Current.IsKeyboardFocusable -and -not $_.Current.IsOffscreen
- }) | Select-Object -Last 1
- Assert-Check ($null -ne $field) "No focusable active editor: $label"
+ })
+ Assert-Check ($fields.Count -eq 1) "Expected one focusable active editor: $label"
+ $field=$fields[0]
  $field.SetFocus()
  Wait-State {$field.Current.HasKeyboardFocus -and $field.Current.IsEnabled -and [MiloProductUi]::GetForegroundWindow() -eq $script:h} 'actual editor focused'
  Assert-Check (Test-SafetyView (Read-SafetyView) $Path $Text $sourceMode) 'Unexpected path or text before append'
+ if($sourceMode){
+  $initial=Wait-ProductSource $script:h 'marker-before' $Text $Path
+  $null=Send-SourceEdit $script:h $initial 'marker' $Text ($Text+$Suffix) $Path -Append
+  Assert-Check (Test-SafetyView (Read-SafetyView) $Path ($Text+$Suffix) $true) 'Unexpected path or text after append'
+  return
+ }
  Assert-Check ([MiloProductUi]::Chord(@(0x11,0x23)) -eq 4) 'Ctrl+End input failed'
  $focus=[MiloProductUi]::ReadInputFocus($script:h)
  Event 'append-at-end' @{path=$Path;editor=$label;inputFocus=$focus;marker=$Suffix;native=State}

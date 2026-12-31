@@ -103,13 +103,13 @@ try {
   Product-Click $h 'Source'
   [IO.File]::SetAttributes($failurePath,$permissions -bor [IO.FileAttributes]::ReadOnly)
   try {
-   Product-Type $h 'UNSAVED_AFTER_WRITE_FAILURE'
+   Product-Type $h 'UNSAVED_AFTER_WRITE_FAILURE' 'ORIGINAL_BYTES' $failurePath
    Product-Menu $h 0 'Quit Milo'
    Wait-Observed {$null -ne (Product-Button $h 'Keep editing')} 'save failure retains close decision'
    Assert-Check (-not $p.HasExited -and [MiloProductUi]::IsWindowVisible($h)) 'Save failure lost live window'
    Assert-Check ([IO.File]::ReadAllText($failurePath) -ceq 'ORIGINAL_BYTES') 'Save failure changed original'
    Product-Snapshot $h "$Output/save-failure-confirmation"
-   Test-QuitInput 'failed-save-cancel' 'UNSAVED_AFTER_WRITE_FAILURE' 'EDITABLE_AFTER_FAILED_QUIT' -Cancel -TabName '只读退出失败.md'
+   Test-QuitInput 'failed-save-cancel' 'UNSAVED_AFTER_WRITE_FAILURE' 'EDITABLE_AFTER_FAILED_QUIT' -Cancel -Path $failurePath
    $checks.Add(@{stage='save-failure';originalIntact=$true;windowVisible=$true;cancelledAndEditable=$true;source=(Product-Value (Product-Source $h))})
    Product-Menu $h 0 'Quit Milo'
    Product-Click $h 'Discard changes'
@@ -120,7 +120,7 @@ try {
  $report.passed=$true
 } catch {
  $report.error=$_.Exception.ToString();$report.stack=$_.ScriptStackTrace
- try {Product-DesktopSnapshot "$Output/failure";Quit-Event 'failure' (Read-QuitSource)}catch{$report.observationError=$_.Exception.Message}
+ try {Product-DesktopSnapshot "$Output/failure";Source-Event 'failure' (Read-ProductSource $h)}catch{$report.observationError=$_.Exception.Message}
  # Preserve actual startup/recent paths if a native picker outcome differs
  # from its visible filename. These profiles exist only on a fresh runner.
  try {

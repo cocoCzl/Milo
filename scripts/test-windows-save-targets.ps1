@@ -10,7 +10,7 @@ $results=[Collections.Generic.List[object]]::new()
 # eight cases in run 49772585674, despite the product rendering normally.
 # Each invocation still has a separate script scope, Milo process, profile,
 # synthetic files and failure evidence. No failed case skips a later case.
-foreach($script in @('test-windows-save-target-case.ps1','windows-product-ui.ps1','windows-save-safety.ps1')) {
+foreach($script in @('test-windows-save-target-case.ps1','windows-product-ui.ps1','windows-source-input.ps1','windows-save-safety.ps1')) {
  $tokens=$null;$errors=$null
  [void][Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot $script),[ref]$tokens,[ref]$errors)
  Assert-Check ($errors.Count -eq 0) "PowerShell parse failed: $script : $errors"

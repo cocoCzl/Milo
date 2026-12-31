@@ -18,7 +18,11 @@ public static class FilenameFixture {
  public static bool Retire(string fault){if(Stage!=FaultStage||Fault!=fault||Remaining==0)return false;if(Remaining>0)Remaining--;return true;}
 }
 public static class MiloProductUi {
- public static uint Chord(ushort[] keys){return (uint)keys.Length*2;}
+ public static int Chords,Texts;
+ public static uint Chord(ushort[] keys){Chords++;return (uint)keys.Length*2;}
+ public static uint Text(string text){Texts++;return (uint)text.Length*2;}
+ public static bool IsWindowVisible(IntPtr h){return true;}
+ public static object ReadInputFocus(IntPtr h){return null;}
  public static uint GetClipboardSequenceNumber(){return 42;}
  public static void SelectEditText(IntPtr h){FilenameFixture.Selects++;}
  public static void PasteEditClipboard(IntPtr h){FilenameFixture.Pastes++;}
@@ -105,5 +109,42 @@ foreach($case in $cases) {
   else{Assert-Check ($failure.Exception.Message.Contains('Fixture observation deadline')) 'Persistent retirement was falsely accepted'}
  }
  Write-Output "PASS fake UIA $($case.stage)/$($case.fault): select=$([FilenameFixture]::Selects), paste=$([FilenameFixture]::Pastes), failed=$($null -ne $failure)"
+}
+. "$PSScriptRoot/windows-source-input.ps1"
+function Source-Event($Stage,$Detail){}
+function New-SourceSample([string] $Text) {
+ return [ordered]@{
+  pid=7;main=10;foreground=@{Handle=10;Pid=7;Class='Tauri Window';Enabled=$true}
+  keys=@{Active=10;Focus=20;MenuOwner=0;Ctrl=$false;Alt=$false;Shift=$false;Win=$false}
+  buttons=@();selected=@(@{name='Untitled';path='Untitled';id='new'});focused=@{id='edit';pid=9}
+  field=@{id='edit';provider=9;name='Untitled Markdown source (whole file)';enabled=$true;readOnly=$false
+   offscreen=$false;focused=$true;text=$Text;selection=@{supported=$true;document=$Text;all=$false;atEnd=$false}}
+ }
+}
+foreach($fault in @({$s.keys.Ctrl=$true},{$s.keys.Active=15},{$s.foreground.Pid=11},{$s.focused.id='button'},
+ {$s.focused.pid=7},{$s.selected[0].path='old'},{$s.field.readOnly=$true},{$s.field.text='stale'},{$s.buttons=@('Keep editing')})){
+ $s=New-SourceSample ''
+ & $fault
+ Assert-Check (-not (Test-SourceReady $s '' 'Untitled' '')) "Accepted invalid input state: $fault"
+}
+$p=@{HasExited=$false}
+function Read-ProductSource($Handle){
+ if([MiloProductUi]::Texts){return New-SourceSample 'NATIVE_长扩展.markdown'}
+ return $initial
+}
+foreach($kind in @('empty','selected','partial')){
+ [MiloProductUi]::Chords=0;[MiloProductUi]::Texts=0
+ $before=if($kind -eq 'empty'){''}else{'original'}
+ $initial=New-SourceSample $before
+ $initial.field.selection.all=$kind -eq 'selected'
+ $start=Wait-ProductSource 10 'start' $before 'Untitled'
+ try {
+  $null=Send-SourceEdit 10 $start 'fixture' $before 'NATIVE_长扩展.markdown' 'Untitled'
+  Assert-Check ($kind -ne 'partial') 'Accepted a partial selection'
+ } catch {
+  if($kind -ne 'partial' -or -not $_.Exception.Message.Contains('Fixture observation deadline: fixture-selection')){throw}
+ }
+ Assert-Check ([MiloProductUi]::Chords -eq [int]($kind -ne 'empty') -and [MiloProductUi]::Texts -eq [int]($kind -ne 'partial')) "Unexpected input count: $kind"
+ Write-Output "PASS fake Source $kind chords=$([MiloProductUi]::Chords) texts=$([MiloProductUi]::Texts)"
 }
 Write-Output 'PASS: portable host regressions only; fake provider/input sink, not Windows product/native validation'

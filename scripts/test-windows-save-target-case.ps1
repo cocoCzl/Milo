@@ -170,9 +170,20 @@ try {
   Start-Product
   foreach($name in @('无扩展名','普通.md','长扩展.markdown','大写.MD','混合.MarkDown','中文 空格 #%25.md')) {
    Product-Menu $h 1 'New Document';Product-Click $h 'Source';$text="NATIVE_$name";Product-Type $h $text
+   Confirm-SourceDraft 'names' $text
    Product-Menu $h 1 'Save';$inputPath=Join-Path $Output $name;Product-SavePicker $h $inputPath
    $actual=if($name -match '\.(md|markdown)$'){$inputPath}else{"$inputPath.md"}
-   Wait-State {(Test-Path -LiteralPath $actual) -and [IO.File]::ReadAllText($actual) -ceq $text} 'native-filename-exact-bytes'
+   $expectedBytes=[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($text))
+   Wait-State {
+    (Test-Path -LiteralPath $actual) -and [Convert]::ToBase64String([IO.File]::ReadAllBytes($actual)) -ceq $expectedBytes
+   } 'native-filename-exact-bytes'
+   Wait-State {
+    $current=@(Tabs | Where-Object {$_.selected})
+    return $current.Count -eq 1 -and $current[0].pathHelp -cin @($actual,('\\?\'+$actual)) -and
+     [MiloProductUi]::IsWindowEnabled($h) -and [MiloProductUi]::GetForegroundWindow() -eq $h -and
+     (Product-Value (Product-Source $h)) -ceq $text
+   } 'saved tab path and exact Source restored after picker'
+   Source-Event 'names-saved' (Read-ProductSource $h)
    $checks.Add(@{stage='filename';input=$inputPath;actual=$actual;sha256=(Get-FileHash -LiteralPath $actual).Hash})
   }
   Product-Menu $h 1 'New Document';Product-Click $h 'Source';Product-Type $h 'DEFAULT_NAME_CONTENT'
@@ -214,7 +225,7 @@ try {
   if($Scenario -eq 'changed'){
    # Readonly failure leaves a real local dirty version with fixed autosave on.
    [IO.File]::SetAttributes($source,[IO.FileAttributes]::ReadOnly)
-   Product-Type $h 'LOCAL_UNSAVED_A';Product-Menu $h 1 'Save'
+   Product-Type $h 'LOCAL_UNSAVED_A' $original $source;Product-Menu $h 1 'Save'
    Wait-State {$null -ne (Product-Button $h 'Try again')} 'local-save-failure-before-save-as'
    Assert-Check ((Product-Value (Product-Source $h)) -ceq 'LOCAL_UNSAVED_A') 'Local dirty text absent'
   }
@@ -231,7 +242,7 @@ try {
    } 'cancelled-save-selection-restored-editable-A'
    $checks.Add(@{stage='cancel-disk-and-tab-preserved';source=$source;target=$target;tabs=$afterTabs;workspace=Workspace;quitBranch=$Scenario})
    if($Scenario -eq 'cancel-edit') {
-    Product-Type $h 'EDITABLE_AFTER_CANCEL'
+    Product-Type $h 'EDITABLE_AFTER_CANCEL' $original $source
     Wait-State {[IO.File]::ReadAllText($source) -ceq 'EDITABLE_AFTER_CANCEL'} 'auto-save-resumed-on-A-after-cancel'
     Assert-Check ([IO.File]::ReadAllText($target) -ceq $targetOriginal) 'Post-cancel edit wrote B instead of A'
     Evidence 'cancel-editable-autosaved'
@@ -251,7 +262,7 @@ try {
    Replace-Choice $target
    Wait-State {[IO.File]::ReadAllText($target) -ceq $original} 'B-explicitly-replaced'
    Assert-Check ([IO.File]::ReadAllText($source) -ceq $original) 'Source A changed'
-   Product-Type $h 'CONTINUED_AUTOSAVE_ON_B'
+   Product-Type $h 'CONTINUED_AUTOSAVE_ON_B' $original $target
    Wait-State {[IO.File]::ReadAllText($target) -ceq 'CONTINUED_AUTOSAVE_ON_B'} 'successful-save-as-autosaves-B'
    Assert-Check ([IO.File]::ReadAllText($source) -ceq $original) 'Continued editing wrote A'
    $checks.Add(@{stage='replacement-and-autosave';sourceIntact=$true;targetSha256=(Get-FileHash -LiteralPath $target).Hash;tabs=Tabs})
@@ -260,7 +271,7 @@ try {
  } elseif($Scenario -in @('reload','copy','overwrite')) {
   [IO.File]::SetAttributes($source,[IO.FileAttributes]::ReadOnly)
   Start-Product $source;$local="LOCAL_UNSAVED_$Scenario";$external="EXTERNAL_SUCCESS_$Scenario"
-  Product-Type $h $local;Product-Menu $h 1 'Save'
+  Product-Type $h $local $original $source;Product-Menu $h 1 'Save'
   Wait-State {$null -ne (Product-Button $h 'Try again')} 'real-readonly-failure'
   Assert-Check ((Product-Value (Product-Source $h)) -ceq $local) 'Local dirty text missing'
   Assert-Check ([IO.File]::ReadAllText($source) -ceq $original) 'Failed save changed disk'
@@ -272,7 +283,7 @@ try {
   if($Scenario -eq 'reload') {
    Product-Click $h 'Reload file' "$Output/reload-click.jsonl"
    Wait-State {(Product-Value (Product-Source $h)) -ceq $external} 'reload-exact-external-version'
-   Product-Type $h 'EDIT_AFTER_RELOAD_AUTOSAVED'
+   Product-Type $h 'EDIT_AFTER_RELOAD_AUTOSAVED' $external $source
    Wait-State {[IO.File]::ReadAllText($source) -ceq 'EDIT_AFTER_RELOAD_AUTOSAVED'} 'autosave-recovers-after-reload'
   } else {
    Product-Click $h 'Keep local edits' "$Output/keep-local-click.jsonl"
@@ -292,7 +303,7 @@ try {
  } elseif($Scenario -eq 'open-target') {
   $targetAttributes=[IO.File]::GetAttributes($target)
   [IO.File]::SetAttributes($target,[IO.FileAttributes]::ReadOnly)
-  Start-Product $target;Product-Type $h 'UNSAVED_TARGET_B';Product-Menu $h 1 'Save'
+  Start-Product $target;Product-Type $h 'UNSAVED_TARGET_B' $targetOriginal $target;Product-Menu $h 1 'Save'
   Wait-State {$null -ne (Product-Button $h 'Try again')} 'dirty-target-save-failure'
   Assert-Check ([IO.File]::ReadAllText($target) -ceq $targetOriginal -and (Product-Value (Product-Source $h)) -ceq 'UNSAVED_TARGET_B') 'Readonly failure did not retain both B versions'
   Evidence 'dirty-B-before-unlock'
