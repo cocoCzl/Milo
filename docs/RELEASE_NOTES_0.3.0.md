@@ -1,5 +1,9 @@
 # Milo 0.3.0 — First public beta / 首个公开测试版
 
+> 历史记录。此预发布版本及附件已下架，以下安装说明仅反映当时的发布情况。
+>
+> Historical record. This prerelease and its assets have been withdrawn. The installation instructions below describe the original release.
+
 Milo is a free, local-first Markdown editor with visual editing, local open/save, tabs, folder browsing, outline and appearance preferences. This release includes the preferences visibility fix.
 
 - **macOS 13+; Universal DMG** for Apple Silicon (arm64) and Intel (x86_64). No Node.js, Rust or build tools needed.

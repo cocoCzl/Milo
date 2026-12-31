@@ -29,7 +29,7 @@ npm run tauri -- dev
 
 ## 检查
 
-项目首页以 [README.md](../README.md) 的中文内容为默认，英文版为 [README.en.md](../README.en.md)；[旧中文入口](../README.zh-CN.md) 只用于历史链接跳转。两版功能、下载、版本和限制须同步。
+项目首页以 [README.md](../README.md) 的中文内容为默认，英文版为 [README.en.md](../README.en.md)；[旧中文入口](../README.zh-CN.md) 只用于历史链接跳转。两版的功能介绍、分发状态、版本和限制须同步。
 
 在仓库根目录运行。以下示例采用 Bash（Windows 可用 Git Bash）。CI 定义以 [.github/workflows/ci.yml](../.github/workflows/ci.yml) 为准。
 
@@ -76,7 +76,7 @@ MILO_OUTLINE_ARTIFACTS=/private/tmp/milo-browser-check-webkit MILO_BROWSER=webki
 
 ### 构建宿主与当前产物
 
-当前 `master` 为 **0.4.2 未发布开发版**，主要用于验证稳定性、性能、内存占用和跨版本升级。0.4.1 未对外发布，公开下载仍为 macOS v0.4.0。Windows 正式支持计划在 0.5.0 提供。开发期间不创建新的 0.4.x 发布标签或正式安装包，详见[发布指南](RELEASE.md#windows-开发与-050-版本策略)。
+当前 `master` 为 **0.4.2 未发布开发版**，暂不提供公开安装包。v0.3.0 和 v0.4.0 的预发布包已下架，Git 标签保留。0.4.1 未对外发布。计划在 0.5.0 正式支持 macOS 和 Windows。开发期间不创建新的 0.4.x 发布标签或正式安装包，详见[发布指南](RELEASE.md#windows-开发与-050-版本策略)。
 
 `npm run build` 只生成前端 `dist/`。本机执行 `npm run tauri -- build` 默认构建宿主架构的 Release，macOS 使用基础配置生成 DMG，Windows 合并 `tauri.windows.conf.json` 生成 NSIS。未指定 target 时看 `src-tauri/target/release/bundle/` 下的 `dmg/` 或 `nsis/`。指定 Windows x64 target 的命令和输出位置见 [NSIS 测试说明](WINDOWS_NSIS_TESTING.md)。本机单架构构建不能当作 macOS Universal 发行包。
 
@@ -87,6 +87,8 @@ MILO_OUTLINE_ARTIFACTS=/private/tmp/milo-browser-check-webkit MILO_BROWSER=webki
 | Windows CI       | windows-latest，Debug 应用，无安装包                                 | 前端、Rust、原生文件操作和独立双进程探针                                                           |
 | Windows x64 NSIS | full、save 各用独立 windows-latest，各自构建并安装普通未签名 Release | 两者均执行 14 项保存回归，full 还验证快捷键、退出、导出和同版本重装等。只上传证据与构建元数据      |
 | macOS 发布工作流 | macos-latest，Universal DMG 和 SHA-256                               | 仅授权发布时构建两个 Apple target，检查 ad-hoc 签名和包体                                          |
+
+日常验收优先记录提交 SHA、运行链接、结论和必要哈希。保留关键失败现场和会过期且无法重建的证据，避免重复下载和长期保存整套成功产物。
 
 普通 CI 在 master 推送、PR 或手动运行时执行，发布工作流传入 `source_ref` 时仍复用原有 macOS 门禁。独立 NSIS 工作流只在 master 推送或手动运行时执行。两种 runner 上的证据、[单实例探针](WINDOWS_SINGLE_INSTANCE.md)、[快捷键回归](WINDOWS_SHORTCUTS.md)与[真人 GUI 验收](WINDOWS_GUI_ACCEPTANCE.md)分开记录。
 

@@ -1,5 +1,9 @@
 # Milo 0.4.0 — Pre-release / 预发布版
 
+> 历史记录。此预发布版本及附件已下架，以下安装说明仅反映当时的发布情况。
+>
+> Historical record. This prerelease and its assets have been withdrawn. The installation instructions below describe the original release.
+
 This prerelease collects the changes since the public v0.3.0 beta. Version 0.3.9 was an unreleased development version.
 
 - Clearer grouped menus and long tabs, sidebar Quick Open and a resizable outline.
