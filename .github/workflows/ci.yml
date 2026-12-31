@@ -59,6 +59,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+      - name: Record development toolchain
+        run: |
+          node --version
+          npm --version
+          rustc -vV
+          cargo --version
       - run: npm ci
       - name: Check application version consistency
         run: |
@@ -109,6 +115,10 @@ jobs:
           name: windows-save-native
           path: ${{ runner.temp }}/milo-windows-save
           include-hidden-files: true
+      - name: Check declared Rust minimum against native locked dependencies
+        if: ${{ !inputs.source_ref }}
+        shell: bash
+        run: bash scripts/check-rust-minimum.sh
 
   verify:
     name: Verify macOS build
@@ -124,6 +134,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+      - name: Record development toolchain
+        run: |
+          node --version
+          npm --version
+          rustc -vV
+          cargo --version
       - run: npm ci
       - name: Check application version consistency
         run: node scripts/check-release-version.mjs "v$(node -p 'require("./package.json").version')"
@@ -203,3 +219,7 @@ jobs:
       - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
       - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
       - run: npm run tauri -- build --debug
+      - name: Check declared Rust minimum against native locked dependencies
+        if: ${{ !inputs.source_ref }}
+        shell: bash
+        run: bash scripts/check-rust-minimum.sh

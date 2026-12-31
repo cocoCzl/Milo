@@ -8,7 +8,11 @@ Milo 使用 React、TypeScript、Milkdown/ProseMirror 和 Tauri/Rust。领域术
 
 ## 环境与启动
 
-需要 macOS、Node.js 24、稳定版 Rust、Xcode Command Line Tools；发布构建另需两个 macOS Rust target。按锁文件安装，不在无关任务中升级依赖。
+推荐使用 Git、Node.js 24 LTS（随附 npm 11）和 rustup 管理的最新稳定版 Rust，安装 rustfmt、Clippy。按锁文件安装，不在无关任务中升级依赖。
+
+- `package.json` 的 engines 沿用当前两平台锁定依赖的范围。Node.js 受 Milkdown 间接依赖 nanoid 的 `^22 || ^24 || >=26` 约束，Rollup 声明 npm ≥ 8。该范围只描述引擎约束，完整 CI 使用 Node.js 24 及其随附 npm，未逐一验证所有组合。请用推荐版本维护 v3 锁文件。
+- 当前锁定依赖要求 Rust **1.88.0** 起，包含 time、darling、serde_with 等。普通双平台 CI 记录实际版本，用 stable 执行格式、Clippy、测试和构建，再按 `Cargo.toml` 声明用最低版本执行 `cargo check --locked --all-targets`。最低版本检查覆盖默认功能、构建依赖与测试目标，不保证所有可选功能或旧工具链上的打包。
+- macOS 需要 Xcode Command Line Tools。Windows x64 需要 Visual Studio Build Tools 的“使用 C++ 的桌面开发”、Windows SDK、MSVC Rust 工具链（`x86_64-pc-windows-msvc`）及 WebView2 Runtime。
 
 ```sh
 npm ci

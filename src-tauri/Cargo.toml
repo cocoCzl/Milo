@@ -4,7 +4,7 @@ version = "0.4.1"
 description = "A local-first Markdown editor"
 authors = ["Milo contributors"]
 edition = "2021"
-rust-version = "1.77.2"
+rust-version = "1.88.0"
 
 [lib]
 name = "milo_lib"
