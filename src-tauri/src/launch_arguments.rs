@@ -47,11 +47,15 @@ fn resolve(argument: &str, cwd: &Path) -> Result<String, String> {
     {
         return Err("Unsupported file type: expected .md or .markdown.".into());
     }
+    #[cfg(all(windows, feature = "instance-test"))]
+    crate::instance_probe::before_io(&path, "metadata");
     let metadata =
         std::fs::metadata(&path).map_err(|error| format!("Could not open launch path: {error}"))?;
     if !metadata.is_file() {
         return Err("The launch path is not a regular Markdown file.".into());
     }
+    #[cfg(all(windows, feature = "instance-test"))]
+    crate::instance_probe::before_io(&path, "canonicalize");
     let canonical = std::fs::canonicalize(path)
         .map_err(|error| format!("Could not resolve launch path: {error}"))?;
     canonical

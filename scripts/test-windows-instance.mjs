@@ -1,9 +1,9 @@
 // Native Windows IPC/window test. No WebView/editor or real user files.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { resolve, join } from 'node:path'
+import { resolve, join, basename } from 'node:path'
 
 assert.equal(process.platform, 'win32', 'This probe requires a real Windows runner')
 const output = process.env.MILO_INSTANCE_ARTIFACTS || join(tmpdir(), 'milo-windows-instance')
@@ -12,6 +12,8 @@ const root = await mkdtemp(join(tmpdir(), 'milo-instance-'))
 const binary = resolve('src-tauri/target/debug/examples/windows_instance_probe.exe')
 const processes = []
 const observations = []
+const slowPaths = []
+const now = () => Math.round(performance.now())
 const commands = new Map()
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
 async function waitFor(check, label, timeout = 15000) {
@@ -23,9 +25,9 @@ async function waitFor(check, label, timeout = 15000) {
   }
   throw new Error(`Timed out: ${label}`)
 }
-async function state(directory) {
+async function state(directory, file = 'state.json') {
   try {
-    return JSON.parse(await readFile(join(directory, 'state.json'), 'utf8'))
+    return JSON.parse(await readFile(join(directory, file), 'utf8'))
   } catch {
     return null
   }
@@ -38,20 +40,22 @@ async function command(directory, action, extra = {}) {
     const snapshot = await state(directory)
     return snapshot?.command === id && snapshot
   }, action)
-  observations.push({ directory, action, ...result })
+  observations.push({ ms: now(), directory, action, ...result })
   return result
 }
-function launch(directory, cwd, args) {
+function launch(directory, cwd, args, hold) {
+  const started = now()
   const child = spawn(binary, args, {
     cwd,
     shell: false,
     env: {
       ...process.env,
+      ...(hold ? { MILO_INSTANCE_PROBE_HOLD: hold } : {}),
       MILO_INSTANCE_PROBE_DIR: directory,
       MILO_INSTANCE_PROBE_ID: `io.github.milo.instance-probe-${directory.split(/[\\/]/).at(-1)}`,
     },
   })
-  const record = { pid: child.pid, cwd, args, stdout: '', stderr: '' }
+  const record = { started, pid: child.pid, cwd, args, stdout: '', stderr: '' }
   child.stdout.on('data', (data) => {
     record.stdout += data
   })
@@ -64,6 +68,7 @@ function launch(directory, cwd, args) {
       resolve(record)
     })
     child.on('exit', (code, signal) => {
+      record.exited = now()
       record.code = code
       record.signal = signal
       resolve(record)
@@ -83,6 +88,99 @@ async function acknowledgeAll(directory) {
   const snapshot = await command(directory, 'snapshot')
   for (const request of snapshot.requests)
     await command(directory, 'ack', { requestId: request.id })
+}
+
+// A synthetic pause immediately before a real local filesystem operation.
+// Never probe a live network share or require an unreachable server.
+async function measureSlowPath({
+  stage,
+  cold = false,
+  batch = false,
+  confirming = false,
+  missing = false,
+  view,
+}) {
+  const dir = await mkdtemp(join(root, 'slow-'))
+  const cwd = join(dir, '发起 目录')
+  await mkdir(cwd)
+  const slow = 'slow B.md'
+  const files = batch ? ['A.md', slow, 'C.md'] : [slow]
+  for (const name of [...files, 'D.md']) await writeFile(join(cwd, name), '# synthetic')
+  const result = { dir, stage, cold, batch, confirming, missing, view }
+  slowPaths.push(result)
+  const primary = launch(dir, cold ? cwd : root, cold ? files : [], stage)
+  const senders = []
+  if (!cold) {
+    await waitFor(() => state(dir), 'warm receiver ready')
+    const before = await command(dir, view)
+    assert(view === 'hide' ? !before.visible : before.minimized)
+    if (confirming) await command(dir, 'begin-close')
+    senders.push(launch(dir, cwd, files))
+  }
+  try {
+    result.entered = await waitFor(() => state(dir, 'entered.json'), 'controlled ' + stage)
+    result.enteredMs = now()
+    assert.equal(result.entered.pid, primary.child.pid)
+    if (missing) await unlink(join(cwd, slow))
+    // Release is controlled by this process, independent of Tauri. On the
+    // synchronous implementation these launches are stuck behind LaunchGate.
+    senders.push(launch(dir, cwd, ['D.md']))
+    senders.push(launch(dir, cwd, []))
+    const probeDeadline = now() + 3000
+    while (now() < probeDeadline) {
+      if (
+        (await state(dir, 'pulse.json')) &&
+        senders.every((p) => p.record.code === 0) &&
+        (await state(dir))
+      )
+        break
+      await sleep(20)
+    }
+    result.exitedWhileHeld = senders.map((p) => p.record.code === 0)
+    result.readyWhileHeld = !!(await state(dir))
+    result.pulseWhileHeld = await state(dir, 'pulse.json')
+    if (result.pulseWhileHeld && result.readyWhileHeld && result.exitedWhileHeld.every(Boolean)) {
+      result.during = await command(dir, 'snapshot')
+      if (!confirming) await command(dir, 'begin-close')
+      result.close = await command(dir, 'complete-close')
+      assert.match(result.close.closeResult, /launch request arrived while closing/)
+      await command(dir, 'cancel-close')
+    }
+  } finally {
+    result.releaseMs = now()
+    await writeFile(join(dir, 'release'), 'resume real I/O')
+  }
+  await Promise.all(senders.map(exited))
+  result.pulse = await waitFor(() => state(dir, 'pulse.json'), 'event-loop task')
+  assert.equal(result.pulse.onMain, true)
+  await waitFor(() => state(dir), 'ready after release')
+  if (confirming && !result.close) {
+    result.close = await command(dir, 'complete-close')
+    assert.match(result.close.closeResult, /launch request arrived while closing/)
+    await command(dir, 'cancel-close')
+  }
+  const expected = [...files, 'D.md']
+  result.final = await waitFor(async () => {
+    const current = await command(dir, 'snapshot')
+    return current.requests.length >= expected.length && current
+  }, 'retained requests after release')
+  assert.deepEqual(
+    result.final.requests.map((r) => basename(r.path)),
+    expected,
+  )
+  assert.equal(result.final.requests.filter((r) => r.error).length, missing ? 1 : 0)
+  for (const r of result.final.requests) {
+    if (r.error) assert.match(r.error, /Could not resolve launch path/)
+    else assert(r.path.endsWith(join(cwd, basename(r.path))))
+  }
+  assert.equal(result.final.activationGeneration, senders.length)
+  assert(result.final.visible && !result.final.minimized)
+  await acknowledgeAll(dir)
+  result.consumed = await command(dir, 'snapshot')
+  assert.deepEqual(result.consumed.requests, [])
+  await command(dir, 'shutdown')
+  await exited(primary)
+  console.log('Slow path observation', JSON.stringify(result))
 }
 
 try {
@@ -183,6 +281,13 @@ try {
   await acknowledgeAll(cold)
   await command(cold, 'shutdown')
   await exited(survivor)
+  for (const scenario of [
+    { stage: 'metadata', view: 'hide', batch: true },
+    { stage: 'canonicalize', view: 'minimize', confirming: true, missing: true },
+    { stage: 'metadata', cold: true },
+    { stage: 'canonicalize', cold: true },
+  ])
+    await measureSlowPath(scenario)
   await writeFile(
     join(output, 'results.json'),
     JSON.stringify(
@@ -191,6 +296,7 @@ try {
         native: true,
         root,
         observations,
+        slowPaths,
         processes: processes.map((p) => p.record),
         limits:
           'Real Win32/Tauri/plugin/OpenQueue and native window flags; no editor/WebView, unsaved GUI interaction, foreground-focus acceptance, Explorer association, UNC server permissions or elevation crossing.',
@@ -206,7 +312,13 @@ try {
   await writeFile(
     join(output, 'failure.json'),
     JSON.stringify(
-      { error: String(error), root, observations, processes: processes.map((p) => p.record) },
+      {
+        error: String(error),
+        root,
+        observations,
+        slowPaths,
+        processes: processes.map((p) => p.record),
+      },
       null,
       2,
     ) + '\n',

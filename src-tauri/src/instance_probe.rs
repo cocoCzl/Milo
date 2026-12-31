@@ -3,10 +3,60 @@
 use crate::{file_open::OpenQueue, windows_instance, CloseCoordinator};
 use std::{
     fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
+    sync::OnceLock,
+    thread,
     time::{Duration, Instant},
 };
 use tauri::Manager;
+
+struct Barrier {
+    app: tauri::AppHandle,
+    directory: PathBuf,
+    stage: String,
+    main: thread::ThreadId,
+}
+static BARRIER: OnceLock<Barrier> = OnceLock::new();
+
+// This module is only compiled for the explicit probe. Hold immediately
+// before the real syscall; the Node parent releases it even on a failed check.
+pub fn before_io(path: &Path, stage: &str) {
+    let Some(test) = BARRIER.get() else { return };
+    if test.stage != stage || path.file_name() != Some("slow B.md".as_ref()) {
+        return;
+    }
+    let dir = &test.directory;
+    let started = Instant::now();
+    let on_main = thread::current().id() == test.main;
+    // Post from a different thread: run_on_main_thread can run inline from
+    // the event loop. Observe the coordinator without ever waiting for it.
+    thread::spawn(move || {
+        let available = test.app.state::<CloseCoordinator>().0.try_lock().is_ok();
+        let entered = serde_json::json!({
+            "pid": std::process::id(), "stage":test.stage, "onMain":on_main,
+            "closeLockAvailable":available,
+            "queued":test.app.state::<OpenQueue>().pending(),
+        });
+        fs::write(dir.join("entered.json"), entered.to_string()).unwrap();
+        test.app
+            .run_on_main_thread(move || {
+                let pulse = serde_json::json!({
+                    "onMain":thread::current().id() == test.main,
+                    "elapsedMs":started.elapsed().as_millis(),
+                    "released":dir.join("release").exists()
+                });
+                fs::write(dir.join("pulse.json"), pulse.to_string()).unwrap();
+            })
+            .unwrap();
+    });
+    while !dir.join("release").exists() {
+        if started.elapsed() > Duration::from_secs(45) {
+            let _ = fs::write(dir.join("barrier-timeout"), "release missing");
+            std::process::exit(4);
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+}
 
 pub fn run() {
     let directory =
@@ -20,16 +70,27 @@ pub fn run() {
         .identifier
         .starts_with("io.github.milo.instance-probe-"));
     context.config_mut().app.windows.clear();
+    let config_dir = directory.clone();
     let app = windows_instance::configure(
         tauri::Builder::default()
             .manage(CloseCoordinator::default())
             .manage(OpenQueue::default()),
     )
-    .setup(|app| {
+    .setup(move |app| {
         tauri::WindowBuilder::new(app, "main")
             .title("Milo synthetic instance probe")
             .visible(false)
             .build()?;
+        if let Ok(stage) = std::env::var("MILO_INSTANCE_PROBE_HOLD") {
+            assert!(BARRIER
+                .set(Barrier {
+                    app: app.handle().clone(),
+                    directory: config_dir,
+                    stage,
+                    main: thread::current().id(),
+                })
+                .is_ok());
+        }
         windows_instance::enqueue_initial(app.handle());
         Ok(())
     })
