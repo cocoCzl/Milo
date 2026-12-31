@@ -16,6 +16,32 @@ permissions:
   contents: read
 
 jobs:
+  windows-install:
+    name: Windows clean install (autocrlf=${{ matrix.autocrlf }})
+    if: ${{ !inputs.source_ref }}
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        autocrlf: ['true', 'false', 'input']
+    # Effective during the first checkout and npm postinstall, scoped to this job.
+    env:
+      GIT_CONFIG_COUNT: '1'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: ${{ matrix.autocrlf }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: git ls-files --eol -- patches/*.patch ':(glob)**/__fixtures__/*.md' '*.snap'
+      - run: npm ci
+      - run: node scripts/test-dependency-patches.mjs "${{ matrix.autocrlf }}"
+      - run: npm ci
+      - run: node scripts/apply-dependency-patches.mjs
+      - run: git diff --exit-code HEAD
+
   verify-windows:
     name: Verify Windows build (readiness)
     # Release reuses this workflow with source_ref as its existing macOS gate.
@@ -23,8 +49,6 @@ jobs:
     if: ${{ !inputs.source_ref }}
     runs-on: windows-latest
     steps:
-      # Preserve fixture, snapshot and dependency-patch bytes on Windows.
-      - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.source_ref || github.ref }}

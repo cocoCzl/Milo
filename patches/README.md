@@ -6,6 +6,16 @@
 混合状态或未知文件内容会直接失败，不猜测如何合并。使用 `--ignore-scripts`
 安装后必须显式运行该脚本，不能将未打补丁的构建作为本项目候选结果。
 
+仓库通过 `.gitattributes` 将补丁、源码、Markdown fixture 和快照检出为 LF。
+检查与应用补丁两次 Git 调用各自设置 `-c core.autocrlf=false`，避免 Git 把
+npm 解包的文件写成 CRLF。无需更改全局 Git 配置。校验始终针对原始字节；
+编辑器的尾空格和换行设置不作用于 Milo 用户打开的文档。
+
+Windows 安装回归在 `true`、`false`、`input` 三种配置下分别干净检出，
+各跑两次 `npm ci` 并重复运行补丁脚本。首次安装后可在对应检出根目录运行
+`node scripts/test-dependency-patches.mjs true`（参数换成实际配置值），
+在临时副本验证未知版本、部分应用和异常内容均被拒绝。
+
 补丁同时维护发布入口 `lib/index.js` 和对应 `src/serializer/state.ts`，不改变
 公开类型、parser、runner、marks、AST 合并或 remark 输出。包自带 source map
 保持上游文件；重新构建的应用 source map 应与实际运行入口一起用于采样归因。

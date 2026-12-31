@@ -1,3 +1,9 @@
+# Match Prettier and keep checked-in Markdown fixtures and snapshots byte-stable.
+* text=auto eol=lf
+patches/*.patch text eol=lf
+# npm controls dependency bytes. Do not apply our checkout policy to git apply targets.
+/node_modules/** !text !eol
+
 # This fixture intentionally exercises Markdown two-space hard breaks.
 src/editor/markdown/__fixtures__/roundtrip.md whitespace=-blank-at-eol
 # Preserve upstream tab indentation and unified-diff context bytes in this patch.

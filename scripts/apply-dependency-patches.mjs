@@ -26,8 +26,14 @@ if (!states.every(({ file, hash }) => hash === file.after)) {
     'Unexpected transformer contents; refusing a partial or unknown patch',
   )
   const patch = resolve(root, 'patches/@milkdown+transformer+7.22.1.patch')
-  execFileSync('git', ['apply', '--check', patch], { cwd: root, stdio: 'inherit' })
-  execFileSync('git', ['apply', patch], { cwd: root, stdio: 'inherit' })
+  // git apply can convert even untracked npm files on write. Keep the upstream bytes.
+  const apply = (...args) =>
+    execFileSync('git', ['-c', 'core.autocrlf=false', 'apply', ...args, patch], {
+      cwd: root,
+      stdio: 'inherit',
+    })
+  apply('--check')
+  apply()
 }
 for (const file of manifest.files)
   assert.equal(hash(file.path), file.after, `Patched hash mismatch: ${file.path}`)
