@@ -609,7 +609,7 @@ fn read_directory_with_cache(
             || snapshot.excluded != excluded
             || snapshot.modified != modified
             || snapshot.used.elapsed() >= std::time::Duration::from_secs(30)
-            || offset % DIRECTORY_PAGE_SIZE != 0
+            || !offset.is_multiple_of(DIRECTORY_PAGE_SIZE)
             || offset >= snapshot.children.len()
         {
             return Err(DIRECTORY_SNAPSHOT_STALE.into());

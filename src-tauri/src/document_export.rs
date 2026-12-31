@@ -66,7 +66,7 @@ pub async fn write_document_export(
         || path
             .extension()
             .and_then(|s| s.to_str())
-            .map_or(true, |s| !s.eq_ignore_ascii_case("html"))
+            .is_none_or(|s| !s.eq_ignore_ascii_case("html"))
     {
         return Err("Choose an HTML destination in the export dialog.".into());
     }
