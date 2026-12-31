@@ -84,10 +84,21 @@ async function exited(process) {
   )
   assert.equal(process.record.code, 0, JSON.stringify(process.record))
 }
+// A sender exiting means the receiver accepted the arguments. Wait for
+// validation separately before asserting the canonical paths and IDs.
+async function validated(directory) {
+  return waitFor(async () => {
+    const snapshot = await command(directory, 'snapshot')
+    return snapshot.validating === 0 && snapshot
+  }, 'all registered launch arguments published')
+}
 async function acknowledgeAll(directory) {
   const snapshot = await command(directory, 'snapshot')
-  for (const request of snapshot.requests)
-    await command(directory, 'ack', { requestId: request.id })
+  assert.equal(snapshot.validating, 0)
+  for (const [index, request] of snapshot.requests.entries()) {
+    const after = await command(directory, 'ack', { requestId: request.id })
+    assert.deepEqual(after.requests, snapshot.requests.slice(index + 1))
+  }
 }
 
 // A synthetic pause immediately before a real local filesystem operation.
@@ -98,6 +109,7 @@ async function measureSlowPath({
   batch = false,
   confirming = false,
   missing = false,
+  timeoutCase,
   view,
 }) {
   const dir = await mkdtemp(join(root, 'slow-'))
@@ -106,7 +118,7 @@ async function measureSlowPath({
   const slow = 'slow B.md'
   const files = batch ? ['A.md', slow, 'C.md'] : [slow]
   for (const name of [...files, 'D.md']) await writeFile(join(cwd, name), '# synthetic')
-  const result = { dir, stage, cold, batch, confirming, missing, view }
+  const result = { dir, stage, cold, batch, confirming, missing, view, timeoutCase }
   slowPaths.push(result)
   const primary = launch(dir, cold ? cwd : root, cold ? files : [], stage)
   const senders = []
@@ -139,12 +151,60 @@ async function measureSlowPath({
     result.exitedWhileHeld = senders.map((p) => p.record.code === 0)
     result.readyWhileHeld = !!(await state(dir))
     result.pulseWhileHeld = await state(dir, 'pulse.json')
-    if (result.pulseWhileHeld && result.readyWhileHeld && result.exitedWhileHeld.every(Boolean)) {
-      result.during = await command(dir, 'snapshot')
-      if (!confirming) await command(dir, 'begin-close')
-      result.close = await command(dir, 'complete-close')
-      assert.match(result.close.closeResult, /launch request arrived while closing/)
+    assert.equal(result.entered.onMain, false)
+    assert.equal(result.entered.closeLockAvailable, true)
+    assert(result.readyWhileHeld && result.pulseWhileHeld && !result.pulseWhileHeld.released)
+    assert.equal(result.pulseWhileHeld.onMain, true)
+    assert(result.exitedWhileHeld.every(Boolean), 'a sender waited for slow I/O')
+    result.during = await command(dir, 'snapshot')
+    assert(result.during.visible && !result.during.minimized)
+    assert(result.during.validating > 0 && result.during.closeBlocked)
+    assert.deepEqual(
+      result.during.requests.map((r) => basename(r.path)),
+      batch ? ['A.md'] : [],
+    )
+    result.laneMs = await waitFor(async () => {
+      const ms = await state(dir, 'lane.json')
+      return ms === null ? false : { elapsed: ms }
+    }, 'document I/O lane while launch validation is held')
+    if (!confirming) await command(dir, 'begin-close')
+    result.close = await command(dir, 'complete-close')
+    assert.match(result.close.closeResult, /launch request arrived while closing/)
+    await command(dir, 'cancel-close')
+    await command(dir, 'request-exit')
+    result.prevented = await waitFor(() => state(dir, 'prevented.json'), 'real ExitRequested veto')
+    // Restore once more using only an empty activation, with B still held.
+    if (view) {
+      const hidden = await command(dir, view)
+      assert(view === 'hide' ? !hidden.visible : hidden.minimized)
+      const activation = launch(dir, cwd, [])
+      senders.push(activation)
+      await exited(activation)
+      result.restored = await command(dir, 'snapshot')
+      assert(
+        result.restored.visible && !result.restored.minimized && result.restored.validating > 0,
+      )
+      assert.deepEqual(result.restored.requests, result.during.requests)
+    }
+    if (timeoutCase) {
+      // Let the real production budget elapse. The lookup is still paused.
+      result.timeout = await validated(dir)
+      assert.equal(result.timeout.activeLookups, 1)
+      assert.equal(result.timeout.requests.length, 2)
+      assert.match(result.timeout.requests[0].error, /timed out/)
+      assert.equal(result.timeout.requests[0].path, slow)
+      assert.equal(basename(result.timeout.requests[1].path), 'D.md')
+      assert(!result.timeout.requests[1].error)
+      await acknowledgeAll(dir)
+      const cleared = await command(dir, 'begin-close')
+      assert.equal(cleared.closeBlocked, false)
       await command(dir, 'cancel-close')
+      if (timeoutCase === 'quit') {
+        await command(dir, 'shutdown')
+        await exited(primary)
+        result.exitedBeforeRelease = primary.record.exited
+        return
+      }
     }
   } finally {
     result.releaseMs = now()
@@ -154,16 +214,19 @@ async function measureSlowPath({
   result.pulse = await waitFor(() => state(dir, 'pulse.json'), 'event-loop task')
   assert.equal(result.pulse.onMain, true)
   await waitFor(() => state(dir), 'ready after release')
-  if (confirming && !result.close) {
-    result.close = await command(dir, 'complete-close')
-    assert.match(result.close.closeResult, /launch request arrived while closing/)
-    await command(dir, 'cancel-close')
+  if (timeoutCase) {
+    result.lateCompletion = await waitFor(async () => {
+      const current = await command(dir, 'snapshot')
+      return current.activeLookups === 0 && current
+    }, 'late worker returned')
+    assert.deepEqual(result.lateCompletion.requests, [])
+    assert.equal(result.lateCompletion.closeBlocked, false)
+    await command(dir, 'shutdown')
+    await exited(primary)
+    return
   }
   const expected = [...files, 'D.md']
-  result.final = await waitFor(async () => {
-    const current = await command(dir, 'snapshot')
-    return current.requests.length >= expected.length && current
-  }, 'retained requests after release')
+  result.final = await validated(dir)
   assert.deepEqual(
     result.final.requests.map((r) => basename(r.path)),
     expected,
@@ -200,7 +263,7 @@ try {
   await mkdir(join(cwdB, 'directory.md'))
   const directory = await mkdtemp(join(root, 'ordered-'))
   const primary = launch(directory, cwdA, [first, second])
-  const initial = await waitFor(() => {
+  const ready = await waitFor(() => {
     if (primary.record.error || primary.record.code !== undefined) {
       throw new Error(
         `Primary probe exited before native readiness: ${JSON.stringify(primary.record)}`,
@@ -208,6 +271,8 @@ try {
     }
     return state(directory)
   }, 'primary native readiness')
+  assert.equal(ready.pid, primary.child.pid)
+  const initial = await validated(directory)
   assert.equal(initial.pid, primary.child.pid)
   assert.equal(initial.requests.length, 2, 'initial multiple-file arguments were lost')
   assert.equal(initial.visible, false)
@@ -220,7 +285,7 @@ try {
     '--unsupported',
   ])
   await exited(child)
-  let current = await command(directory, 'snapshot')
+  let current = await validated(directory)
   assert.equal(current.pid, initial.pid)
   assert.equal(current.requests.length, 7)
   assert.equal(current.requests.filter((r) => r.error).length, 4)
@@ -228,12 +293,12 @@ try {
   assert.equal(current.visible, true)
   const duplicate = launch(directory, cwdB, [forwarded])
   await exited(duplicate)
-  assert.equal((await command(directory, 'snapshot')).requests.length, 7)
+  assert.equal((await validated(directory)).requests.length, 7)
   for (const action of ['hide', 'minimize']) {
     const before = await command(directory, action)
     assert(action === 'hide' ? !before.visible : before.minimized)
     await exited(launch(directory, cwdB, []))
-    current = await command(directory, 'snapshot')
+    current = await validated(directory)
     assert.equal(current.visible, true)
     assert.equal(current.minimized, false)
     assert.equal(current.requests.length, 7, 'activation without files changed the queue')
@@ -241,13 +306,14 @@ try {
   const old = current.requests.find((r) => r.path.endsWith(forwarded))
   await command(directory, 'ack', { requestId: old.id })
   await command(directory, 'ack', { requestId: old.id })
-  assert.equal((await command(directory, 'snapshot')).requests.length, 6)
+  assert.equal((await validated(directory)).requests.length, 6)
   await exited(launch(directory, cwdB, [forwarded]))
-  current = await command(directory, 'snapshot')
+  current = await validated(directory)
   assert.notEqual(current.requests.find((r) => r.path.endsWith(forwarded)).id, old.id)
   await acknowledgeAll(directory)
   await command(directory, 'begin-close')
   await exited(launch(directory, cwdB, [forwarded]))
+  await validated(directory)
   current = await command(directory, 'complete-close')
   assert.equal(current.requests.length, 1)
   assert.match(current.closeResult, /launch request arrived while closing/)
@@ -276,7 +342,7 @@ try {
   assert([a.child.pid, b.child.pid].includes(owner.pid))
   const survivor = owner.pid === a.child.pid ? a : b
   await exited(survivor === a ? b : a)
-  current = await command(cold, 'snapshot')
+  current = await validated(cold)
   assert.equal(current.requests.length, 2, 'simultaneous startup lost a file')
   assert(current.requests.some((r) => r.path.endsWith(first)))
   assert(current.requests.some((r) => r.path.endsWith(forwarded)))
@@ -288,6 +354,8 @@ try {
     { stage: 'canonicalize', view: 'minimize', confirming: true, missing: true },
     { stage: 'metadata', cold: true },
     { stage: 'canonicalize', cold: true },
+    { stage: 'metadata', view: 'hide', timeoutCase: 'release' },
+    { stage: 'canonicalize', view: 'minimize', timeoutCase: 'quit' },
   ])
     await measureSlowPath(scenario)
   await writeFile(
@@ -301,7 +369,7 @@ try {
         slowPaths,
         processes: processes.map((p) => p.record),
         limits:
-          'Real Win32/Tauri/plugin/OpenQueue and native window flags; no editor/WebView, unsaved GUI interaction, foreground-focus acceptance, Explorer association, UNC server permissions or elevation crossing.',
+          'Real Win32/Tauri/plugin/OpenQueue and native window flags; no editor/WebView, unsaved GUI interaction, foreground-focus acceptance, Explorer association, UNC server permissions or elevation crossing. Delays before real metadata/canonicalize on local fixtures, not a network share.',
       },
       null,
       2,

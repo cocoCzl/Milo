@@ -38,6 +38,17 @@ pub fn before_io(path: &Path, stage: &str) {
             "queued":test.app.state::<OpenQueue>().pending(),
         });
         fs::write(dir.join("entered.json"), entered.to_string()).unwrap();
+        tauri::async_runtime::spawn(async move {
+            crate::disk_job::run(crate::disk_job::Lane::Documents, move || {
+                fs::write(
+                    dir.join("lane.json"),
+                    started.elapsed().as_millis().to_string(),
+                )
+                .map_err(|error| error.to_string())
+            })
+            .await
+            .unwrap();
+        });
         test.app
             .run_on_main_thread(move || {
                 let pulse = serde_json::json!({
@@ -100,6 +111,7 @@ pub fn run() {
         if let tauri::RunEvent::ExitRequested { ref api, .. } = event {
             if windows_instance::prevent_exit(app) {
                 api.prevent_exit();
+                fs::write(directory.join("prevented.json"), "true").unwrap();
             }
         }
         if matches!(event, tauri::RunEvent::Ready) {
@@ -124,7 +136,7 @@ pub fn run() {
                                 let action = command["action"].as_str().unwrap();
                                 let mut close_result = None;
                                 match action {
-                                    "snapshot" => {}
+                                    "snapshot" | "request-exit" => {}
                                     "hide" => window.hide().unwrap(),
                                     "minimize" => {
                                         window.show().unwrap();
@@ -155,6 +167,8 @@ pub fn run() {
                                 if action == "shutdown" {
                                     crate::request_close(&handle, "quit", "probe-shutdown");
                                     crate::complete_close(handle.clone(), "quit".into()).unwrap();
+                                } else if action == "request-exit" {
+                                    handle.exit(0);
                                 }
                             })
                             .unwrap();
@@ -179,13 +193,23 @@ fn publish(
     close_result: Option<String>,
 ) {
     let window = app.get_window("main").unwrap();
-    let close = app.state::<CloseCoordinator>();
-    let close = close.0.lock().unwrap();
+    let queue = app.state::<OpenQueue>();
+    let (validating, active) = queue.validation_state();
+    let (generation, pending, blocked) = {
+        let close = app.state::<CloseCoordinator>();
+        let close = close.0.lock().unwrap();
+        (
+            close.activation_generation,
+            close.pending.clone(),
+            close.open_requests_block_close(&queue),
+        )
+    };
     let snapshot = serde_json::json!({
         "pid": std::process::id(), "command": command,
-        "requests": app.state::<OpenQueue>().pending(),
+        "requests": queue.pending(), "validating":validating, "activeLookups":active,
+        "closeBlocked":blocked,
         "visible": window.is_visible().unwrap(), "minimized": window.is_minimized().unwrap(),
-        "activationGeneration": close.activation_generation, "pendingClose": close.pending,
+        "activationGeneration": generation, "pendingClose": pending,
         "closeResult": close_result,
     });
     fs::write(
