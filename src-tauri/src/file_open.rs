@@ -1,6 +1,9 @@
 use serde::Serialize;
 use std::sync::Mutex;
 
+#[cfg(any(windows, test))]
+mod validation;
+
 #[derive(Clone, Serialize)]
 pub struct OpenRequest {
     pub id: u64,
@@ -17,6 +20,8 @@ struct Pending {
     #[cfg(any(target_os = "macos", target_os = "windows", test))]
     next_id: u64,
     requests: Vec<OpenRequest>,
+    #[cfg(any(windows, test))]
+    validation: validation::Inbox,
 }
 
 impl OpenQueue {
@@ -28,34 +33,34 @@ impl OpenQueue {
         self.0.lock().unwrap().requests.retain(|r| r.id != id);
     }
 
-    #[cfg(any(target_os = "macos", target_os = "windows", test))]
+    #[cfg(any(target_os = "macos", test))]
     pub fn enqueue(&self, path: String) {
-        self.enqueue_request(path, None);
+        self.0.lock().unwrap().enqueue_request(path, None);
     }
 
-    #[cfg(any(target_os = "windows", test))]
-    pub fn enqueue_error(&self, path: String, error: String) {
-        self.enqueue_request(path, Some(error));
+    #[cfg(any(windows, test))]
+    pub fn has_pending(&self) -> bool {
+        let state = self.0.lock().unwrap();
+        state.validation.reserved != 0 || !state.requests.is_empty()
     }
+}
 
-    #[cfg(any(target_os = "macos", target_os = "windows", test))]
-    fn enqueue_request(&self, path: String, error: Option<String>) {
-        let mut state = self.0.lock().unwrap();
-        if state
+#[cfg(any(target_os = "macos", windows, test))]
+impl Pending {
+    fn enqueue_request(&mut self, path: String, error: Option<String>) {
+        if self
             .requests
             .iter()
             .any(|request| request.path == path && request.error == error)
         {
             return;
         }
-        state.next_id += 1;
-        let id = state.next_id;
-        state.requests.push(OpenRequest { id, path, error });
-    }
-
-    #[cfg(any(target_os = "windows", test))]
-    pub fn has_pending(&self) -> bool {
-        !self.0.lock().unwrap().requests.is_empty()
+        self.next_id += 1;
+        self.requests.push(OpenRequest {
+            id: self.next_id,
+            path,
+            error,
+        });
     }
 }
 
@@ -77,7 +82,10 @@ mod tests {
     #[test]
     fn invalid_arguments_remain_visible_until_ack_without_removing_other_files() {
         let queue = OpenQueue::default();
-        queue.enqueue_error("--unknown".into(), "Unsupported launch option.".into());
+        queue.0.lock().unwrap().enqueue_request(
+            "--unknown".into(),
+            Some("Unsupported launch option.".into()),
+        );
         queue.enqueue("中文 a.md".into());
         let requests = queue.pending();
         assert!(queue.has_pending());

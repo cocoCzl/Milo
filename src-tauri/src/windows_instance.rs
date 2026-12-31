@@ -1,5 +1,5 @@
 //! Windows-only adapter. macOS Opened/Reopen and termination are independent.
-use crate::{file_open::OpenQueue, launch_arguments, CloseCoordinator};
+use crate::{file_open::OpenQueue, CloseCoordinator};
 use std::{path::Path, sync::Mutex};
 use tauri::{Emitter, Manager};
 use windows_sys::Win32::{
@@ -101,7 +101,6 @@ pub fn enqueue_initial(app: &tauri::AppHandle) {
 pub fn receive(app: &tauri::AppHandle, arguments: impl IntoIterator<Item = String>, cwd: &Path) {
     enqueue(app, arguments, cwd, true);
     show_main(app);
-    let _ = app.emit("milo://open-file", ()); // Wake-up only; queue is authoritative.
 }
 
 fn enqueue(
@@ -110,20 +109,23 @@ fn enqueue(
     cwd: &Path,
     activation: bool,
 ) {
-    // Same lock order as complete_close. Approval cannot race validation and
-    // insertion, including a slow network filesystem validation.
-    let coordinator = app.state::<CloseCoordinator>();
-    let mut close = coordinator.0.lock().unwrap();
-    if activation {
-        close.receive_activation();
-    }
-    let queue = app.state::<OpenQueue>();
-    for request in launch_arguments::parse(arguments, cwd) {
-        if let Some(error) = request.error {
-            queue.enqueue_error(request.path, error);
-        } else {
-            queue.enqueue(request.path);
+    // Register before returning from WM_COPYDATA. Close always locks the
+    // coordinator before OpenQueue. Validation never takes the coordinator.
+    let start = {
+        let coordinator = app.state::<CloseCoordinator>();
+        let mut close = coordinator.0.lock().unwrap();
+        if activation {
+            close.receive_activation();
         }
+        app.state::<OpenQueue>().register(arguments, cwd)
+    };
+    if start {
+        let app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            app.state::<OpenQueue>().drain_validations(|| {
+                let _ = app.emit("milo://open-file", ());
+            });
+        });
     }
 }
 

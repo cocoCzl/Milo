@@ -7,29 +7,49 @@ pub struct LaunchRequest {
     pub error: Option<String>,
 }
 
-pub fn parse(arguments: impl IntoIterator<Item = String>, cwd: &Path) -> Vec<LaunchRequest> {
+impl LaunchRequest {
+    pub fn from_result(argument: &Argument, result: Result<String, String>) -> Self {
+        match result {
+            Ok(path) => Self { path, error: None },
+            Err(error) => Self {
+                path: argument.raw.clone(),
+                error: Some(error),
+            },
+        }
+    }
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub struct Argument {
+    pub raw: String,
+    option: bool,
+}
+
+// Tokenization is lexical. In particular, preserve -- across the whole
+// invocation even when each filesystem lookup runs separately.
+pub fn split(arguments: impl IntoIterator<Item = String>) -> impl Iterator<Item = Argument> {
     let mut positional = false;
-    arguments
-        .into_iter()
-        .filter_map(|argument| {
-            if !positional && argument == "--" {
-                positional = true;
-                return None;
-            }
-            let result = if !positional && argument.starts_with('-') {
-                Err("Unsupported launch option (use -- before a filename beginning with -).".into())
-            } else {
-                resolve(&argument, cwd)
-            };
-            Some(match result {
-                Ok(path) => LaunchRequest { path, error: None },
-                Err(error) => LaunchRequest {
-                    path: argument,
-                    error: Some(error),
-                },
-            })
+    arguments.into_iter().filter_map(move |raw| {
+        if !positional && raw == "--" {
+            positional = true;
+            return None;
+        }
+        Some(Argument {
+            option: !positional && raw.starts_with('-'),
+            raw,
         })
-        .collect()
+    })
+}
+
+impl Argument {
+    pub fn validate(&self, cwd: &Path) -> Result<String, String> {
+        if self.option {
+            return Err(
+                "Unsupported launch option (use -- before a filename beginning with -).".into(),
+            );
+        }
+        resolve(&self.raw, cwd)
+    }
 }
 
 fn resolve(argument: &str, cwd: &Path) -> Result<String, String> {
@@ -108,6 +128,13 @@ fn absolute(path: &Path, cwd: &Path) -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn parse(arguments: impl IntoIterator<Item = String>, cwd: &Path) -> Vec<LaunchRequest> {
+        split(arguments)
+            .map(|a| LaunchRequest::from_result(&a, a.validate(cwd)))
+            .collect()
+    }
+
     #[test]
     fn resolves_multiple_unicode_and_literal_filename_characters_without_url_decoding() {
         let dir = std::env::temp_dir().join(format!("milo-launch-{}", std::process::id()));
