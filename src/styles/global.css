@@ -25,8 +25,6 @@
   --accent-hover: #286de8;
   --accent-soft: #eaf2ff;
   --focus-ring: #3478f6;
-  --brand-mark-surface: #343840;
-  --brand-mark-ink: #f7f8fa;
 
   --code-bg: #f6f8fa;
   --code-header-bg: #f2f4f6;
@@ -207,8 +205,6 @@ button:focus-visible,
   --accent-hover: #82aff8;
   --accent-soft: rgb(76 139 235 / 17%);
   --focus-ring: #80b2f5;
-  --brand-mark-surface: #34373c;
-  --brand-mark-ink: #eceff2;
   --code-bg: #191b1e;
   --code-header-bg: #222428;
   --selection-bg: #344c69;
@@ -257,8 +253,6 @@ button:focus-visible,
   --accent-hover: #316eaf;
   --accent-soft: #e8f0fa;
   --focus-ring: #3b7bc4;
-  --brand-mark-surface: #514c44;
-  --brand-mark-ink: #f7f3ea;
   --code-bg: #f3f2ee;
   --code-header-bg: #eeece6;
   --selection-bg: #dfe8f1;
@@ -1453,17 +1447,7 @@ body:has(.preferences-dialog__portal) .milo-tooltip {
   grid-template-rows: auto auto minmax(0, 1fr);
 }
 .file-sidebar__brand-mark {
-  display: grid;
   flex: 0 0 25px;
-  width: 25px;
-  height: 25px;
-  color: var(--brand-mark-ink);
-  background: var(--brand-mark-surface);
-  border: 1px solid var(--border-default);
-  border-radius: 8px;
-  font-size: var(--ui-font-mark);
-  font-weight: 720;
-  place-items: center;
 }
 .file-sidebar__brand-copy {
   min-width: 0;

@@ -72,6 +72,20 @@ try {
             assert(await bar.getByRole('button', { name: /侧边栏/ }).isVisible())
             if (uiZoom === 100)
               assert(metrics.height >= 40 && metrics.height <= 44, `home height ${metrics.height}`)
+            const toggle = bar.locator('.application-bar__sidebar-toggle')
+            if (width === 720) await toggle.click()
+            const brand = page.locator('.file-sidebar__brand')
+            await brand.waitFor()
+            assert.equal((await brand.innerText()).trim(), 'Milo')
+            const mark = brand.locator('img')
+            await mark.evaluate((image) => image.decode())
+            const bounds = await mark.boundingBox()
+            assert.equal(bounds.width, 25)
+            assert.equal(bounds.height, 25)
+            if (width === 720) {
+              await page.locator('.sidebar-drawer__header button').click()
+              await brand.waitFor({ state: 'detached' })
+            }
           } else {
             assert.equal(await page.getByRole('tab').count(), tabs)
             await page.getByRole('tab', { selected: true }).press('End')

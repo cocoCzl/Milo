@@ -1,3 +1,4 @@
+import brandIcon from '../../src-tauri/icons/icon.svg?no-inline'
 import { shortcut } from '../lib/shortcut'
 import { DirectoryRows } from './directoryRows'
 import { fileName } from '../file-system/filePath'
@@ -177,9 +178,15 @@ function FileSidebarView({
       style={{ width }}
     >
       <header className="file-sidebar__brand">
-        <span className="file-sidebar__brand-mark" aria-hidden="true">
-          M
-        </span>
+        <img
+          className="file-sidebar__brand-mark"
+          src={brandIcon}
+          width={25}
+          height={25}
+          alt=""
+          aria-hidden="true"
+          draggable={false}
+        />
         <span className="file-sidebar__brand-copy">
           <strong>Milo</strong>
         </span>

@@ -120,7 +120,16 @@ describe('FileSidebar', () => {
       />,
     )
 
-    expect(container.querySelector('.file-sidebar__brand')).toHaveTextContent('Milo')
+    const brand = container.querySelector('.file-sidebar__brand')
+    expect(brand).toHaveTextContent(/^Milo$/)
+    expect(screen.getByText('Milo')).toBeVisible()
+    const mark = brand?.querySelector('img')
+    expect(mark).toHaveAttribute('src', expect.stringMatching(/\/src-tauri\/icons\/icon\.svg/))
+    expect(mark).toHaveAttribute('alt', '')
+    expect(mark).toHaveAttribute('aria-hidden', 'true')
+    expect(mark).toHaveAttribute('width', '25')
+    expect(mark).toHaveAttribute('height', '25')
+    expect(mark).toHaveProperty('tabIndex', -1)
     expect(screen.getByRole('region', { name: 'Recent files and folders' })).toBeVisible()
     const workspace = screen.getByRole('region', { name: 'Folder' })
     expect(workspace).toHaveTextContent('current')

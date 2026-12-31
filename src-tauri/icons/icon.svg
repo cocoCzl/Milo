@@ -1,4 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 512 512">
-  <rect x="16" y="16" width="480" height="480" rx="142" fill="#34332f"/>
-  <path fill="#f8f7f3" d="M112 388V124h58l86 143 86-143h58v264h-55V226l-67 111h-44l-67-111v162z"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 640 640">
+  <style>
+    @media (max-width: 32px) {
+      .eyes { stroke-width: 20; transform: translateY(-6px); }
+      .beak { stroke: #232225; stroke-width: 4; }
+    }
+  </style>
+  <rect x="40" y="40" width="560" height="560" rx="118" fill="#FCFAF6"/>
+  <g fill="#232225">
+    <path d="M121 397C123 327 170 265 239 245C289 206 365 199 426 238C428 213 448 190 467 209C496 205 499 230 477 266L490 276C506 245 531 241 540 266C573 266 570 308 536 337C564 412 542 463 481 464C468 484 336 486 327 472C282 476 217 474 182 465C162 474 87 472 79 452C72 430 91 409 121 397Z"/>
+    <path fill="#FCFAF6" d="M446 254C532 303 570 445 484 455Q485 436 469 419C492 373 495 302 446 254ZM136 419C124 366 190 277 235 373Q240 391 244 380C286 286 402 334 380 429Q331 442 325 463Q244 472 185 454Q177 430 136 419Z"/>
+    <path class="eyes" fill="none" stroke="#232225" stroke-width="12" stroke-linecap="round" d="M168 400C178 388 196 393 203 407M289 410C298 395 319 392 332 405"/>
+    <path class="beak" d="M222 423Q238 408 258 422Q265 427 257 433Q242 447 232 440L221 432Q216 428 222 423Z"/>
+  </g>
 </svg>
