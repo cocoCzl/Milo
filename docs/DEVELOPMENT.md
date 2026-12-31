@@ -76,7 +76,7 @@ MILO_OUTLINE_ARTIFACTS=/private/tmp/milo-browser-check-webkit MILO_BROWSER=webki
 
 ### 构建宿主与当前产物
 
-当前 `master` 为 **0.4.1 未发布开发版**。公开下载仍为 macOS v0.4.0。开发期间不创建 0.4.x 发布标签或正式安装包，详见[发布指南](RELEASE.md#windows-开发与-050-版本策略)。
+当前 `master` 为 **0.4.2 未发布开发版**，主要用于验证稳定性、性能、内存占用和跨版本升级。0.4.1 未对外发布，公开下载仍为 macOS v0.4.0。Windows 正式支持计划在 0.5.0 提供。开发期间不创建新的 0.4.x 发布标签或正式安装包，详见[发布指南](RELEASE.md#windows-开发与-050-版本策略)。
 
 `npm run build` 只生成前端 `dist/`。本机执行 `npm run tauri -- build` 默认构建宿主架构的 Release，macOS 使用基础配置生成 DMG，Windows 合并 `tauri.windows.conf.json` 生成 NSIS。未指定 target 时看 `src-tauri/target/release/bundle/` 下的 `dmg/` 或 `nsis/`。指定 Windows x64 target 的命令和输出位置见 [NSIS 测试说明](WINDOWS_NSIS_TESTING.md)。本机单架构构建不能当作 macOS Universal 发行包。
 

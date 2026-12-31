@@ -26,7 +26,11 @@
 
 浏览器模拟 IPC 或合成事件不能代替原生文件系统与真人输入法验证。遇到异常时，先保留文档副本，并通过 [Issues](https://github.com/cocoCzl/Milo/issues) 提供版本、系统、芯片、查询／操作步骤和相关时序；不要上传私人文档。
 
-## master 的 Windows 验证范围（0.4.1 未发布）
+## master 的 Windows 验证范围（0.4.2 未发布）
+
+0.4.2 主要用于验证稳定性、性能、内存占用和跨版本升级。0.4.1 未对外发布，公开下载仍为 macOS v0.4.0。Windows 正式支持仍计划在 0.5.0 提供。
+
+**Windows 关于框有已知限制。** 两处“关于 Milo”菜单都没有传入关于框元数据。按锁定的 Tauri 2.11.5 和 muda 0.19.3 实现，Windows 不会在这种情况下显示版本面板。请在已安装的 `milo.exe` 属性中查看产品版本，或核对卸载注册项的 `DisplayVersion`。macOS 使用系统标准关于面板。
 
 Windows x64 普通安装版已有[原生回归记录](WINDOWS_GUI_ACCEPTANCE.md)，覆盖保存、退出保护和直接导出带文字的 PDF。Microsoft Print to PDF 可能仅保留外观，需要搜索或复制时请使用“将当前文档导出为 PDF…”。不同阅读器的跨行搜索和复制仍可能有差异。macOS 继续通过系统打印存储 PDF。
 

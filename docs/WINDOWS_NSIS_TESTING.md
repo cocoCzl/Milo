@@ -1,6 +1,6 @@
-# Windows x64 NSIS 测试包（0.4.1 未发布开发版本）
+# Windows x64 NSIS 测试包（0.4.2 未发布开发版本）
 
-公开下载仅提供 macOS v0.4.0。Windows 支持仍在验证。当前 NSIS 作业的 Actions artifact 只含验收证据和构建元数据，保留 14 天，有仓库访问权限者可以下载。安装器不上传。
+当前 `master` 的 0.4.2 主要用于验证稳定性、性能、内存占用和跨版本升级。0.4.1 未对外发布，公开下载仅提供 macOS v0.4.0。Windows 正式支持仍计划在 0.5.0 提供。当前 NSIS 作业的 Actions artifact 只含验收证据和构建元数据，保留 14 天，有仓库访问权限者可以下载。安装器不上传。
 
 ## 配置与构建边界
 
@@ -22,6 +22,33 @@ npm run tauri -- build --config src-tauri/tauri.windows.conf.json --target x86_6
 保存专项证据位于 `windows-x64-save-verification` 的 `milo-nsis-verification/save-targets`。先查 `save-target-native-report.json`，再按用例查看 `events.jsonl`、截图和 `case-result.json`。用例分别记录实际按钮、完整路径、编辑器标记、进程退出及磁盘字节。独立文件系统通知只能证明系统观察到了属性变化，不能证明 Milo 内部回调已完成。检查点之间的瞬时写入和写入进程身份也不能由终值哈希确定。
 
 构建脚本保留源码 SHA、完整命令、CLI/Rust 版本、普通应用/安装器的版本资源、PE 架构、图标、签名状态、字节大小和 SHA-256、实际生成的 NSIS 脚本及许可证校验值。普通 Release 应用必须为 GUI 子系统，避免附带控制台。锁定 Tauri 打包器临时将普通 exe 的唯一 `__TAURI_BUNDLE_TYPE_VAR_UNK` 标记改为 `NSS` 放入安装器，再还原构建目录 exe；因此脚本用 runner 现有 7-Zip 提取真实包内应用，逐字节哈希核对它与普通构建仅有该标记差异，安装后哈希必须等于实际包内应用，不能拿还原后的 exe 哈希误报。NSIS 的安装器引擎本身可为 x86，**安装的应用必须是 AMD64 (0x8664)**；不能仅凭安装器 PE 头推断应用架构。
+
+## 跨版本升级基线
+
+后续 Windows x64 **0.4.1 → 0.4.2** 验证固定使用 0.4.1 最终源码 `7aa9f3ff1905b2917b7447f782d8f282c61eed62`。本轮只记录基线，尚未执行跨版本升级。不能用更早的 0.4.1 构建或同版本重装代替。
+
+[原 NSIS 作业](https://github.com/cocoCzl/Milo/actions/runs/52917220452)在两台独立 runner 上分别构建了普通 Release。现有归档保留了构建报告及校验文件，未找到对应安装器。下表是当时两个安装器各自的记录。
+
+| 作业   | 字节数    | 安装器 SHA-256                                                     |
+| ------ | --------- | ------------------------------------------------------------------ |
+| `full` | 3,833,306 | `680619b6f2f0070b871f38876e79c78c1f8e1b1a14dcf8f2096bb663d4b81929` |
+| `save` | 3,837,877 | `fefb7bf833916ec9eb7d126f6d733df8a786815f6bcd4de699074a618753859d` |
+
+后续需要重建时，在独立的干净 Windows x64 runner 上用 `actions/checkout` 的 `ref` 指定上述完整 SHA。准备 Node.js 24、MSVC Rust 目标、7-Zip 和 64 位 PowerShell，在该次检出的根目录运行以下命令。
+
+```powershell
+$ErrorActionPreference = 'Stop'
+if ((git rev-parse HEAD).Trim() -ne '7aa9f3ff1905b2917b7447f782d8f282c61eed62') { throw 'Wrong baseline' }
+node scripts/check-release-version.mjs v0.4.1
+if ($LASTEXITCODE -ne 0) { throw 'Unexpected source version' }
+npm ci
+if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed' }
+$output = Join-Path $env:RUNNER_TEMP 'milo-041-7aa9f3f'
+./scripts/build-windows-nsis.ps1 -Output $output
+Get-FileHash (Join-Path $output 'Milo_0.4.1_x64-setup.exe') -Algorithm SHA256
+```
+
+保留此次构建的 `build-report.json` 和实际 SHA-256，核对源码、版本、x64 架构和空产品功能集。将重建包标为同一源码的新构建，不能沿用原作业的哈希。安装器留在隔离验证环境，勿上传至公开 Actions 产物或 Release。
 
 ## 文件关联：候选而不是默认编辑器
 

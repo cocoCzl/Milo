@@ -1,4 +1,4 @@
-# Windows 单实例与文件打开转发（0.4.1 开发版本）
+# Windows 单实例与文件打开转发（0.4.2 未发布开发版本）
 
 仅 Windows 注册 Tauri Single Instance；macOS 的 Opened、Reopen、窗口关闭与退出钩子保留原路径。[Windows NSIS 测试包](WINDOWS_NSIS_TESTING.md)注册“打开方式”候选，保留系统默认编辑器。Windows 支持仍在验证。
 
@@ -55,4 +55,4 @@ Windows 原生结果由对应 SHA 的 CI 实际执行结果决定，不能用 ma
 - 不同提权级别／不同桌面会话之间的转发，插件同步 Win32 消息及权限边界。合成延迟覆盖了路径验证环节，真实网络盘、权限策略和文件读取耗时仍需独立验证。
 - NSIS 作业检查关联注册和清理。资源管理器实际选择、默认应用策略和双击行为需按桌面环境记录。
 
-版本维持 0.4.1 未发布开发版本；不变更保存机制，不新增公开下载、标签、Release 或安装包。早期单实例验证入口为仓库外 `~/Documents/Milo-verification/2026-12-10/windows-instance/ARCHIVE_README.md`，实际结果与最终 SHA 在该处记录。
+0.4.1 未对外发布。其最终提交 `7aa9f3f` 的慢路径专项已通过，[原生回归](https://github.com/cocoCzl/Milo/actions/runs/52917220475)使用合成延迟，真实 UNC 仍待验证。早期单实例验证入口为仓库外 `~/Documents/Milo-verification/2026-12-10/windows-instance/ARCHIVE_README.md`，实际结果与最终 SHA 在该处记录。

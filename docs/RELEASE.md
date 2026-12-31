@@ -5,7 +5,8 @@
 ## Windows 开发与 0.5.0 版本策略
 
 - 现有 `v0.4.0` 保持不变，不移动或覆盖标签，不重新发布或替换现有资产。
-- Windows 支持、跨平台 BUG 修复、CI 和测试直接以小提交进入 `master`，不创建长期 Windows 分支。开发期间不创建 `0.4.x` 发布标签，不发布新的 `0.4.x` 正式安装包；package／Cargo／Tauri 等版本来源统一为 **`0.4.1` 未发布开发版本**。本次源码版本升级不代表发布，公开下载继续指向既有 `v0.4.0`；不新增 `0.4.1` 下载链接，不随每个开发提交反复升级版本号。
+- Windows 支持、跨平台修复、CI 和测试直接以小提交进入 `master`。当前 package、Cargo 和 Tauri 的版本统一为 **`0.4.2` 未发布开发版本**，主要用于验证稳定性、性能、内存占用和跨版本升级。Windows 正式支持仍计划在 `0.5.0` 提供。
+- `0.4.1` 未对外发布。其最终提交 `7aa9f3ff1905b2917b7447f782d8f282c61eed62` 是 [Windows 跨版本升级验证基线](WINDOWS_NSIS_TESTING.md#跨版本升级基线)。公开下载仍为 `v0.4.0`。开发期间不新建 `0.4.x` 发布标签、正式安装包或下载入口，不随每次提交调整版本。
 - Windows CI 通过只代表对应提交的自动化检查通过。文件打开、保存、外部修改监听、中文输入、文件关联、打印、高 DPI 和重复启动均**需要 Windows 实机验证**，逐项保留结果和阻塞问题；不能据 CI 将 README 改成“Windows 正式支持”。
 - 全部 Windows 实机验证完成且没有阻塞问题后，才准备 `0.5.0`：统一更新 `package.json`、`package-lock.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src-tauri/tauri.conf.json` 及其他版本来源，新增 `0.5.0` release notes，同步 README、安装说明和平台支持范围，并生成 macOS 与 Windows 发布候选包。
 - 候选完成全部发布前检查后，等待维护者最终确认。维护者明确确认前，不打标签，不创建正式 Release，不推送发布包；开发提交及 CI 授权不等于发布授权。
@@ -31,7 +32,7 @@
 node scripts/check-release-version.mjs "v$(node -p 'require("./package.json").version')"
 ```
 
-检查覆盖 npm/Cargo/Tauri 元数据及锁文件，同时校验应用标识 `io.github.milo.editor`、最低 macOS 13.0 和 ad-hoc 签名配置。关于菜单使用应用元数据，打包脚本读取 `package.json`，不要另加硬编码版本或修改第三方版本。普通 master push／PR 的 CI 也执行该检查，但不会创建标签或 Release。独立 NSIS 工作流不触发发布。
+检查覆盖 npm/Cargo/Tauri 元数据及锁文件，同时校验应用标识 `io.github.milo.editor`、最低 macOS 13.0 和 ad-hoc 签名配置。打包脚本读取 `package.json`，不要另加硬编码版本或修改第三方版本。macOS 的标准关于面板使用应用包元数据。Windows 核对包内应用、安装器的版本资源和安装后的注册版本，关于框的限制见[已知问题](KNOWN_ISSUES.md)。普通 master push／PR 的 CI 也执行该检查，但不会创建标签或 Release。独立 NSIS 工作流不触发发布。
 
 获准构建后，在 macOS 上使用开发指南所列工具及 ripgrep 执行以下命令。
 

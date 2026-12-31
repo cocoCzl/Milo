@@ -4,7 +4,7 @@
 
 Milo is a local Markdown editor for macOS with visual writing, source editing and reading views. Your documents remain ordinary Markdown files on your own disk.
 
-The current `master` source is **0.4.1, an unreleased development version**, with no public installer for this version. Public downloads remain v0.4.0 below. Windows support is planned for 0.5.0 and is still under development and validation.
+The current `master` version is **0.4.2, an unreleased development build** for testing stability, performance, memory use and upgrades between versions. Version 0.4.1 was never publicly released. The public download remains v0.4.0 for macOS. Official Windows support is still planned for 0.5.0.
 
 ## Download v0.4.0 Pre-release
 
