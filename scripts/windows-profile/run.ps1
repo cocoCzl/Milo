@@ -55,9 +55,7 @@ try {
     Start-Main 'first'
     Observe 'home'
     Record-Disk 'firstHome'
-    $null=Await-Ui 'new document button' {Control 'New document'}
-    $t=Now-Ms
-    Assert-Check ([MiloProductUi]::Chord(@(0x11,0x4e)) -eq 4) 'Ctrl+N failed'
+    $t=Click-TimedButton 'New document'
     Foreground-Field (Await-Editor 'Untitled' 1)
     Emit 'action' 'create' $t
     Observe 'blank'
@@ -78,6 +76,7 @@ try {
     Assert-Check ([MiloProductUi]::Chord(@(0x24)) -eq 2) 'Home input failed'
     Foreground-Field (Await-Editor 'note-01.md' 20)
     Emit 'action' 'switch' $t
+    $selected=$null
     Assert-Check ([MiloProductUi]::PostMessage($h,0x10,[UIntPtr]::Zero,[IntPtr]::Zero)) 'Window close failed'
     $null=Await-Ui 'hidden resident window' {-not [MiloProductUi]::IsWindowVisible($h)}
     Observe 'hidden20'

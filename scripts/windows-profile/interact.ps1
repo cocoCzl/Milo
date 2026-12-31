@@ -60,6 +60,7 @@ function Await-Editor([string]$Name,[int]$Count,[switch]$Source) {
     }
 }
 function Foreground-Field($Field) {
+    if([MiloProductUi]::GetForegroundWindow() -ne $script:h){Product-Foreground $script:h}
     $Field.SetFocus()
     $null=Await-Ui 'actual keyboard focus' {
         $Field.Current.HasKeyboardFocus -and [MiloProductUi]::GetForegroundWindow() -eq $script:h
@@ -71,6 +72,8 @@ function Start-Main([string]$Label) {
     $script:phase="launch $Label"
     $t=Now-Ms
     $script:p=[Diagnostics.Process]::Start($start)
+    [IO.File]::WriteAllText("$Output/next","$($script:p.Id)")
+    [IO.File]::Move("$Output/next","$Output/owner",$true)
     $script:h=[IntPtr]::Zero
     $observed=Await-Ui 'visible native main' {
         foreach($w in [MiloProductUi]::Windows($script:p.Id)){
@@ -88,8 +91,6 @@ function Start-Main([string]$Label) {
     Assert-Check (@(Tabs-Now).Count -eq 0) 'Unexpected restored tab'
     Assert-Check ($script:p.Path -eq $exe -and [MiloProductUi]::Describe($script:h).Pid -eq $script:p.Id) 'Wrong main window'
     Emit 'launch' $Label $t @{visible=$visible;ready=$ready;width=$observed.Width;height=$observed.Height}
-    [IO.File]::WriteAllText("$Output/next","$($script:p.Id)")
-    [IO.File]::Move("$Output/next","$Output/owner",$true)
 }
 function Observe([string]$Name,[int]$Seconds=45) {
     $script:phase=$Name
@@ -150,13 +151,24 @@ function Stop-Main([string]$Label) {
     $script:window=$null
     $script:p.Dispose()
 }
-function Switch-Mode([string]$Name,[string]$Mode) {
-    $button=Await-Ui "button $Mode" {Control $Mode}
+function Click-TimedButton([string]$Label) {
+    Product-Foreground $script:h
+    $button=Await-Ui "button $Label" {Control $Label}
     $rect=$button.Current.BoundingRectangle
     $point=[MiloProductUi+Point]::new([int]($rect.X+$rect.Width/2),[int]($rect.Y+$rect.Height/2))
-    Assert-Check ([MiloProductUi]::GetAncestor([MiloProductUi]::WindowFromPoint($point),2) -eq $script:h) 'Mode button obscured'
+    Assert-Check ([MiloProductUi]::GetAncestor([MiloProductUi]::WindowFromPoint($point),2) -eq $script:h) "Button obscured: $Label"
+    $hit=[Windows.Automation.AutomationElement]::FromPoint([Windows.Point]::new($point.x,$point.y))
+    $id=$button.GetRuntimeId() -join ':'
+    while($hit -and ($hit.GetRuntimeId() -join ':') -ne $id){
+        $hit=[Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($hit)
+    }
+    Assert-Check ($null -ne $hit) "Button hit test failed: $Label"
     $t=Now-Ms
     [MiloProductUi]::Click($point.x,$point.y)
+    return $t
+}
+function Switch-Mode([string]$Name,[string]$Mode) {
+    $t=Click-TimedButton $Mode
     $null=Await-Ui "pressed $Mode" {
         $choice=Control $Mode
         if(-not $choice){return}
