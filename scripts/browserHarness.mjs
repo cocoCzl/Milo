@@ -138,6 +138,7 @@ async function open({
       let id = 0
       const test = {
         setFile: (path, content) => files.set(path, content),
+        writeAttempts: [],
         writes: [],
         exports: [],
         printRequests: [],
@@ -299,6 +300,8 @@ async function open({
             }
           }
           if (cmd.startsWith('write_markdown_document')) {
+            test.writeAttempts.push(structuredClone(args.request))
+            test.onWriteAttempt?.()
             if (test.writeError)
               throw new Error(
                 typeof test.writeError === 'string'
