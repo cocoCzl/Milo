@@ -177,6 +177,42 @@ export const DocumentPanel = memo(function DocumentPanel({
       </div>
     ) : null
 
+  // Keep conflict actions in the existing feedback row even when the
+  // source field or a long document fills the entire scrolling viewport.
+  const feedback = (
+    <>
+      {errorNotice}
+      {active && !suspended && externalChange ? (
+        <div className="document-conflict" role="alert">
+          <strong>{copy.externalChangesDetected}</strong>
+          <span>{externalChange === 'pending' ? copy.pausedSaving : copy.retainedSaving}</span>
+          <div className="document-conflict__actions">
+            <ConflictDiff
+              active={active}
+              copy={copy}
+              capture={() => actions.captureDocument(tab.id)}
+            />
+            <button type="button" onClick={() => void actions.reloadExternalChange(tab.id)}>
+              {copy.reloadFile}
+            </button>
+            {externalChange === 'pending' ? (
+              <button type="button" onClick={() => void actions.retainLocalChanges(tab.id)}>
+                {copy.retainLocal}
+              </button>
+            ) : (
+              <button type="button" onClick={() => void actions.overwriteExternalChange(tab.id)}>
+                {copy.overwriteExternal}
+              </button>
+            )}
+            <button type="button" onClick={() => void actions.saveAsDocument(tab.id)}>
+              {copy.saveAs}
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </>
+  )
+
   return (
     <section
       id={`document-panel-${tab.id}`}
@@ -277,35 +313,7 @@ export const DocumentPanel = memo(function DocumentPanel({
           {notice === 'source-required' ? copy.sourceRequired : notice}
         </div>
       ) : null}
-      {externalChange ? (
-        <div className="document-conflict" role="alert">
-          <strong>{copy.externalChangesDetected}</strong>
-          <span>{externalChange === 'pending' ? copy.pausedSaving : copy.retainedSaving}</span>
-          <div className="document-conflict__actions">
-            <ConflictDiff
-              active={active}
-              copy={copy}
-              capture={() => actions.captureDocument(tab.id)}
-            />
-            <button type="button" onClick={() => void actions.reloadExternalChange(tab.id)}>
-              {copy.reloadFile}
-            </button>
-            {externalChange === 'pending' ? (
-              <button type="button" onClick={() => void actions.retainLocalChanges(tab.id)}>
-                {copy.retainLocal}
-              </button>
-            ) : (
-              <button type="button" onClick={() => void actions.overwriteExternalChange(tab.id)}>
-                {copy.overwriteExternal}
-              </button>
-            )}
-            <button type="button" onClick={() => void actions.saveAsDocument(tab.id)}>
-              {copy.saveAs}
-            </button>
-          </div>
-        </div>
-      ) : null}
-      {feedbackMount ? createPortal(errorNotice, feedbackMount) : errorNotice}
+      {feedbackMount ? createPortal(feedback, feedbackMount) : feedback}
     </section>
   )
 })

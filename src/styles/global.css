@@ -1914,8 +1914,7 @@ body:has(.preferences-dialog__portal) .milo-tooltip {
   font-size: inherit;
 }
 
-.document-notice,
-.document-conflict {
+.document-notice {
   align-self: start;
   grid-column: 2;
   margin-top: 12px;
@@ -1923,9 +1922,6 @@ body:has(.preferences-dialog__portal) .milo-tooltip {
   border-radius: 7px;
   font-size: var(--ui-font-md);
   line-height: 1.45;
-}
-
-.document-notice {
   color: #62715b;
   background: #ebf0e8;
 }
@@ -1945,6 +1941,9 @@ body:has(.preferences-dialog__portal) .milo-tooltip {
 .document-conflict {
   display: grid;
   gap: 6px;
+  padding: 9px 11px;
+  font-size: var(--ui-font-md);
+  line-height: 1.45;
   color: #795330;
   background: #f4ede3;
 }
@@ -3564,7 +3563,6 @@ body:has(.preferences-dialog__portal) .milo-tooltip {
   }
 
   .document-notice,
-  .document-conflict,
   .document-error,
   .protected-document {
     grid-column: 1;

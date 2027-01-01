@@ -21,6 +21,19 @@ try {
   )
   await page.keyboard.press('Meta+s')
   await page.locator('.document-conflict').waitFor()
+  // Playwright click() auto-scrolls and can hide a warning below the viewport.
+  const geometry = await page.locator('.document-conflict').evaluate((alert) => ({
+    top: alert.getBoundingClientRect().top,
+    stageBottom: document.querySelector('.document-stage').getBoundingClientRect().bottom,
+    actions: Array.from(alert.querySelectorAll('button'), (button) => {
+      const rect = button.getBoundingClientRect()
+      return button.contains(
+        document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2),
+      )
+    }),
+  }))
+  assert(geometry.top >= geometry.stageBottom)
+  assert.deepEqual(geometry.actions, [true, true, true, true])
   await page.getByRole('button', { name: 'View differences', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'View differences' })
   const left = page.getByLabel('Current editing snapshot')
