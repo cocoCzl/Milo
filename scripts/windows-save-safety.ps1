@@ -224,7 +224,6 @@ function Test-SafetyUnlock {
  [IO.File]::SetAttributes($path,([IO.File]::GetAttributes($path) -bor [IO.FileAttributes]::ReadOnly))
  Check-SafetyPoint 'baseline'
  Start-Product $path
- if($sourceTrace -and $DomPort){Start-DomObservation}
  Enter-SafetyDocument $path 'readonly'
  $local=$expected[$path]+' DIRTY-2'
  Add-SafetyMarker $path $expected[$path] ' DIRTY-2'

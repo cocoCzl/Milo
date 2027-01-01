@@ -75,7 +75,7 @@ jobs:
         with:
           targets: x86_64-pc-windows-msvc
       - run: npm ci
-      - run: ./scripts/build-windows-nsis.ps1 -Output "$env:RUNNER_TEMP/milo-nsis-package"
+      - run: ./scripts/build-source-trace.ps1
         shell: pwsh
       - run: ./scripts/compare-windows-source.ps1
         shell: pwsh

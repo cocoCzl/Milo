@@ -34,20 +34,3 @@ function Trace-SourceFocus([string] $Point,[int] $Queued=-1) {
  $snap.elapsedMs=$sourceClock.Elapsed.TotalMilliseconds-$traceStart
  $snap | ConvertTo-Json -Depth 7 -Compress | Add-Content "$Output/focus.jsonl" -Encoding utf8
 }
-function Start-DomObservation {
- $observer=[Diagnostics.ProcessStartInfo]::new('node')
- $observer.UseShellExecute=$false
- $observer.CreateNoWindow=$true
- $observer.RedirectStandardError=$true
- foreach($arg in "$PSScriptRoot/observe-source-focus.mjs","$DomPort","$Output"){$observer.ArgumentList.Add($arg)}
- $script:observerProcess=[Diagnostics.Process]::Start($observer)
- Wait-State {
-  $script:observerProcess.HasExited -or (Test-Path -LiteralPath "$Output/dom-ready.txt")
- } 'diagnostic DOM observer handshake'
- if($script:observerProcess.HasExited) {
-  $reason=$script:observerProcess.StandardError.ReadToEnd()
-  $reason | Set-Content "$Output/dom-error.txt"
-  throw "Observer exited before ready: $reason"
- }
- Assert-Check (Test-Path "$Output/dom-ready.txt") 'No ready signal'
-}

@@ -3,8 +3,7 @@ param(
  [Parameter(Mandatory)][string] $Output,
  [Parameter(Mandatory)][ValidateSet('names','replace','cancel','cancel-edit','changed','reload','copy','overwrite','open-target',
  'sessions-edit','sessions-source','control-edit','unlock-edit','unlock-source')][string] $Scenario,
- [ValidateSet('A','B')][string] $FocusArm,
- [int] $DomPort=0
+ [ValidateSet('A','B')][string] $FocusArm
 )
 . "$PSScriptRoot/windows-product-ui.ps1"
 Assert-Check ($IsWindows -and $env:GITHUB_ACTIONS -eq 'true') 'Disposable Windows runner only'
@@ -16,9 +15,9 @@ $checks=[Collections.Generic.List[object]]::new()
 $report=[ordered]@{scenario=$Scenario;sourceSha=(git rev-parse HEAD).Trim();executable=$Executable;sha256=(Get-FileHash -LiteralPath $Executable).Hash;passed=$false;checks=$checks;scope='installed ordinary Release; real OS menus/input, native dialogs and filesystem; no product probes or debugging ports; Unicode injection is not IME acceptance'}
 $p=$null;$h=[IntPtr]::Zero;$phase='prepare';$clock=[Diagnostics.Stopwatch]::StartNew();$dialog=[IntPtr]::Zero
 if($FocusArm){
- Assert-Check ($Scenario -eq 'unlock-source' -and $DomPort -in @(0,9281,9282)) 'Only diagnostic unlock-source'
+ Assert-Check ($Scenario -eq 'unlock-source') 'Only diagnostic unlock-source'
  . "$PSScriptRoot/windows-focus-trace.ps1"
- if($DomPort){$report.scope='Separate diagnostic pair; passive WebView2 DOM observation, real OS input'}
+ $report.scope='Separate diagnostic build; passive DOM observation, real OS input'
 }
 $safety=$Scenario -match '^(sessions|control|unlock)-'
 function Event([string] $Name,$Data=$null) {
@@ -67,9 +66,6 @@ function Wait-Observed([scriptblock] $Check,[string] $Label,[int] $Seconds=30) {
 }
 function Start-Product([string] $Document='') {
  $start=[Diagnostics.ProcessStartInfo]::new($Executable);$start.UseShellExecute=$false
- if($sourceTrace -and $DomPort){
-  $start.Environment['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS']="--remote-debugging-address=127.0.0.1 --remote-debugging-port=$DomPort"
- }
  if($Document){$start.ArgumentList.Add($Document)}
  $script:p=[Diagnostics.Process]::Start($start)
  $newLabel=if($safety){'新建文档'}else{'New document'}
