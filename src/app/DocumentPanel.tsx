@@ -17,6 +17,7 @@ type DocumentPanelProps = {
   onNavigateLink: (id: number, href: string) => void
   navigationTarget?: NavigationTarget
   active: boolean
+  suspended?: boolean
   feedbackMount?: HTMLElement | null
   errorInDialog?: boolean
   copy: InterfaceCopy
@@ -50,6 +51,7 @@ type DocumentPanelProps = {
 
 export const DocumentPanel = memo(function DocumentPanel({
   active,
+  suspended = false,
   errorInDialog = false,
   feedbackMount = null,
   onNavigateLink,
@@ -189,7 +191,7 @@ export const DocumentPanel = memo(function DocumentPanel({
           {sourceVisited.current ? (
             <SourceLoader
               key={`${document.id}:${document.editorVersion}`}
-              active={active && Boolean(document.sourceMode)}
+              active={active && !suspended && Boolean(document.sourceMode)}
               text={`${document.frontMatter}${document.markdown}`}
               label={copy.sourceDocument(title)}
               findLabel={copy.editor.find}
@@ -221,7 +223,7 @@ export const DocumentPanel = memo(function DocumentPanel({
               <DocumentEditorWorkspace
                 onNavigateLink={(href) => onNavigateLink(tab.id, href)}
                 navigationTarget={navigationTarget}
-                active={active && !document.sourceMode}
+                active={active && !suspended && !document.sourceMode}
                 ariaLabel={copy.editorLabel(title)}
                 copy={copy.editor}
                 editorId={String(tab.id)}

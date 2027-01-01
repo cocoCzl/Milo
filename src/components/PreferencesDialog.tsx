@@ -45,6 +45,13 @@ type PreferencesDialogCopy = {
 }
 
 type PreferencesDialogProps = {
+  homeView?: {
+    cards: boolean
+    label: string
+    cardsLabel: string
+    listLabel: string
+    onChange: (value: boolean) => void
+  }
   appearance: AppearancePreference
   copy: PreferencesDialogCopy
   documentZoom: number
@@ -70,6 +77,7 @@ type PreferencesDialogProps = {
 
 export function PreferencesDialog({
   appearance,
+  homeView,
   copy,
   documentFontStyle,
   documentZoom,
@@ -171,6 +179,21 @@ export function PreferencesDialog({
                       onValueChange={(value) => onLocaleChange(value as InterfaceLocale)}
                     />
                   </label>
+                  {homeView && (
+                    <label className="preferences-dialog__row">
+                      <span>{homeView.label}</span>
+                      <Select
+                        aria-label={homeView.label}
+                        options={[
+                          { label: homeView.cardsLabel, value: 'cards' },
+                          { label: homeView.listLabel, value: 'list' },
+                        ]}
+                        portalContainer={portalContainer}
+                        value={homeView.cards ? 'cards' : 'list'}
+                        onValueChange={(value) => homeView.onChange(value === 'cards')}
+                      />
+                    </label>
+                  )}
                 </div>
               </section>
               <section

@@ -13,6 +13,7 @@ import {
   FolderOpen,
   RefreshCw,
   Search,
+  History,
   Settings,
   X,
 } from 'lucide-react'
@@ -40,12 +41,14 @@ import { SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH } from '../settings/applicationSet
 
 type FileSidebarProps = {
   navigation?: {
+    home: boolean
     dark: boolean
     homeLabel: string
     settingsLabel: string
     openLabel: string
     toggle: ReactNode
     themes: ReactNode
+    onHome: () => void
     onOpen: () => void
     onSettings: (trigger: HTMLButtonElement) => void
   }
@@ -218,7 +221,7 @@ function FileSidebarView({
           type="button"
           className="file-sidebar__brand"
           title={navigation?.homeLabel}
-          onClick={() => recentSummaryRef.current?.click()}
+          onClick={navigation?.onHome}
         >
           <img
             className="file-sidebar__brand-mark"
@@ -251,7 +254,17 @@ function FileSidebarView({
           aria-label={copy.recentLabel}
         >
           <div className="file-sidebar__recent-header">
-            <span className="file-sidebar__home">{navigation?.homeLabel}</span>
+            {navigation && (
+              <button
+                className="file-sidebar__home"
+                type="button"
+                aria-current={navigation.home ? 'page' : undefined}
+                onClick={navigation.onHome}
+              >
+                <History size={15} aria-hidden="true" />
+                {navigation.homeLabel}
+              </button>
+            )}
             <details
               open={viewState.recentOpen}
               onToggle={(event) => {

@@ -88,6 +88,15 @@ export function parentPath(path: string): string | null {
   return formatPath({ ...parsed, parts: parsed.parts.slice(0, -1) })
 }
 
+// Display only. Keep drive/share names available to distinguish otherwise
+// identical paths, and preserve literal backslashes in POSIX directory names.
+export function parentDirectoryNames(path: string): string[] {
+  const parsed = parsePath(path)
+  if (!parsed) return []
+  const names = [...parsed.root, ...parsed.parts.slice(0, -1)]
+  return names.length ? names : ['/']
+}
+
 // Identity keys preserve component case on every OS, including Windows
 // case-sensitive directories. Only equivalent separator/ordinary namespace
 // spellings are coalesced; special verbatim names retain their namespace.

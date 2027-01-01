@@ -493,7 +493,7 @@ export function useDocumentSession(untitledTitle = 'Untitled') {
 
   const openDocument = useCallback(async () => {
     const path = await pickMarkdownFile()
-    if (path) await openDocumentAtPath(path)
+    return path ? openDocumentAtPath(path) : false
   }, [openDocumentAtPath])
 
   const openNativeDocumentAtPath = useCallback(

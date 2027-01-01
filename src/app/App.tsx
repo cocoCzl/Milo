@@ -21,7 +21,9 @@ import {
   Copy,
   Focus,
   FolderOpen,
+  ArrowLeft,
   ChevronDown,
+  History,
   ListTree,
   PanelLeft,
   Scan,
@@ -40,6 +42,7 @@ import {
   type CSSProperties,
 } from 'react'
 
+import { RecentDocuments } from '../components/RecentDocuments'
 import { ThemeSwitch } from '../components/ThemeSwitch'
 import { ActionMenu } from '../components/ActionMenu'
 import { ApplicationMoreMenu } from '../components/ApplicationMoreMenu'
@@ -239,6 +242,8 @@ export function App() {
   const previousFolderReload = useRef(0)
   const [folderError, setFolderError] = useState<string | null>(null)
   const [startupSessionRestored, setStartupSessionRestored] = useState(false)
+  const [homeRequested, setHomeRequested] = useState(false)
+  const [homeCards, setHomeCards] = useState(true)
   const [focusMode, setFocusMode] = useState(false)
   const [presentationModes, setPresentationModes] = useState<
     Partial<Record<number, PresentationMode>>
@@ -315,11 +320,49 @@ export function App() {
       document.querySelector<HTMLElement>('.close-confirmation button:last-child')?.focus()
   }, [session.closingTabId])
   const activeTabId = session.activeTabId
-  useLayoutEffect(revealActiveTab, [activeTabId, focusMode, settings.interfaceZoom])
+  useLayoutEffect(revealActiveTab, [activeTabId, homeRequested, focusMode, settings.interfaceZoom])
   const activeTab =
     activeTabId === null ? null : (session.tabs.find((tab) => tab.id === activeTabId) ?? null)
-  const home = !activeTab
+  const home = !activeTab || homeRequested
   const hasActiveDocument = !home
+  const homeScroll = useRef<{ id: number; top: number } | null>(null)
+  const showHome = () => {
+    setSidebarDrawerOpen(false)
+    if (home) return
+    if (documentStageRef.current && activeTabId !== null) {
+      homeScroll.current = { id: activeTabId, top: documentStageRef.current.scrollTop }
+      saveDocumentScroll(activeTabId, homeScroll.current.top)
+    }
+    setHomeRequested(true)
+  }
+  const resumeDocument = () => setHomeRequested(false)
+  useLayoutEffect(() => {
+    if (home) return
+    // WKWebView can reveal the caret while the editor regains focus. Restore
+    // the reading position after the child's layout effects, only on return.
+    const position = homeScroll.current
+    homeScroll.current = null
+    if (position && position.id === activeTabId && documentStageRef.current)
+      documentStageRef.current.scrollTop = position.top
+  }, [home, activeTabId])
+  useLayoutEffect(() => {
+    if (
+      session.closePending ||
+      activeTabId === null ||
+      activeTab?.saveError ||
+      activeTab?.externalChange
+    ) {
+      setHomeRequested(false)
+    }
+    if (activeTabId === null && startupSessionRestored) setFocusMode(false)
+  }, [
+    session.closePending,
+    activeTabId,
+    activeTab?.saveError,
+    activeTab?.externalChange,
+    startupSessionRestored,
+  ])
+
   const activePresentationMode = session.document.sourceMode
     ? 'source'
     : activeTabId === null
@@ -448,7 +491,9 @@ export function App() {
     (tabId: DocumentTab['id']) => {
       const stage = documentStageRef.current
       const currentTabId = previousActiveTabIdRef.current ?? session.activeTabId
-      if (stage && currentTabId !== null) saveDocumentScroll(currentTabId, stage.scrollTop, true)
+      if (stage && currentTabId !== null && !homeScroll.current)
+        saveDocumentScroll(currentTabId, stage.scrollTop, true)
+      setHomeRequested(false)
       session.selectTab(tabId)
     },
     [saveDocumentScroll, session],
@@ -458,6 +503,7 @@ export function App() {
     const documentStage = documentStageRef.current
     if (!documentStage) return
     const update = () => {
+      revealActiveTab()
       // Reserve a readable article and its existing block-control rail. Larger
       // interface text needs more space before navigation becomes an inline rail.
       const available =
@@ -485,7 +531,7 @@ export function App() {
     if (!stage) return undefined
     const rememberScroll = () => {
       const tabId = previousActiveTabIdRef.current
-      if (tabId !== null) saveDocumentScroll(tabId, stage.scrollTop)
+      if (tabId !== null && !homeScroll.current) saveDocumentScroll(tabId, stage.scrollTop)
     }
     stage.addEventListener('scroll', rememberScroll, { passive: true })
     return () => stage.removeEventListener('scroll', rememberScroll)
@@ -676,7 +722,10 @@ export function App() {
     setCurrentFolder(folder)
   }
 
-  const createNewDocument = () => session.createNewDocument()
+  const createNewDocument = () => {
+    resumeDocument()
+    session.createNewDocument()
+  }
   // Windows WebView focus does not always deliver O accelerators to the
   // native menu. Both entry points share one pending picker, not a time debounce.
   const chooseFileAction = async (action: () => Promise<unknown>) => {
@@ -689,7 +738,12 @@ export function App() {
     }
   }
   const openDocument = () => {
-    void chooseFileAction(session.openDocument)
+    void chooseFileAction(async () => {
+      if (await session.openDocument()) {
+        setSidebarDrawerOpen(false)
+        resumeDocument()
+      }
+    })
   }
   const openFolder = () => {
     void chooseFileAction(chooseCurrentFolder)
@@ -725,10 +779,7 @@ export function App() {
 
   const openSidebarFile = async (path: string) => {
     setSidebarDrawerOpen(false)
-    if (await session.openDocumentAtPath(path)) return
-    updateWorkspaceSettings((current) => ({
-      recentFiles: current.recentFiles.filter((file) => file !== path),
-    }))
+    if (await session.openDocumentAtPath(path)) resumeDocument()
   }
 
   const navigateLink = useCallback(async (id: number, href: string) => {
@@ -917,7 +968,11 @@ export function App() {
   })
 
   const nativeOpenError = useNativeFileOpenListener(
-    session.openNativeDocumentAtPath,
+    async (path) => {
+      const result = await session.openNativeDocumentAtPath(path)
+      if (result === true) resumeDocument()
+      return result
+    },
     startupSessionRestored &&
       !session.closePending &&
       session.closingTabId === null &&
@@ -1031,12 +1086,14 @@ export function App() {
       folder={settings.currentFolder}
       activeFile={home ? null : session.document.path}
       navigation={{
+        home,
         dark: colorScheme === 'dark',
         homeLabel: copy.home,
         openLabel: copy.openFile,
         settingsLabel: copy.sidebar.settings,
         toggle: sidebarDocked ? sidebarToggle : null,
         themes: !home && sidebarDocked ? themes : null,
+        onHome: showHome,
         onOpen: openDocument,
         onSettings: (trigger) => {
           setSidebarDrawerOpen(false)
@@ -1100,6 +1157,7 @@ export function App() {
           onClose={() => setQuickOpen(false)}
           onClosed={(opened) => {
             if (opened) {
+              resumeDocument()
               if (sidebarResponsiveHidden && sidebarDrawerOpen) {
                 quickOpenedFromSidebar.current = true
                 setSidebarDrawerOpen(false)
@@ -1251,7 +1309,17 @@ export function App() {
           </div>
         )}
         <div className="window-bar__actions">
-          {home && themes}
+          {home && (
+            <>
+              {activeTab && (
+                <button className="resume-document" type="button" onClick={resumeDocument}>
+                  <ArrowLeft size={15} aria-hidden="true" />
+                  {copy.resume}
+                </button>
+              )}
+              {themes}
+            </>
+          )}
           {hasActiveDocument ? (
             <div className="application-bar__group application-bar__group--primary">
               <ModeSwitch
@@ -1399,6 +1467,15 @@ export function App() {
                   : []),
               ]}
               layoutActions={[
+                ...(!home
+                  ? [
+                      {
+                        label: copy.home,
+                        icon: <History size={15} aria-hidden="true" />,
+                        onSelect: showHome,
+                      },
+                    ]
+                  : []),
                 {
                   label: sidebarVisible ? copy.hideSidebar : copy.showSidebar,
                   icon: sidebarVisible ? (
@@ -1521,32 +1598,17 @@ export function App() {
             </Tooltip>
           ) : null}
           {home && startupSessionRestored && (
-            <section className="document-empty-state" aria-label={copy.home}>
-              <div className="recent-documents">
-                <header className="recent-documents__header">
-                  <h1>{copy.home}</h1>
-                  <button
-                    type="button"
-                    className="application-bar__new-document action-button action-button--primary"
-                    onClick={createNewDocument}
-                  >
-                    <Plus aria-hidden="true" size={16} />
-                    {copy.newDocument}
-                  </button>
-                </header>
-                <div className="recent-documents__empty">
-                  <p>{copy.emptyDocumentDescription}</p>
-                  <button type="button" className="action-button" onClick={openDocument}>
-                    <FileText aria-hidden="true" size={15} />
-                    {copy.openDocument}
-                  </button>
-                  <button type="button" className="action-button" onClick={openFolder}>
-                    <FolderOpen aria-hidden="true" size={15} />
-                    {copy.openFolder}
-                  </button>
-                </div>
-              </div>
-            </section>
+            <RecentDocuments
+              copy={copy}
+              paths={settings.recentFiles}
+              tabs={session.tabs}
+              cards={homeCards}
+              onShowList={() => setHomeCards(false)}
+              onCreate={createNewDocument}
+              onChooseFile={openDocument}
+              onChooseFolder={openFolder}
+              onOpen={(path) => void openSidebarFile(path)}
+            />
           )}
           <section className="document-stage" ref={documentStageRef} tabIndex={-1} inert={home}>
             {session.tabs.map((tab) => (
@@ -1563,6 +1625,7 @@ export function App() {
                 copy={copy}
                 title={displayDocumentTitle(tab, copy)}
                 active={tab.id === session.activeTabId}
+                suspended={home && tab.id === activeTabId}
                 outlineLayout={focusMode || !activeOutlineOpen ? 'drawer' : outlineLayout}
                 outlineOpen={tab.id === activeTabId && activeOutlineOpen}
                 presentationMode={
@@ -1629,6 +1692,13 @@ export function App() {
         />
       ) : null}
       <PreferencesDialog
+        homeView={{
+          cards: homeCards,
+          cardsLabel: copy.cards,
+          listLabel: copy.list,
+          label: copy.homePreview,
+          onChange: setHomeCards,
+        }}
         appearance={settings.appearance}
         copy={{
           appearance: copy.appearance,
