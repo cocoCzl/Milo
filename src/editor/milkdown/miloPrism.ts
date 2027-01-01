@@ -1,8 +1,14 @@
 import { measureRuntime, profileDocument } from '../../diagnostics/openProfile'
 import { prismConfig } from '@milkdown/plugin-prism'
 import { findChildren } from '@milkdown/prose'
-import { Plugin, PluginKey, type EditorState, type Transaction } from '@milkdown/prose/state'
-import { ReplaceStep } from '@milkdown/prose/transform'
+import { Plugin, PluginKey, type Transaction } from '@milkdown/prose/state'
+import {
+  AddMarkStep,
+  Mapping,
+  RemoveMarkStep,
+  ReplaceStep,
+  StepMap,
+} from '@milkdown/prose/transform'
 import type { Node } from '@milkdown/prose/model'
 import { Decoration, DecorationSet } from '@milkdown/prose/view'
 import { $prose } from '@milkdown/utils'
@@ -67,40 +73,63 @@ function blockDecorations(node: Node, position: number, instance: Refractor) {
   })
 }
 
-function changedCodeBlock(transaction: Transaction, previous: EditorState, next: EditorState) {
-  const [step] = transaction.steps
-  // A closed, single text replacement already states its exact bounds. Avoid
-  // scanning the unchanged tail of a large code block to rediscover them.
-  // Structural, marked multi-fragment and compound changes keep the full diff.
-  if (
-    transaction.steps.length === 1 &&
-    step instanceof ReplaceStep &&
-    step.slice.openStart === 0 &&
-    step.slice.openEnd === 0 &&
-    (step.slice.content.childCount === 0 ||
-      (step.slice.content.childCount === 1 && step.slice.content.firstChild?.isText))
-  ) {
-    const oldFrom = previous.doc.resolve(step.from)
-    const oldTo = previous.doc.resolve(step.to)
-    const from = next.doc.resolve(step.from)
-    const to = next.doc.resolve(step.from + step.slice.size)
+// Undo and redo can group several replacements. Check each one against
+// its own before/after documents before invalidating just one text block.
+function singleBlockTextEdit(transaction: Transaction) {
+  let edited: { node: Node; oldBlock: Node; pos: number } | null = null
+  for (let i = 0; i < transaction.steps.length; i++) {
+    const step = transaction.steps[i]
     if (
-      oldFrom.sameParent(oldTo) &&
-      from.sameParent(to) &&
-      from.parent.isTextblock &&
-      from.parent.type === oldFrom.parent.type
+      !(step instanceof ReplaceStep) ||
+      step.slice.openStart !== 0 ||
+      step.slice.openEnd !== 0 ||
+      step.slice.content.childCount > 1 ||
+      (step.slice.content.firstChild && !step.slice.content.firstChild.isText)
     )
-      return { node: from.parent, pos: from.before(from.depth) }
+      return null
+
+    const before = transaction.docs[i]
+    const after = transaction.docs[i + 1] ?? transaction.doc
+    const oldFrom = before.resolve(step.from)
+    const from = after.resolve(step.from)
+    if (
+      !oldFrom.sameParent(before.resolve(step.to)) ||
+      !from.sameParent(after.resolve(step.from + step.slice.size)) ||
+      !from.parent.isTextblock ||
+      !from.parent.sameMarkup(oldFrom.parent)
+    )
+      return null
+
+    const pos = from.before()
+    if (pos !== oldFrom.before() || (edited && pos !== edited.pos)) return null
+    if (edited) edited.node = from.parent
+    else edited = { node: from.parent, oldBlock: oldFrom.parent, pos }
   }
-  const from = previous.doc.content.findDiffStart(next.doc.content)
-  if (from == null) return null
-  const diff = previous.doc.content.findDiffEnd(next.doc.content)
-  if (!diff) return null
-  const to = Math.max(diff.b, from)
-  const $from = next.doc.resolve(from)
-  const $to = next.doc.resolve(to)
-  if (!$from.sameParent($to) || !$from.parent.isTextblock) return null
-  return { node: $from.parent, pos: $from.before($from.depth) }
+  return edited
+}
+
+// A final content diff can hide a replacement of unchanged code, or several
+// edits in different blocks. Inspect each step in its own coordinate system.
+function touchesCode(transaction: Transaction, name: string) {
+  return transaction.mapping.maps.some((map, index) => {
+    const step = transaction.steps[index]
+    if (step instanceof AddMarkStep || step instanceof RemoveMarkStep) return false
+    const before = transaction.docs[index]
+    const after = transaction.docs[index + 1] ?? transaction.doc
+    let hasRange = false
+    let touched = false
+    function visit(node: Node) {
+      if (node.type.name === name) touched = true
+      return !touched && !node.isTextblock
+    }
+    map.forEach((from, to, newFrom, newTo) => {
+      hasRange = true
+      if (!touched) before.nodesBetween(from, to, visit)
+      if (!touched) after.nodesBetween(newFrom, newTo, visit)
+    })
+    // Attribute steps can change the language without changing any positions.
+    return !hasRange || touched
+  })
 }
 
 function decorations(doc: Node, name: string, instance: Refractor) {
@@ -120,44 +149,27 @@ const miloPrismPlugin = $prose((ctx) => {
     key: new PluginKey('MILO_PRISM'),
     state: {
       init: (_, { doc }) => decorations(doc, name, instance),
-      apply: (transaction, decorationSet, oldState, state) => {
+      apply: (transaction, decorationSet) => {
         if (!transaction.docChanged) return decorationSet
-        const edited = changedCodeBlock(transaction, oldState, state)
+        const edited = singleBlockTextEdit(transaction)
         if (edited) {
-          const mapped = decorationSet.map(transaction.mapping, transaction.doc)
-          if (edited.node.type.name !== name) return mapped
-          const from = edited.pos
-          const to = from + edited.node.nodeSize
-          return mapped
-            .remove(mapped.find(from + 1, to - 1))
-            .add(transaction.doc, blockDecorations(edited.node, from, instance))
+          if (edited.node.type.name !== name)
+            return decorationSet.map(transaction.mapping, transaction.doc)
+
+          // Only Prism's inline ranges are replaced. Collapse the old content
+          // first so even a token spanning the entire block disappears, then
+          // shift later blocks by the new size. Leave the real mapping intact.
+          const start = edited.pos + 1
+          const onlyForPrism = new Mapping([
+            new StepMap([start, edited.oldBlock.content.size, 0]),
+            new StepMap([start, 0, edited.node.content.size]),
+          ])
+          return decorationSet
+            .map(onlyForPrism, transaction.doc)
+            .add(transaction.doc, blockDecorations(edited.node, edited.pos, instance))
         }
 
-        const codeBlock = state.selection.$head.parent.type.name === name
-        const previousCodeBlock = oldState.selection.$head.parent.type.name === name
-        const codeBlocksChanged = (() => {
-          const oldNodes = findChildren((node) => node.type.name === name)(oldState.doc)
-          const newNodes = findChildren((node) => node.type.name === name)(state.doc)
-          return (
-            oldNodes.length !== newNodes.length ||
-            oldNodes.some(
-              (entry, index) => entry.node.attrs.language !== newNodes[index]?.node.attrs.language,
-            ) ||
-            transaction.steps.some((step) => {
-              // ProseMirror's abstract Step omits the range fields exposed by
-              // concrete replacement steps. Keep this assertion at that library
-              // boundary, then capture and narrow both optional values locally.
-              const { from, to } = step as unknown as { from?: number; to?: number }
-              return (
-                from !== undefined &&
-                to !== undefined &&
-                oldNodes.some((entry) => entry.pos >= from && entry.pos + entry.node.nodeSize <= to)
-              )
-            })
-          )
-        })()
-
-        return codeBlock || previousCodeBlock || codeBlocksChanged
+        return touchesCode(transaction, name)
           ? decorations(transaction.doc, name, instance)
           : decorationSet.map(transaction.mapping, transaction.doc)
       },
