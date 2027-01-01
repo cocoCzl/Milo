@@ -148,12 +148,40 @@ impl ApplicationSettings {
     }
 }
 
-#[tauri::command]
-pub async fn load_application_settings(app: AppHandle) -> Result<ApplicationSettings, String> {
+// On macOS start the normal settings read before Tauri creates the window.
+// The first frontend request consumes this task instead of reading twice.
+#[cfg(target_os = "macos")]
+struct StartupSettings(
+    std::sync::Mutex<Option<tauri::async_runtime::JoinHandle<Result<ApplicationSettings, String>>>>,
+);
+
+#[cfg(target_os = "macos")]
+pub fn prepare_window_appearance(app: &AppHandle) {
+    app.manage(crate::macos_appearance::WindowAppearance::default());
+    let task = tauri::async_runtime::spawn(load_settings(app.clone()));
+    app.manage(StartupSettings(std::sync::Mutex::new(Some(task))));
+}
+
+async fn load_settings(app: AppHandle) -> Result<ApplicationSettings, String> {
     crate::disk_job::run(crate::disk_job::Lane::Settings, move || {
-        read_settings(&settings_path(&app)?)
+        let settings = read_settings(&settings_path(&app)?)?;
+        #[cfg(target_os = "macos")]
+        crate::macos_appearance::sync(&app, &settings.appearance);
+        Ok(settings)
     })
     .await
+}
+
+#[tauri::command]
+pub async fn load_application_settings(app: AppHandle) -> Result<ApplicationSettings, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let startup = app.state::<StartupSettings>().0.lock().unwrap().take();
+        if let Some(task) = startup {
+            return task.await.map_err(|error| error.to_string())?;
+        }
+    }
+    load_settings(app).await
 }
 
 #[tauri::command]
@@ -163,6 +191,9 @@ pub async fn save_application_settings(
 ) -> Result<ApplicationSettings, String> {
     crate::disk_job::run(crate::disk_job::Lane::Settings, move || {
         let settings = settings.normalized();
+        // Match the active UI even if persisting this preference fails.
+        #[cfg(target_os = "macos")]
+        crate::macos_appearance::sync(&app, &settings.appearance);
         write_settings(&settings_path(&app)?, &settings)?;
         Ok(settings)
     })

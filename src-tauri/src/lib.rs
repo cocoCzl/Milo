@@ -8,6 +8,8 @@ mod instance_probe;
 #[cfg(any(target_os = "windows", test))]
 mod launch_arguments;
 #[cfg(target_os = "macos")]
+mod macos_appearance;
+#[cfg(target_os = "macos")]
 mod macos_commands;
 #[cfg(target_os = "macos")]
 mod macos_safe_save;
@@ -200,6 +202,8 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
         .setup(move |app| {
+            #[cfg(target_os = "macos")]
+            macos_appearance::apply_latest(app.handle());
             #[cfg(target_os = "windows")]
             windows_instance::enqueue_initial(app.handle());
             #[cfg(feature = "diagnostics")]
@@ -263,6 +267,9 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while building Milo");
+
+    #[cfg(target_os = "macos")]
+    settings::prepare_window_appearance(app.handle());
 
     app.run(|app, event| {
         if let tauri::RunEvent::ExitRequested { ref api, .. } = event {
