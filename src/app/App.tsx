@@ -14,7 +14,6 @@ import { emitRuntimeSnapshot } from '../diagnostics/openProfile'
 import { markLifecycle } from '../diagnostics/profileClock'
 import { installInputTrace } from '../diagnostics/inputTrace'
 import { resolveDocumentLink, type NavigationTarget } from '../file-system/documentLink'
-import { fileName, parentPath } from '../file-system/filePath'
 import { openExternalLink } from '../file-system/externalLink'
 import { listenForNativeClose, createNativeCloseHandler } from '../hooks/nativeClose'
 import {
@@ -22,8 +21,10 @@ import {
   Copy,
   Focus,
   FolderOpen,
-  FolderTree,
+  ChevronDown,
   ListTree,
+  PanelLeft,
+  Scan,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
@@ -39,6 +40,8 @@ import {
   type CSSProperties,
 } from 'react'
 
+import { ThemeSwitch } from '../components/ThemeSwitch'
+import { ActionMenu } from '../components/ActionMenu'
 import { ApplicationMoreMenu } from '../components/ApplicationMoreMenu'
 import { DocumentTabName } from '../components/DocumentTabName'
 import { directoryBrowseError } from '../file-system/directoryBrowseError'
@@ -66,7 +69,7 @@ import { useApplicationSettings } from '../settings/useApplicationSettings'
 import { useEffectiveColorScheme } from '../settings/useEffectiveColorScheme'
 import type { PresentationMode } from './presentationMode'
 import { interfaceCopy, resolveLocale } from './interfaceCopy'
-import { displayDocumentTitle } from './documentPresentation'
+import { displayDocumentTitle, tabLabels } from './documentPresentation'
 import { DocumentContext } from './DocumentContext'
 import { DocumentPanel } from './DocumentPanel'
 import { pruneTabState } from './tabViewState'
@@ -80,6 +83,13 @@ type DocumentViewState = {
 }
 
 const SIDEBAR_RESPONSIVE_QUERY = '(max-width: 900px)'
+
+function revealActiveTab() {
+  // The close button is a sibling of the title. Reveal their entire row item.
+  document
+    .querySelector<HTMLElement>('.tab-strip .document-tab--active')
+    ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+}
 
 export function App() {
   useEffect(installInputTrace, [])
@@ -305,14 +315,11 @@ export function App() {
       document.querySelector<HTMLElement>('.close-confirmation button:last-child')?.focus()
   }, [session.closingTabId])
   const activeTabId = session.activeTabId
-  useEffect(() => {
-    document
-      .querySelector<HTMLElement>(`[aria-controls="document-panel-${activeTabId}"]`)
-      ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-  }, [activeTabId])
+  useLayoutEffect(revealActiveTab, [activeTabId, focusMode, settings.interfaceZoom])
   const activeTab =
     activeTabId === null ? null : (session.tabs.find((tab) => tab.id === activeTabId) ?? null)
-  const hasActiveDocument = activeTabId !== null
+  const home = !activeTab
+  const hasActiveDocument = !home
   const activePresentationMode = session.document.sourceMode
     ? 'source'
     : activeTabId === null
@@ -349,6 +356,7 @@ export function App() {
     closeBlocksWorkspace ||
     (sidebarResponsiveHidden && sidebarDrawerOpen)
   const canFormat = Boolean(
+    !home &&
     !commandModalOpen &&
     !nativeTextControlFocused &&
     activeTab &&
@@ -359,6 +367,7 @@ export function App() {
     !activeTab.isComposing,
   )
   const canFind = Boolean(
+    !home &&
     !commandModalOpen &&
     activeTab &&
     activeTab.activity !== 'opening' &&
@@ -371,7 +380,9 @@ export function App() {
       void invoke('update_native_menu', { locale, canFormat, canFind }).catch(console.error)
   }, [locale, canFormat, canFind])
   const activeOutlineOpen =
-    activeTabId !== null && (outlineOpen[activeTabId] ?? (outlineLayout === 'inline' && !focusMode))
+    !home &&
+    activeTabId !== null &&
+    (outlineOpen[activeTabId] ?? (outlineLayout === 'inline' && !focusMode))
 
   const tabIdsSignature = session.tabs.map((tab) => tab.id).join(',')
   useEffect(() => {
@@ -526,7 +537,7 @@ export function App() {
     previousActiveTabIdRef.current = nextTabId
   }, [documentViewStates, saveDocumentScroll, session.activeTabId])
   const appStyle = {
-    '--editor-font-size': `${Number((16.5 * (settings.documentZoom / 100)).toFixed(2))}px`,
+    '--editor-font-size': `${Number((15.5 * (settings.documentZoom / 100)).toFixed(2))}px`,
     '--ui-font-lg': `${Number((13 * (settings.interfaceZoom / 100)).toFixed(2))}px`,
     '--ui-font-mark': `${Number((12.5 * (settings.interfaceZoom / 100)).toFixed(2))}px`,
     '--ui-font-md': `${Number((12 * (settings.interfaceZoom / 100)).toFixed(2))}px`,
@@ -997,18 +1008,52 @@ export function App() {
     return () => window.removeEventListener('keydown', closeOutlineOnEscape)
   }, [activeTabId, focusMode, outlineLayout, outlineOpen, preferencesOpen])
 
+  const sidebarDocked = sidebarVisible && !sidebarResponsiveHidden
+  const themes = <ThemeSwitch copy={copy} theme={colorScheme} onChange={setAppearance} />
+  const sidebarToggle = (
+    <IconButton
+      className="application-bar__sidebar-toggle"
+      aria-pressed={sidebarVisible}
+      aria-expanded={sidebarResponsiveHidden ? sidebarDrawerOpen : undefined}
+      aria-haspopup={sidebarResponsiveHidden ? 'dialog' : undefined}
+      label={sidebarVisible ? copy.hideSidebar : copy.showSidebar}
+      title={`${sidebarVisible ? copy.hideSidebar : copy.showSidebar} (${shortcut('\\').label})`}
+      aria-keyshortcuts={shortcut('\\').aria}
+      onClick={toggleSidebar}
+    >
+      <PanelLeft aria-hidden="true" size={16} strokeWidth={1.65} />
+    </IconButton>
+  )
   const sidebarContent = (
     <FileSidebar
       stateStore={sidebarStateStore}
       copy={copy.sidebar}
       folder={settings.currentFolder}
-      activeFile={session.document.path}
+      activeFile={home ? null : session.document.path}
+      navigation={{
+        dark: colorScheme === 'dark',
+        homeLabel: copy.home,
+        openLabel: copy.openFile,
+        settingsLabel: copy.sidebar.settings,
+        toggle: sidebarDocked ? sidebarToggle : null,
+        themes: !home && sidebarDocked ? themes : null,
+        onOpen: openDocument,
+        onSettings: (trigger) => {
+          setSidebarDrawerOpen(false)
+          openPreferences(
+            sidebarResponsiveHidden
+              ? (document.querySelector<HTMLButtonElement>('.application-bar__sidebar-toggle') ??
+                  trigger)
+              : trigger,
+          )
+        },
+      }}
       tree={folderTree}
       folderError={folderError}
       width={settings.sidebarWidth}
       quickOpenLabel={copy.quickOpen}
       onQuickOpen={() => void openQuick()}
-      onChooseFolder={() => void chooseCurrentFolder()}
+      onChooseFolder={openFolder}
       onRetryFolder={() => setFolderReload((version) => version + 1)}
       onClearRecent={clearRecent}
       onOpenFile={(path) => void openSidebarFile(path)}
@@ -1023,7 +1068,7 @@ export function App() {
 
   return (
     <main
-      className={`app-shell${sidebarVisible && !sidebarResponsiveHidden && !focusMode ? ' app-shell--with-sidebar' : ''}${focusMode ? ' app-shell--focus-mode' : ''}${outlineLayout === 'inline' && activeOutlineOpen ? ' app-shell--inline-outline' : ''}${preferencesOpen ? ' app-shell--dialog-open' : ''}`}
+      className={`app-shell${sidebarDocked && !focusMode ? ' app-shell--with-sidebar' : ''}${focusMode ? ' app-shell--focus-mode' : ''}${outlineLayout === 'inline' && activeOutlineOpen ? ' app-shell--inline-outline' : ''}${preferencesOpen ? ' app-shell--dialog-open' : ''}`}
       aria-label={copy.appLabel}
       data-appearance={settings.appearance}
       data-theme={colorScheme}
@@ -1074,110 +1119,128 @@ export function App() {
         inert={closeBlocksWorkspace}
         className={`application-bar window-bar${hasActiveDocument ? '' : ' application-bar--home'}`}
       >
-        <div className="application-bar__tabs">
-          {navigationHistory.length ? (
-            <button
-              className="navigation-back"
-              type="button"
-              aria-label={copy.navigateBack}
-              title={copy.navigateBack}
-              onClick={() => void navigateBack()}
-            >
-              ←
-            </button>
-          ) : null}
-          {session.tabs.length > 0 ? (
-            <nav className="tab-strip" aria-label={copy.openDocuments} role="tablist">
-              {session.tabs.map((tab) => (
-                <div
-                  key={tab.id}
-                  className={`document-tab${tab.id === session.activeTabId ? ' document-tab--active' : ''}`}
-                >
-                  <button
-                    type="button"
-                    role="tab"
-                    tabIndex={tab.id === session.activeTabId ? 0 : -1}
-                    aria-selected={tab.id === session.activeTabId}
-                    aria-controls={`document-panel-${tab.id}`}
-                    aria-label={`${displayDocumentTitle(tab, copy)}${session.tabs.some((other) => other.id !== tab.id && other.document.title === tab.document.title) && tab.document.path ? ` ${fileName(parentPath(tab.document.path) ?? tab.document.path)}` : ''}`}
-                    title={tab.document.path ?? copy.untitled}
-                    onClick={() => selectTab(tab.id)}
-                    onKeyDown={(event) => {
-                      if (event.nativeEvent.isComposing || event.keyCode === 229) return
-                      if (event.key === 'Delete' || event.key === 'Backspace') {
-                        event.preventDefault()
-                        session.requestCloseTab(tab.id)
-                        return
-                      }
-                      if (
-                        event.key === 'ArrowRight' ||
-                        event.key === 'ArrowLeft' ||
-                        event.key === 'Home' ||
-                        event.key === 'End'
-                      ) {
-                        event.preventDefault()
-                        const index = session.tabs.findIndex((item) => item.id === tab.id)
-                        const target =
-                          event.key === 'Home'
-                            ? 0
-                            : event.key === 'End'
-                              ? session.tabs.length - 1
-                              : (index +
-                                  (event.key === 'ArrowRight' ? 1 : -1) +
-                                  session.tabs.length) %
-                                session.tabs.length
-                        selectTab(session.tabs[target].id)
-                        document
-                          .querySelector<HTMLButtonElement>(
-                            `[aria-controls="document-panel-${session.tabs[target].id}"]`,
-                          )
-                          ?.focus()
-                      }
-                    }}
+        {!sidebarDocked && sidebarToggle}
+        {!activeTab && !startupSessionRestored && (
+          <IconButton
+            className="application-bar__new-document"
+            label={copy.newDocument}
+            onClick={createNewDocument}
+          >
+            <Plus size={16} aria-hidden="true" />
+          </IconButton>
+        )}
+        {!home && (
+          <div className="application-bar__tabs">
+            {navigationHistory.length ? (
+              <button
+                className="navigation-back"
+                type="button"
+                aria-label={copy.navigateBack}
+                title={copy.navigateBack}
+                onClick={() => void navigateBack()}
+              >
+                ←
+              </button>
+            ) : null}
+            {session.tabs.length > 0 ? (
+              <nav className="tab-strip" aria-label={copy.openDocuments} role="tablist">
+                {tabLabels(session.tabs, copy).map(({ tab, title, name, folder }) => (
+                  <div
+                    key={tab.id}
+                    className={`document-tab${tab.id === session.activeTabId ? ' document-tab--active' : ''}`}
                   >
-                    <FileText
-                      aria-hidden="true"
-                      className="document-tab__icon"
-                      size={14}
-                      strokeWidth={1.7}
-                    />
-                    <span className="document-tab__dirty" aria-hidden="true">
-                      {tab.document.isDirty ? '•' : ''}
-                    </span>
-                    <span className="document-tab__title">
-                      <DocumentTabName title={displayDocumentTitle(tab, copy)} />
-                      {session.tabs.some(
-                        (other) =>
-                          other.id !== tab.id && other.document.title === tab.document.title,
-                      ) && tab.document.path ? (
-                        <small className="document-tab__path">
-                          {fileName(parentPath(tab.document.path) ?? tab.document.path)}
-                        </small>
-                      ) : null}
-                    </span>
-                    {tab.saveError || tab.externalChange ? (
-                      <span
-                        className="document-tab__warning"
-                        aria-label={tab.saveError ? copy.saveFailed : copy.externalChange}
-                      >
-                        !
+                    <button
+                      type="button"
+                      role="tab"
+                      tabIndex={tab.id === session.activeTabId ? 0 : -1}
+                      aria-selected={tab.id === session.activeTabId}
+                      aria-controls={`document-panel-${tab.id}`}
+                      aria-label={folder ? `${title} ${folder}` : title}
+                      title={tab.document.path ?? copy.untitled}
+                      onClick={() => selectTab(tab.id)}
+                      onKeyDown={(event) => {
+                        if (event.nativeEvent.isComposing || event.keyCode === 229) return
+                        if (event.key === 'Delete' || event.key === 'Backspace') {
+                          event.preventDefault()
+                          session.requestCloseTab(tab.id)
+                          return
+                        }
+                        if (
+                          event.key === 'ArrowRight' ||
+                          event.key === 'ArrowLeft' ||
+                          event.key === 'Home' ||
+                          event.key === 'End'
+                        ) {
+                          event.preventDefault()
+                          const index = session.tabs.findIndex((item) => item.id === tab.id)
+                          const target =
+                            event.key === 'Home'
+                              ? 0
+                              : event.key === 'End'
+                                ? session.tabs.length - 1
+                                : (index +
+                                    (event.key === 'ArrowRight' ? 1 : -1) +
+                                    session.tabs.length) %
+                                  session.tabs.length
+                          selectTab(session.tabs[target].id)
+                          document
+                            .querySelector<HTMLButtonElement>(
+                              `[aria-controls="document-panel-${session.tabs[target].id}"]`,
+                            )
+                            ?.focus()
+                        }
+                      }}
+                    >
+                      <FileText
+                        aria-hidden="true"
+                        className="document-tab__icon"
+                        size={14}
+                        strokeWidth={1.7}
+                      />
+                      <span className="document-tab__dirty" aria-hidden="true">
+                        {tab.document.isDirty ? '•' : ''}
                       </span>
-                    ) : null}
-                  </button>
-                  <button
-                    className="document-tab__close"
-                    tabIndex={tab.id === session.activeTabId ? 0 : -1}
-                    type="button"
-                    aria-label={copy.closeDocument(displayDocumentTitle(tab, copy))}
-                    onClick={() => session.requestCloseTab(tab.id)}
-                  >
-                    <X aria-hidden="true" size={13} strokeWidth={1.8} />
-                  </button>
-                </div>
-              ))}
-            </nav>
-          ) : null}
-          {hasActiveDocument ? (
+                      <span className="document-tab__title">
+                        <DocumentTabName title={name} />
+                        {folder && <small className="document-tab__path">{folder}</small>}
+                      </span>
+                      {tab.saveError || tab.externalChange ? (
+                        <span
+                          className="document-tab__warning"
+                          aria-label={tab.saveError ? copy.saveFailed : copy.externalChange}
+                        >
+                          !
+                        </span>
+                      ) : null}
+                    </button>
+                    <button
+                      className="document-tab__close"
+                      tabIndex={tab.id === session.activeTabId ? 0 : -1}
+                      type="button"
+                      aria-label={copy.closeDocument(title)}
+                      onClick={() => session.requestCloseTab(tab.id)}
+                    >
+                      <X aria-hidden="true" size={13} strokeWidth={1.8} />
+                    </button>
+                  </div>
+                ))}
+              </nav>
+            ) : null}
+            {session.tabs.length > 1 && (
+              <div className="tab-switcher" data-many={session.tabs.length > 3}>
+                <ActionMenu
+                  label={copy.openDocuments}
+                  icon={<ChevronDown size={15} aria-hidden="true" />}
+                  actions={() =>
+                    session.tabs.map((tab) => ({
+                      label: tab.document.path ?? `${copy.untitled} · ${tab.id}`,
+                      checked: tab.id === activeTabId,
+                      onSelect: () => selectTab(tab.id),
+                    }))
+                  }
+                />
+              </div>
+            )}
             <IconButton
               className="application-bar__new-document"
               label={copy.newDocument}
@@ -1185,32 +1248,10 @@ export function App() {
             >
               <Plus aria-hidden="true" size={16} strokeWidth={1.8} />
             </IconButton>
-          ) : (
-            <button
-              className="action-button application-bar__new-document"
-              type="button"
-              onClick={createNewDocument}
-            >
-              <Plus aria-hidden="true" size={16} strokeWidth={1.8} />
-              <span>{copy.newDocument}</span>
-            </button>
-          )}
-        </div>
+          </div>
+        )}
         <div className="window-bar__actions">
-          {activeTabId !== null && activeTab ? (
-            <DocumentContext
-              copy={copy}
-              document={activeTab.document}
-              folder={settings.currentFolder}
-              onSave={saveActiveDocument}
-              saveDisabled={
-                activeTab.activity !== 'idle' ||
-                (activeTab.document.protectionReason !== null && !activeTab.document.sourceMode)
-              }
-              tab={activeTab}
-            />
-          ) : null}
-
+          {home && themes}
           {hasActiveDocument ? (
             <div className="application-bar__group application-bar__group--primary">
               <ModeSwitch
@@ -1238,23 +1279,7 @@ export function App() {
             </div>
           ) : null}
           <div className="application-bar__group application-bar__group--layout">
-            <IconButton
-              className="application-bar__sidebar-toggle"
-              aria-pressed={sidebarVisible}
-              aria-expanded={sidebarResponsiveHidden ? sidebarDrawerOpen : undefined}
-              aria-haspopup={sidebarResponsiveHidden ? 'dialog' : undefined}
-              label={sidebarVisible ? copy.hideSidebar : copy.showSidebar}
-              title={`${sidebarVisible ? copy.hideSidebar : copy.showSidebar} (${shortcut('\\').label})`}
-              aria-keyshortcuts={shortcut('\\').aria}
-              onClick={toggleSidebar}
-            >
-              {sidebarVisible ? (
-                <PanelLeftClose aria-hidden="true" size={16} strokeWidth={1.7} />
-              ) : (
-                <PanelLeftOpen aria-hidden="true" size={16} strokeWidth={1.7} />
-              )}
-            </IconButton>
-            {activeTabId !== null && !focusMode && !activeDocumentIsProtected ? (
+            {!home && activeTabId !== null && !focusMode && !activeDocumentIsProtected ? (
               <OutlineToggle
                 buttonRef={outlineToggleRef}
                 expanded={activeOutlineOpen}
@@ -1280,7 +1305,7 @@ export function App() {
                 aria-keyshortcuts={shortcut('F', { shift: true }).aria}
                 onClick={toggleFocusMode}
               >
-                <Focus aria-hidden="true" size={16} strokeWidth={1.7} />
+                <Scan aria-hidden="true" size={16} strokeWidth={1.65} />
               </IconButton>
             ) : null}
           </div>
@@ -1344,7 +1369,7 @@ export function App() {
                       },
                     }))
                   : []),
-                ...(activeTab?.document.path
+                ...(!home && activeTab?.document.path
                   ? [
                       {
                         label: copy.revealInFinder,
@@ -1383,7 +1408,7 @@ export function App() {
                   ),
                   onSelect: toggleSidebar,
                 },
-                ...(activeTabId !== null && !activeDocumentIsProtected
+                ...(!home && activeTabId !== null && !activeDocumentIsProtected
                   ? [
                       {
                         label: activeOutlineOpen ? copy.editor.closeOutline : copy.openOutline,
@@ -1433,7 +1458,7 @@ export function App() {
         </div>
       </header>
       <section inert={closeBlocksWorkspace} className="app-workspace">
-        {sidebarVisible && !sidebarResponsiveHidden ? sidebarContent : null}
+        {sidebarDocked ? sidebarContent : null}
         <SidebarDrawer
           open={sidebarResponsiveHidden && sidebarDrawerOpen && !focusMode && !closeBlocksWorkspace}
           onOpenChange={setSidebarDrawerOpen}
@@ -1463,7 +1488,7 @@ export function App() {
           </div>
         ) : null}
         <section
-          className={`document-area${activeTab || !startupSessionRestored ? '' : ' document-area--empty'}${startupSessionRestored ? '' : ' document-area--restoring'}`}
+          className={`document-area${home ? ' document-area--home' : ''}${activeTab || !startupSessionRestored ? '' : ' document-area--empty'}${startupSessionRestored ? '' : ' document-area--restoring'}`}
           aria-busy={!startupSessionRestored}
           aria-label={copy.currentDocument}
         >
@@ -1495,30 +1520,35 @@ export function App() {
               </button>
             </Tooltip>
           ) : null}
-          <section className="document-stage" ref={documentStageRef}>
-            {!activeTab && startupSessionRestored ? (
-              <div className="document-empty-state">
-                <span aria-hidden="true" className="document-empty-state__icon">
-                  <FileText size={22} strokeWidth={1.5} />
-                </span>
-                <strong>{copy.emptyDocumentTitle}</strong>
-                <p>{copy.emptyDocumentDescription}</p>
-                <div className="document-empty-state__actions">
+          {home && startupSessionRestored && (
+            <section className="document-empty-state" aria-label={copy.home}>
+              <div className="recent-documents">
+                <header className="recent-documents__header">
+                  <h1>{copy.home}</h1>
                   <button
-                    className="document-empty-state__primary"
                     type="button"
-                    onClick={openDocument}
+                    className="application-bar__new-document action-button action-button--primary"
+                    onClick={createNewDocument}
                   >
-                    <FolderOpen aria-hidden="true" size={15} strokeWidth={1.7} />
+                    <Plus aria-hidden="true" size={16} />
+                    {copy.newDocument}
+                  </button>
+                </header>
+                <div className="recent-documents__empty">
+                  <p>{copy.emptyDocumentDescription}</p>
+                  <button type="button" className="action-button" onClick={openDocument}>
+                    <FileText aria-hidden="true" size={15} />
                     {copy.openDocument}
                   </button>
-                  <button type="button" onClick={openFolder}>
-                    <FolderTree aria-hidden="true" size={15} strokeWidth={1.7} />
+                  <button type="button" className="action-button" onClick={openFolder}>
+                    <FolderOpen aria-hidden="true" size={15} />
                     {copy.openFolder}
                   </button>
                 </div>
               </div>
-            ) : null}
+            </section>
+          )}
+          <section className="document-stage" ref={documentStageRef} tabIndex={-1} inert={home}>
             {session.tabs.map((tab) => (
               <DocumentPanel
                 onNavigateLink={navigatePanelLink}
@@ -1567,6 +1597,22 @@ export function App() {
           <div ref={setOutlineDrawerMount} className="outline-drawer-layer" />
           <div ref={setPreferencesDialogMount} className="preferences-dialog-layer" />
         </section>
+        {!home && activeTab ? (
+          <DocumentContext
+            copy={copy}
+            themes={sidebarDocked ? null : themes}
+            zoom={settings.documentZoom}
+            onPreferences={openPreferences}
+            document={activeTab.document}
+            folder={settings.currentFolder}
+            onSave={saveActiveDocument}
+            saveDisabled={
+              activeTab.activity !== 'idle' ||
+              (activeTab.document.protectionReason !== null && !activeTab.document.sourceMode)
+            }
+            tab={activeTab}
+          />
+        ) : null}
       </section>
       <div ref={setContextualOverlayMount} className="contextual-overlay-layer" />
       <ExportLinkConfirmation links={exportLinks} copy={copy} onDecision={resolveExportLinks} />

@@ -66,12 +66,14 @@ try {
             assert.equal(await page.getByRole('tablist').count(), 0)
             assert.equal(await bar.getByRole('button', { name: '进入专注模式' }).count(), 0)
             assert.equal(
-              await bar.getByRole('button', { name: '新建文档' }).innerText(),
+              await page
+                .locator('.recent-documents__header')
+                .getByRole('button', { name: '新建文档' })
+                .innerText(),
               '新建文档',
             )
-            assert(await bar.getByRole('button', { name: /侧边栏/ }).isVisible())
-            if (uiZoom === 100)
-              assert(metrics.height >= 40 && metrics.height <= 44, `home height ${metrics.height}`)
+            assert(await page.getByRole('button', { name: /侧边栏/ }).isVisible())
+            if (uiZoom === 100) assert(metrics.height === 54, `home height ${metrics.height}`)
             const toggle = bar.locator('.application-bar__sidebar-toggle')
             if (width === 720) await toggle.click()
             const brand = page.locator('.file-sidebar__brand')
@@ -80,11 +82,14 @@ try {
             const mark = brand.locator('img')
             await mark.evaluate((image) => image.decode())
             const bounds = await mark.boundingBox()
-            assert.equal(bounds.width, 25)
-            assert.equal(bounds.height, 25)
+            assert.equal(bounds.width, 38)
+            assert.equal(bounds.height, 23)
             if (width === 720) {
               await page.locator('.sidebar-drawer__header button').click()
               await brand.waitFor({ state: 'detached' })
+              await page.waitForFunction(() =>
+                document.activeElement?.matches('.application-bar__sidebar-toggle'),
+              )
             }
           } else {
             assert.equal(await page.getByRole('tab').count(), tabs)
@@ -207,7 +212,9 @@ try {
   const menu = p.getByRole('button', { name: '文件夹更多操作', exact: true })
   await menu.press('ArrowDown')
   assert.equal(await p.getByRole('menuitemcheckbox').getAttribute('aria-checked'), 'false')
-  await p.getByRole('menuitem', { name: '更换文件夹…' }).press('ArrowDown')
+  assert.equal(await p.getByRole('menuitem', { name: '更换文件夹…' }).count(), 0)
+  assert(await p.getByRole('menuitemcheckbox').evaluate((el) => el === document.activeElement))
+  await p.getByRole('menuitemcheckbox').press('ArrowDown')
   await p.getByRole('menuitemcheckbox').press('Escape')
   assert(await menu.evaluate((el) => el === document.activeElement))
   await menu.click()
@@ -218,6 +225,7 @@ try {
   assert.equal(await p.getByRole('menuitemcheckbox').getAttribute('aria-checked'), 'true')
   await p.screenshot({ path: `${output}/after-folder-menu.png` })
   await p.getByRole('menuitemcheckbox').press('Escape')
+  await p.locator('.file-sidebar__recent summary').click()
   const before = await p.locator('.file-sidebar__recent details').getAttribute('open')
   await p.getByRole('button', { name: '清空最近使用记录', exact: true }).click()
   assert.equal(await p.locator('.file-sidebar__recent details').getAttribute('open'), before)

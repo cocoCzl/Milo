@@ -66,7 +66,7 @@ afterEach(() => {
 })
 
 describe('editor typography baseline', () => {
-  it('defines the Variant C body typography without changing the accepted rhythm', () => {
+  it('uses the native writing view typography and paragraph rhythm', () => {
     declarations('.app-shell', {
       '--editor-sans-font-family':
         'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif',
@@ -74,39 +74,39 @@ describe('editor typography baseline', () => {
         'ui-serif, "Songti SC", STSong, "Noto Serif CJK SC", "Source Han Serif SC", SimSun, Georgia, serif',
       '--editor-body-font-family': 'var(--editor-sans-font-family)',
       '--editor-heading-font-family': 'var(--editor-sans-font-family)',
-      '--editor-font-size': '16.5px',
-      '--editor-line-height': '1.7',
+      '--editor-font-size': '15.5px',
+      '--editor-line-height': '1.97',
     })
     declarations('.milkdown .ProseMirror', {
       'font-family': 'var(--editor-body-font-family)',
       'font-size': 'var(--editor-font-size)',
       'line-height': 'var(--editor-line-height)',
-      'letter-spacing': '0',
+      'letter-spacing': '0.025em',
     })
-    declarations('.milkdown .ProseMirror > p:has(+ p)', { 'margin-bottom': '0.75em' })
+    declarations('.milkdown .ProseMirror > p:has(+ p)', { 'margin-bottom': '0.8em' })
   })
 
   it('maps semantic reading preferences while keeping structured content typography stable', () => {
     declarations('.app-shell[data-document-font-style="serif"]', {
       '--editor-body-font-family': 'var(--editor-serif-font-family)',
     })
-    declarations('.app-shell', { '--reading-width': '860px' })
+    declarations('.app-shell', { '--reading-width': '642px' })
     for (const [width, value] of [
-      ['narrow', '720px'],
+      ['narrow', '560px'],
       ['wide', '960px'],
     ]) {
       declarations(`.app-shell[data-reading-width="${width}"]`, { '--reading-width': value })
     }
     for (const [height, value] of [
       ['compact', '1.58'],
-      ['relaxed', '1.82'],
+      ['relaxed', '2.15'],
     ]) {
       declarations(`.app-shell[data-line-height="${height}"]`, { '--editor-line-height': value })
     }
     for (let level = 1; level <= 6; level += 1) {
       declarations(`.milkdown .ProseMirror h${level}`, {
         'font-family': 'var(--editor-heading-font-family)',
-        'line-height': 'var(--editor-heading-line-height)',
+        'line-height': level === 1 ? '1.38' : 'var(--editor-heading-line-height)',
       })
     }
     declarations('.milkdown .ProseMirror table', {
@@ -126,13 +126,13 @@ describe('editor typography baseline', () => {
 
   it('authors every heading level instead of falling back to WebKit defaults', () => {
     declarations('.app-shell', {
-      '--editor-heading-line-height': '1.22',
+      '--editor-heading-line-height': '1.5',
       '--editor-heading-space-before': 'var(--editor-font-size)',
     })
     for (const [tag, size, weight, after] of [
-      ['h1', '1.8', '680', '0.65em'],
-      ['h2', '1.45', '650', '0.65em'],
-      ['h3', '1.2', '620', '0.6em'],
+      ['h1', '2.08', '700', '0.69em'],
+      ['h2', '1.3', '650', '0.53em'],
+      ['h3', '1.1', '600', '0.5em'],
       ['h4', '1.0909', '640', '0.5455'],
       ['h5', '1.0303', '620', '0.5152'],
     ]) {
@@ -178,15 +178,15 @@ describe('application shell foundation', () => {
 
   it('separates application, context, and editor surfaces with the compact navigation range', () => {
     declarations('.app-shell', {
-      '--application-bar-height': 'max(44px, calc(var(--ui-font-md) * 3.4))',
-      '--document-context-height': '0px',
+      '--application-bar-height': 'max(54px, calc(var(--ui-font-md) * 3.4))',
+      '--document-context-height': '48px',
     })
     declarations('.document-area', {
       'grid-template-rows': 'minmax(0, 1fr)',
     })
     declarations('.document-stage', { overflow: 'auto', background: 'var(--surface-editor)' })
     declarations('.file-sidebar', {
-      'grid-template-rows': 'auto minmax(0, 1fr)',
+      'grid-template-rows': 'auto minmax(0, 1fr) auto',
       'min-width': '208px',
       'max-width': '320px',
       overflow: 'hidden',
@@ -213,13 +213,17 @@ describe('application shell foundation', () => {
       'min-width': '0',
       overflow: 'hidden',
     })
-    declarations('.tab-strip', { flex: '1 1 auto', 'min-width': '0', 'overflow-x': 'auto' })
+    declarations('.tab-strip', { flex: '0 1 auto', 'min-width': '0', 'overflow-x': 'auto' })
     declarations(
       '.application-bar__sidebar-toggle',
       { display: 'inline-grid' },
       '(max-width: 900px)',
     )
-    declarations('.application-bar__focus-toggle', { display: 'none' }, '(max-width: 720px)')
+    declarations(
+      '.window-bar:not(.application-bar--home)',
+      { 'flex-wrap': 'wrap' },
+      '(max-width: 575px)',
+    )
   })
 
   it('defines theme-specific semantic shell surfaces', () => {
@@ -532,7 +536,7 @@ describe('editor list and quote typography', () => {
   })
 
   it('preserves body and table-cell paragraph spacing boundaries', () => {
-    declarations('.milkdown .ProseMirror p', { margin: '0 0 1.12em' })
+    declarations('.milkdown .ProseMirror p', { margin: '0 0 0.8em' })
     for (const selector of ['.milkdown .ProseMirror th > p', '.milkdown .ProseMirror td > p'])
       declarations(selector, { 'margin-block': '0' })
   })

@@ -1,5 +1,7 @@
+import { parentPath } from '../file-system/filePath'
 import { shortcut } from '../lib/shortcut'
-import { AlertCircle, FileText, Save } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { ChevronDown, AlertCircle, FileText, Save } from 'lucide-react'
 import { IconButton } from '../components/IconButton'
 import type { DocumentTab } from '../hooks/documentSessionModel'
 import type { InterfaceCopy } from './interfaceCopy'
@@ -9,6 +11,9 @@ export function DocumentContext({
   copy,
   document,
   folder,
+  themes,
+  zoom,
+  onPreferences,
   onSave,
   saveDisabled,
   tab,
@@ -16,12 +21,16 @@ export function DocumentContext({
   copy: InterfaceCopy
   document: DocumentTab['document']
   folder: string | null
+  themes: ReactNode
+  zoom: number
+  onPreferences: (trigger: HTMLButtonElement) => void
   onSave: () => void
   saveDisabled: boolean
   tab: DocumentTab
 }) {
   const title = displayDocumentTitle({ document }, copy)
-  const workspace = folder ? fileName(folder) : null
+  const parent = document.path ? parentPath(document.path) : folder
+  const workspace = parent ? fileName(parent) : null
   const tone = statusTone(tab)
   const status =
     tab.saveError || tab.error || tab.externalChange
@@ -35,11 +44,7 @@ export function DocumentContext({
             : documentStatus(tab, copy)
 
   return (
-    <div
-      className={`document-context document-context--${tone}`}
-      title={document.path ?? title}
-      aria-live="polite"
-    >
+    <div className={`document-context document-context--${tone}`} title={document.path ?? title}>
       <div className="document-context__identity">
         <span className="document-context__icon" aria-hidden="true">
           <FileText size={15} strokeWidth={1.7} />
@@ -57,7 +62,7 @@ export function DocumentContext({
         </span>
       </div>
       <div className="document-context__actions">
-        <div className="document-context__status">
+        <div className="document-context__status" aria-live="polite">
           {tone === 'error' ? (
             <AlertCircle size={14} aria-hidden="true" />
           ) : (
@@ -82,6 +87,16 @@ export function DocumentContext({
         >
           <Save aria-hidden="true" size={15} strokeWidth={1.7} />
         </IconButton>
+        {themes}
+        <button
+          className="document-context__zoom"
+          type="button"
+          aria-haspopup="dialog"
+          title={copy.preferencesReading}
+          onClick={(event) => onPreferences(event.currentTarget)}
+        >
+          {zoom}%<ChevronDown aria-hidden="true" size={13} />
+        </button>
       </div>
     </div>
   )

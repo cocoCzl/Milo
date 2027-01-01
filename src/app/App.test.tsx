@@ -313,7 +313,7 @@ describe('App', () => {
     const { container } = render(<App />)
 
     expect(screen.getByRole('main', { name: 'Milo Markdown editor' })).toHaveStyle({
-      '--editor-font-size': '16.5px',
+      '--editor-font-size': '15.5px',
     })
     expect(container.querySelector('.application-bar')).toBeVisible()
     await waitFor(() =>
@@ -336,9 +336,8 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: 'Open folder' })).toBeVisible()
     const newDocument = screen.getByRole('button', { name: 'New document' })
     expect(newDocument).toBeVisible()
-    expect(
-      newDocument.closest('.application-bar__tabs')?.querySelector('.tab-strip'),
-    ).not.toBeInTheDocument()
+    expect(container.querySelector('.tab-strip')).not.toBeInTheDocument()
+    expect(newDocument.closest('.recent-documents__header')).toHaveTextContent('Recent')
     expect(newDocument).toHaveTextContent('New document')
     expect(screen.queryByRole('button', { name: 'Enter focus mode' })).not.toBeInTheDocument()
 
@@ -547,7 +546,7 @@ describe('App', () => {
     expect(app).toHaveAttribute('data-document-font-style', 'sans')
     expect(app).toHaveAttribute('data-reading-width', 'standard')
     expect(app).toHaveAttribute('data-line-height', 'standard')
-    expect(app).toHaveStyle({ '--editor-font-size': '18.15px' })
+    expect(app).toHaveStyle({ '--editor-font-size': '17.05px' })
     expect(app).toHaveStyle({ '--ui-font-lg': '16.9px' })
     expect(editor).toHaveAttribute('data-markdown', originalMarkdown)
     expect(editorMocks.markdownChanges.size).toBe(1)
@@ -588,7 +587,7 @@ describe('App', () => {
 
     expect(app).toHaveAttribute('data-reading-width', 'narrow')
     expect(app).toHaveAttribute('data-line-height', 'relaxed')
-    expect(app).toHaveStyle({ '--editor-font-size': '16.5px' })
+    expect(app).toHaveStyle({ '--editor-font-size': '15.5px' })
     expect(screen.getByRole('textbox', { name: 'Untitled Markdown document' })).toHaveAttribute(
       'data-markdown',
       '',
@@ -929,10 +928,13 @@ describe('App', () => {
     expect(document.querySelector('.preferences-dialog__portal')).toBeNull()
   })
 
-  it('opens preferences from More without a duplicate sidebar settings entry', async () => {
+  it('opens preferences from More and the shared sidebar', async () => {
     render(<App />)
 
-    expect(screen.queryByRole('button', { name: 'Settings' })).not.toBeInTheDocument()
+    const sidebarSettings = screen.getByRole('button', { name: 'Settings' })
+    fireEvent.click(sidebarSettings)
+    fireEvent.click(await screen.findByRole('button', { name: 'Close preferences' }))
+    await waitFor(() => expect(sidebarSettings).toHaveFocus())
     const settingsTrigger = screen.getByRole('button', { name: 'More actions' })
     fireEvent.click(settingsTrigger)
     fireEvent.click(screen.getByRole('menuitem', { name: 'Settings…' }))

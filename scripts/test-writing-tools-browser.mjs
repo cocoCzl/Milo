@@ -17,10 +17,10 @@ try {
     await page.getByRole('tab', { name: 'short.md', exact: true }).waitFor()
     assert.equal(await page.getByRole('tab').count(), 2)
     await page.getByRole('button', { name: '返回上一位置' }).click()
-    await page.waitForFunction(() =>
-      document
-        .querySelector('[role="tab"][aria-selected="true"]')
-        .textContent.includes('outline-long.md'),
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[role="tab"][aria-selected="true"]').getAttribute('aria-label') ===
+        'outline-long.md',
     )
     await page.getByRole('button', { name: '编辑', exact: true }).click()
     await page.keyboard.press('Meta+f')
@@ -75,8 +75,10 @@ try {
     await page.getByRole('option', { name: /short.md/ }).waitFor()
     await page.screenshot({ path: `${output}/tools-${theme}-quick-open.png` })
     await page.keyboard.press('Enter')
-    await page.waitForFunction(() =>
-      document.querySelector('[role="tab"][aria-selected="true"]').textContent.includes('short.md'),
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[role="tab"][aria-selected="true"]').getAttribute('aria-label') ===
+        'short.md',
     )
     assert.equal(await page.getByRole('tab').count(), 2)
     await page.close()

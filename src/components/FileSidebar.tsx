@@ -1,4 +1,5 @@
-import brandIcon from '../../src-tauri/icons/icon.svg?no-inline'
+import lightPenguin from '../assets/penguin-light.png?no-inline'
+import darkPenguin from '../assets/penguin-dark.png?no-inline'
 import { shortcut } from '../lib/shortcut'
 import { DirectoryRows } from './directoryRows'
 import { fileName } from '../file-system/filePath'
@@ -12,6 +13,7 @@ import {
   FolderOpen,
   RefreshCw,
   Search,
+  Settings,
   X,
 } from 'lucide-react'
 import {
@@ -20,6 +22,7 @@ import {
   useRef,
   useState,
   useEffect,
+  type ReactNode,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
@@ -36,6 +39,16 @@ import {
 import { SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH } from '../settings/applicationSettings'
 
 type FileSidebarProps = {
+  navigation?: {
+    dark: boolean
+    homeLabel: string
+    settingsLabel: string
+    openLabel: string
+    toggle: ReactNode
+    themes: ReactNode
+    onOpen: () => void
+    onSettings: (trigger: HTMLButtonElement) => void
+  }
   activeFile: string | null
   stateStore?: SidebarStateStore
   copy: {
@@ -95,6 +108,7 @@ export function FileSidebar(props: FileSidebarProps) {
 
 function FileSidebarView({
   activeFile,
+  navigation,
   copy,
   stateStore,
   folder,
@@ -116,9 +130,12 @@ function FileSidebarView({
 }: FileSidebarProps & { stateStore: SidebarStateStore }) {
   const [viewState] = useState(() => stateStore.folder(folder))
   const [rows] = useState(() => new DirectoryRows(folder ?? ''))
+  const [collapsed, setCollapsed] = useState(false)
   const [showExcluded, setShowExcluded] = useState(viewState.showExcluded)
   const [refreshVersion, setRefreshVersion] = useState(0)
   const sidebarRef = useRef<HTMLElement>(null)
+  const cancelResize = useRef<(() => void) | null>(null)
+  useLayoutEffect(() => () => cancelResize.current?.(), [])
   const recentSummaryRef = useRef<HTMLElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const ready = !folder || tree?.path === folder
@@ -140,6 +157,7 @@ function FileSidebarView({
 
   const startResize = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return
+    cancelResize.current?.()
     event.preventDefault()
     event.currentTarget.focus()
 
@@ -151,15 +169,32 @@ function FileSidebarView({
     const applyWidth = (clientX: number) => {
       nextWidth = commitVisualWidth(initialWidth + clientX - initialX)
     }
-    const onPointerMove = (moveEvent: PointerEvent) => applyWidth(moveEvent.clientX)
-    const stopResize = () => {
+    const pointer = event.pointerId
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      if (moveEvent.pointerId === pointer) applyWidth(moveEvent.clientX)
+    }
+    const cleanup = () => {
       window.removeEventListener('pointermove', onPointerMove)
       window.removeEventListener('pointerup', stopResize)
+      window.removeEventListener('pointercancel', cancel)
+      window.removeEventListener('blur', cancel)
+      cancelResize.current = null
+    }
+    const cancel = () => {
+      cleanup()
+      commitVisualWidth(width)
+    }
+    const stopResize = (up: PointerEvent) => {
+      if (up.pointerId !== pointer) return
+      cleanup()
       onWidthChange(nextWidth)
     }
 
+    cancelResize.current = cancel
     window.addEventListener('pointermove', onPointerMove)
     window.addEventListener('pointerup', stopResize)
+    window.addEventListener('pointercancel', cancel)
+    window.addEventListener('blur', cancel)
   }
 
   const resizeWithKeyboard = (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -177,146 +212,59 @@ function FileSidebarView({
       aria-label={copy.currentFolder}
       style={{ width }}
     >
-      <header className="file-sidebar__brand">
-        <img
-          className="file-sidebar__brand-mark"
-          src={brandIcon}
-          width={25}
-          height={25}
-          alt=""
-          aria-hidden="true"
-          draggable={false}
-        />
-        <span className="file-sidebar__brand-copy">
-          <strong>Milo</strong>
-        </span>
-      </header>
-      {onQuickOpen ? (
+      <div className="file-sidebar__navigation">
+        <div className="file-sidebar__top">{navigation?.toggle}</div>
         <button
           type="button"
-          tabIndex={0}
-          className="file-sidebar__quick-open"
-          aria-label={quickOpenLabel}
-          aria-keyshortcuts={shortcut('P').aria}
-          title={`${quickOpenLabel} (${shortcut('P').label})`}
-          onClick={onQuickOpen}
+          className="file-sidebar__brand"
+          title={navigation?.homeLabel}
+          onClick={() => recentSummaryRef.current?.click()}
         >
-          <Search aria-hidden="true" size={14} />
-          <span>{quickOpenLabel}</span>
-          <kbd aria-hidden="true">{shortcut('P').label}</kbd>
+          <img
+            className="file-sidebar__brand-mark"
+            src={navigation?.dark ? darkPenguin : lightPenguin}
+            width={38}
+            height={23}
+            alt=""
+            aria-hidden="true"
+            draggable={false}
+          />
+          Milo
         </button>
-      ) : null}
-      <div
-        className="file-sidebar__body"
-        ref={scrollRef}
-        onScroll={(event) => {
-          if (ready) viewState.scrollTop = event.currentTarget.scrollTop
-        }}
-      >
-        <section
-          className="file-sidebar__section file-sidebar__workspace"
-          aria-label={copy.workspace}
-        >
-          <header className="file-sidebar__section-header">
-            <span>{copy.workspace}</span>
-          </header>
-          {folder ? (
-            <div className="file-sidebar__workspace-row">
-              <span className="file-sidebar__workspace-icon" aria-hidden="true">
-                <FolderOpen size={14} strokeWidth={1.8} />
-              </span>
-              <strong title={folder}>{fileName(folder)}</strong>
-              <div className="file-sidebar__folder-actions">
-                <IconButton
-                  label={copy.refresh ?? 'Refresh folder'}
-                  onClick={() => {
-                    if (tree?.path === folder) setRefreshVersion((version) => version + 1)
-                    else onRetryFolder?.()
-                  }}
-                >
-                  <RefreshCw aria-hidden="true" size={15} />
-                </IconButton>
-                <ActionMenu
-                  label={copy.folderActions}
-                  actions={[
-                    {
-                      label: copy.changeFolder,
-                      icon: <FolderOpen aria-hidden="true" size={15} />,
-                      onSelect: onChooseFolder,
-                    },
-                    {
-                      label: copy.showExcluded,
-                      checked: showExcluded,
-                      description: copy.filterDescription,
-                      separatorBefore: true,
-                      onSelect: () => {
-                        viewState.showExcluded = !showExcluded
-                        setShowExcluded(!showExcluded)
-                      },
-                    },
-                  ]}
-                />
-              </div>
-            </div>
-          ) : null}
-          {folderError ? (
-            <p className="file-sidebar__empty-note" role="status">
-              {directoryBrowseError(folderError, copy)}
-              {onRetryFolder ? (
-                <button className="action-button" type="button" onClick={onRetryFolder}>
-                  {copy.retry}
-                </button>
-              ) : null}
-            </p>
-          ) : !folder ? (
-            <div className="file-sidebar__empty">
-              <p>{copy.empty}</p>
-              <button type="button" onClick={onChooseFolder}>
-                <FolderOpen aria-hidden="true" size={14} strokeWidth={1.7} />
-                {copy.chooseFolder}
-              </button>
-            </div>
-          ) : tree?.path === folder ? (
-            <div className="file-sidebar__tree">
-              <DirectoryListing
-                key={folder}
-                rows={rows}
-                node={tree}
-                activeFile={activeFile}
-                showExcluded={showExcluded}
-                refreshVersion={refreshVersion}
-                reload={showExcluded}
-                viewState={viewState}
-                stateStore={stateStore}
-              />
-              <WindowedDirectoryTree
-                model={rows}
-                copy={copy}
-                onOpenFile={onOpenFile}
-                activeFile={activeFile}
-                initialScrollTop={viewState.scrollTop}
-              />
-            </div>
-          ) : (
-            <p className="file-sidebar__empty-note" role="status">
-              {copy.loadingFolder}
-            </p>
-          )}
-        </section>
+        {onQuickOpen ? (
+          <button
+            type="button"
+            tabIndex={0}
+            className="file-sidebar__quick-open"
+            aria-label={quickOpenLabel}
+            aria-keyshortcuts={shortcut('P').aria}
+            title={`${quickOpenLabel} (${shortcut('P').label})`}
+            onClick={onQuickOpen}
+          >
+            <Search aria-hidden="true" size={14} />
+            <span>{quickOpenLabel}</span>
+            <kbd aria-hidden="true">{shortcut('P').label}</kbd>
+          </button>
+        ) : null}
         <section
           className="file-sidebar__section file-sidebar__recent"
           aria-label={copy.recentLabel}
         >
           <div className="file-sidebar__recent-header">
+            <span className="file-sidebar__home">{navigation?.homeLabel}</span>
             <details
               open={viewState.recentOpen}
               onToggle={(event) => {
                 viewState.recentOpen = event.currentTarget.open
               }}
             >
-              <summary ref={recentSummaryRef} className="file-sidebar__section-header">
+              <summary
+                aria-label={copy.recentLabel}
+                title={copy.recentLabel}
+                ref={recentSummaryRef}
+                className="file-sidebar__section-header"
+              >
                 <ChevronRight aria-hidden="true" size={13} />
-                <span>{copy.recent}</span>
               </summary>
               {recentFiles.length === 0 && recentFolders.length === 0 ? (
                 <p className="file-sidebar__empty-note">{copy.emptyRecent}</p>
@@ -366,24 +314,167 @@ function FileSidebarView({
                   </button>
                 </div>
               ))}
+              {recentFiles.length > 0 || recentFolders.length > 0 ? (
+                <div className="file-sidebar__clear-recent">
+                  <IconButton
+                    label={copy.clearRecent}
+                    title={`${copy.clearRecent} · ${copy.clearRecentHint}`}
+                    onClick={() => {
+                      onClearRecent()
+                      recentSummaryRef.current?.focus()
+                    }}
+                  >
+                    <Eraser aria-hidden="true" size={15} />
+                  </IconButton>
+                </div>
+              ) : null}
             </details>
-            {recentFiles.length > 0 || recentFolders.length > 0 ? (
-              <div className="file-sidebar__clear-recent">
-                <IconButton
-                  label={copy.clearRecent}
-                  title={`${copy.clearRecent} · ${copy.clearRecentHint}`}
-                  onClick={() => {
-                    onClearRecent()
-                    recentSummaryRef.current?.focus()
-                  }}
-                >
-                  <Eraser aria-hidden="true" size={15} />
-                </IconButton>
-              </div>
-            ) : null}
           </div>
         </section>
+        {navigation && (
+          <button
+            className="file-sidebar__open"
+            type="button"
+            aria-keyshortcuts={shortcut('O').aria}
+            onClick={navigation.onOpen}
+          >
+            <FileText size={15} aria-hidden="true" />
+            {navigation.openLabel}
+            <kbd aria-hidden="true">{shortcut('O').label}</kbd>
+          </button>
+        )}
       </div>
+      <div
+        className="file-sidebar__body"
+        ref={scrollRef}
+        onScroll={(event) => {
+          if (ready) viewState.scrollTop = event.currentTarget.scrollTop
+        }}
+      >
+        <section
+          className="file-sidebar__section file-sidebar__workspace"
+          aria-label={copy.workspace}
+        >
+          <header className="file-sidebar__section-header">
+            <span>{copy.workspace}</span>
+            <IconButton
+              label={copy.chooseFolder}
+              title={`${copy.chooseFolder} (${shortcut('O', { shift: true }).label})`}
+              aria-keyshortcuts={shortcut('O', { shift: true }).aria}
+              onClick={onChooseFolder}
+            >
+              <FolderOpen aria-hidden="true" size={15} strokeWidth={1.65} />
+            </IconButton>
+          </header>
+          {folder ? (
+            <div className="file-sidebar__workspace-row">
+              <button
+                className="file-sidebar__folder-link"
+                type="button"
+                title={folder}
+                aria-expanded={!collapsed}
+                onClick={() => setCollapsed((value) => !value)}
+              >
+                <ChevronRight aria-hidden="true" size={13} />
+                <FolderOpen aria-hidden="true" size={15} strokeWidth={1.65} />
+                <strong title={folder}>{fileName(folder)}</strong>
+              </button>
+              <div className="file-sidebar__folder-actions">
+                <IconButton
+                  label={copy.refresh ?? 'Refresh folder'}
+                  onClick={() => {
+                    if (tree?.path === folder) setRefreshVersion((version) => version + 1)
+                    else onRetryFolder?.()
+                  }}
+                >
+                  <RefreshCw aria-hidden="true" size={15} />
+                </IconButton>
+                <ActionMenu
+                  label={copy.folderActions}
+                  actions={[
+                    {
+                      label: copy.showExcluded,
+                      checked: showExcluded,
+                      description: copy.filterDescription,
+                      onSelect: () => {
+                        viewState.showExcluded = !showExcluded
+                        setShowExcluded(!showExcluded)
+                      },
+                    },
+                  ]}
+                />
+              </div>
+            </div>
+          ) : null}
+          {folderError ? (
+            <p className="file-sidebar__empty-note" role="status">
+              {directoryBrowseError(folderError, copy)}
+              {onRetryFolder ? (
+                <button className="action-button" type="button" onClick={onRetryFolder}>
+                  {copy.retry}
+                </button>
+              ) : null}
+            </p>
+          ) : !folder ? (
+            <div className="file-sidebar__empty">
+              <p>{copy.empty}</p>
+            </div>
+          ) : tree?.path === folder ? (
+            <div className="file-sidebar__tree" hidden={collapsed}>
+              <DirectoryListing
+                key={folder}
+                rows={rows}
+                node={tree}
+                activeFile={activeFile}
+                showExcluded={showExcluded}
+                refreshVersion={refreshVersion}
+                reload={showExcluded}
+                viewState={viewState}
+                stateStore={stateStore}
+              />
+              <WindowedDirectoryTree
+                model={rows}
+                copy={copy}
+                onOpenFile={onOpenFile}
+                activeFile={activeFile}
+                initialScrollTop={viewState.scrollTop}
+              />
+            </div>
+          ) : (
+            <p className="file-sidebar__empty-note" role="status">
+              {copy.loadingFolder}
+            </p>
+          )}
+        </section>
+        {recentFolders
+          .filter((path) => path !== folder)
+          .map((path) => (
+            <button
+              key={path}
+              type="button"
+              className="file-sidebar__folder-link"
+              title={path}
+              onClick={() => onOpenFolder(path)}
+            >
+              <ChevronRight size={13} aria-hidden="true" />
+              <Folder size={15} aria-hidden="true" />
+              <span>{fileName(path)}</span>
+            </button>
+          ))}
+      </div>
+      {navigation && (
+        <footer className="file-sidebar__footer">
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            onClick={(event) => navigation.onSettings(event.currentTarget)}
+          >
+            <Settings size={15} aria-hidden="true" />
+            <span>{navigation.settingsLabel}</span>
+          </button>
+          {navigation.themes}
+        </footer>
+      )}
       <div
         aria-label={copy.folderWidth}
         aria-orientation="vertical"

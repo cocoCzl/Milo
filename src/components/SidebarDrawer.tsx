@@ -29,6 +29,10 @@ export function SidebarDrawer({
           onCloseAutoFocus={(event) => {
             event.preventDefault()
             if (onClosed?.()) return
+            // Radix restores focus after detaching the drawer. A subsequent
+            // keyboard action may already have focused a menu or dialog.
+            const focused = document.activeElement
+            if (focused && focused !== document.body && focused !== document.documentElement) return
             document.querySelector<HTMLButtonElement>('.application-bar__sidebar-toggle')?.focus()
           }}
         >

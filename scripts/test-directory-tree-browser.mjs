@@ -220,7 +220,14 @@ try {
     el.dispatchEvent(new Event('scroll'))
   })
   await settle(footer)
-  const recent = footer.getByRole('button', { name: 'folder-7', exact: true })
+  const recent = footer
+    .locator('.file-sidebar__body .file-sidebar__folder-link')
+    .filter({ hasText: 'folder-7' })
+  assert(await recent.isVisible())
+  const recentButton = footer
+    .locator('.file-sidebar__recent')
+    .getByRole('button', { name: 'folder-7', exact: true })
+  assert.equal(await recentButton.getAttribute('title'), await recent.getAttribute('title'))
   const recentTop = await recent.evaluate((el) => el.getBoundingClientRect().top)
   await footer.evaluate(() => {
     const test = window.__miloOutlineTest

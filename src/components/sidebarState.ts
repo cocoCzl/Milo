@@ -31,7 +31,7 @@ export class SidebarStateStore {
         showExcluded: false,
         expanded: new Map(),
         scrollTop: 0,
-        recentOpen: !path,
+        recentOpen: false,
         listings: new Map(),
       }
     }

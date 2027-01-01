@@ -50,8 +50,7 @@ describe('FileSidebar', () => {
       />,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: copy.folderActions }))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Change folder' }))
+    fireEvent.click(screen.getByRole('button', { name: copy.chooseFolder }))
 
     expect(onChooseFolder).toHaveBeenCalledOnce()
   })
@@ -124,16 +123,16 @@ describe('FileSidebar', () => {
     expect(brand).toHaveTextContent(/^Milo$/)
     expect(screen.getByText('Milo')).toBeVisible()
     const mark = brand?.querySelector('img')
-    expect(mark).toHaveAttribute('src', expect.stringMatching(/\/src-tauri\/icons\/icon\.svg/))
+    expect(mark).toHaveAttribute('src', expect.stringMatching(/penguin-light\.png/))
     expect(mark).toHaveAttribute('alt', '')
     expect(mark).toHaveAttribute('aria-hidden', 'true')
-    expect(mark).toHaveAttribute('width', '25')
-    expect(mark).toHaveAttribute('height', '25')
+    expect(mark).toHaveAttribute('width', '38')
+    expect(mark).toHaveAttribute('height', '23')
     expect(mark).toHaveProperty('tabIndex', -1)
     expect(screen.getByRole('region', { name: 'Recent files and folders' })).toBeVisible()
     const workspace = screen.getByRole('region', { name: 'Folder' })
     expect(workspace).toHaveTextContent('current')
-    expect(workspace).toHaveTextContent('one.md')
+    expect(within(workspace).getByRole('button', { name: 'one.md' })).toHaveTextContent(/^one$/)
     expect(screen.queryByRole('button', { name: 'Settings' })).not.toBeInTheDocument()
   })
 
@@ -168,7 +167,7 @@ describe('FileSidebar', () => {
     expect(screen.queryByRole('button', { name: 'Settings' })).not.toBeInTheDocument()
   })
 
-  it.each([null, '/notes/current'])('keeps Folder before Recent for %s', (folder) => {
+  it.each([null, '/notes/current'])('keeps Recent before Folder for %s', (folder) => {
     const onChooseFolder = vi.fn()
     const onOpenFile = vi.fn()
     const onOpenFolder = vi.fn()
@@ -208,17 +207,20 @@ describe('FileSidebar', () => {
     )
     expect(
       screen.getAllByRole('region').map((region) => region.getAttribute('aria-label')),
-    ).toEqual(['Folder', 'Recent files and folders'])
+    ).toEqual(['Recent files and folders', 'Folder'])
     const buttons = Array.from(container.querySelectorAll('button')).map(
       (button) => button.getAttribute('aria-label') ?? button.textContent,
     )
     expect(buttons).toEqual([
-      ...(folder ? ['Refresh folder', copy.folderActions, 'one.md'] : ['Choose folder…']),
+      'Milo',
       'one.md',
       'Remove one.md from recent',
       'archive',
       'Remove archive from recent',
       copy.clearRecent,
+      copy.chooseFolder,
+      ...(folder ? ['current', 'Refresh folder', copy.folderActions, 'one.md'] : []),
+      'archive',
     ])
     // Native buttons stay in their DOM order in sequential keyboard navigation.
     // Verify each control remains focusable rather than hiding or reordering it.
@@ -234,10 +236,8 @@ describe('FileSidebar', () => {
       folder ? 1 : 0,
     )
     expect(container.querySelectorAll('button[tabindex="-1"]')).toHaveLength(0)
-    fireEvent.click(
-      screen.getByRole('button', { name: folder ? copy.folderActions : 'Choose folder…' }),
-    )
-    if (folder) fireEvent.click(screen.getByRole('menuitem', { name: 'Change folder' }))
+    fireEvent.click(screen.getByRole('button', { name: copy.chooseFolder }))
+    expect(screen.queryByRole('menuitem', { name: 'Change folder' })).not.toBeInTheDocument()
     expect(onChooseFolder).toHaveBeenCalledOnce()
     const recent = screen.getByRole('region', { name: 'Recent files and folders' })
     const details = recent.querySelector('details')!
@@ -290,13 +290,13 @@ describe('FileSidebar', () => {
     const folder = screen.getByRole('region', { name: 'Folder' })
     expect(folder).toHaveTextContent(message)
     expect(folder).not.toHaveTextContent(copy.empty)
-    expect(screen.queryByRole('button', { name: 'Choose folder…' })).not.toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Choose folder…' })).toHaveLength(1)
     expect(screen.getByRole('button', { name: copy.folderActions })).toBeEnabled()
   })
 
   it('supports pointer and keyboard resizing within the product range', () => {
     const onWidthChange = vi.fn()
-    render(
+    const sidebar = render(
       <FileSidebar
         activeFile={null}
         copy={copy}
@@ -385,6 +385,20 @@ describe('FileSidebar', () => {
     fireEvent(window, pointerMove)
     fireEvent.pointerUp(window)
     expect(onWidthChange).toHaveBeenLastCalledWith(320)
+
+    for (const cancel of ['pointercancel', 'blur', 'unmount']) {
+      onWidthChange.mockClear()
+      fireEvent(separator, pointerDown)
+      fireEvent(window, pointerMove)
+      if (cancel === 'unmount') sidebar.unmount()
+      else if (cancel === 'blur') fireEvent.blur(window)
+      else fireEvent.pointerCancel(window)
+      fireEvent(window, pointerMove)
+      fireEvent.pointerUp(window)
+      expect(onWidthChange).not.toHaveBeenCalled()
+      if (cancel !== 'unmount')
+        expect(sidebar.container.querySelector('aside')).toHaveStyle({ width: '224px' })
+    }
   })
 })
 
@@ -410,7 +424,8 @@ it('keeps folder filtering in a keyboard menu and restores focus on Escape', () 
   expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
   const trigger = screen.getByRole('button', { name: copy.folderActions })
   fireEvent.keyDown(trigger, { key: 'ArrowDown' })
-  expect(screen.getByRole('menuitem', { name: 'Change folder' })).toHaveFocus()
+  expect(screen.queryByRole('menuitem', { name: 'Change folder' })).not.toBeInTheDocument()
+  expect(screen.getByRole('menuitemcheckbox')).toHaveFocus()
   fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowDown' })
   expect(screen.getByRole('menuitemcheckbox')).toHaveFocus()
   expect(screen.getByRole('menuitemcheckbox')).toHaveAttribute('aria-checked', 'false')
@@ -452,6 +467,7 @@ it.each([true, false])(
     const { container } = render(<RecentSidebar />)
     const details = container.querySelector('details')!
     const summary = details.querySelector('summary')!
+    if (expanded) fireEvent.click(summary)
     const button = screen.getByRole('button', { name: copy.clearRecent })
     expect(details.open).toBe(expanded)
     expect(button.querySelector('.lucide-eraser')).toBeInTheDocument()

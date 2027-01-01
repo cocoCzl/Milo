@@ -45,9 +45,8 @@ try {
         }, i)
         await page.waitForFunction(
           (i) =>
-            document
-              .querySelector('[role=tab][aria-selected=true]')
-              ?.textContent.includes(`reopen-${i}.md`),
+            document.querySelector('[role=tab][aria-selected=true]')?.getAttribute('aria-label') ===
+            `reopen-${i}.md`,
           i,
         )
       }
@@ -62,7 +61,12 @@ try {
       await page.keyboard.press('Meta+z')
     }
     await snapshot(`cycle-${cycle + 1}-visited`)
-    for (let i = 0; i < 20; i++) await page.locator('.document-tab__close').first().click()
+    const firstTab = page.locator('.document-tab').first()
+    for (let i = 0; i < 20; i++) {
+      // Inactive tabs reveal their close button on hover.
+      await firstTab.hover()
+      await firstTab.locator('.document-tab__close').click()
+    }
     await page.locator('.document-empty-state').waitFor()
     await snapshot(`cycle-${cycle + 1}-closed`)
     assert.equal(results.at(-1).snapshot.counts.resources.editorViews.live, 0)

@@ -88,15 +88,13 @@ describe('sidebar folder and recent integration', () => {
       expect.objectContaining({ currentFolder: '/test/notes', recentFolders: ['/test/notes'] }),
     )
     mocks.save.mockClear()
-    fireEvent.click(screen.getByRole('button', { name: 'Folder actions' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Change folder…' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Choose folder…' }))
     await waitFor(() => expect(mocks.pick).toHaveBeenCalledTimes(3))
     expect(mocks.save).not.toHaveBeenCalled()
     expect(screen.getByRole('region', { name: 'Folder' })).toHaveTextContent('notes')
 
     mocks.pick.mockResolvedValueOnce('/test/archive')
-    fireEvent.click(screen.getByRole('button', { name: 'Folder actions' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Change folder…' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Choose folder…' }))
     await waitFor(() => expect(mocks.browse).toHaveBeenLastCalledWith('/test/archive'))
     expect(mocks.save).toHaveBeenLastCalledWith(
       expect.objectContaining({

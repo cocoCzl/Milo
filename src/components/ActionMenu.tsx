@@ -19,10 +19,12 @@ export type MenuAction = {
 export function ActionMenu({
   label,
   actions,
+  icon,
   dismissed = false,
 }: {
   label: string
-  actions: MenuAction[]
+  icon?: ReactNode
+  actions: MenuAction[] | (() => MenuAction[])
   dismissed?: boolean
 }) {
   const [open, setOpen] = useState(false)
@@ -108,7 +110,7 @@ export function ActionMenu({
           }
         }}
       >
-        <Ellipsis aria-hidden="true" size={16} strokeWidth={1.8} />
+        {icon ?? <Ellipsis aria-hidden="true" size={16} strokeWidth={1.8} />}
       </IconButton>
       {open
         ? createPortal(
@@ -143,7 +145,7 @@ export function ActionMenu({
                 }
               }}
             >
-              {actions.map((action, index) => (
+              {(typeof actions === 'function' ? actions() : actions).map((action, index) => (
                 <div key={action.label} role="none">
                   {action.separatorBefore ? (
                     <div role="separator" className="application-more-menu__separator" />
@@ -184,7 +186,7 @@ export function ActionMenu({
                 </div>
               ))}
             </div>,
-            trigger.current?.closest('.app-shell') ?? document.body,
+            trigger.current?.closest('.sidebar-drawer, .app-shell') ?? document.body,
           )
         : null}
     </div>
