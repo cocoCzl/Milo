@@ -73,19 +73,41 @@ function Enter-SafetyDocument([string] $Path,[string] $Stage,[switch] $Forward) 
  if($sourceMode){
   Product-Click $script:h '源码'
   Wait-State {Test-SafetyView (Read-SafetyView) $Path $expected[$Path] $true} "$Stage-source-open"
+  if($sourceTrace -and $Stage -eq 'readonly'){
+   $sourceTrace.field=Product-Source $script:h
+   Trace-SourceFocus 'source-entered'
+  }
   Check-SafetyPoint "$Stage-source" $Path $expected[$Path]
  }
 }
 
 function Add-SafetyMarker([string] $Path,[string] $Text,[string] $Suffix) {
+ if($sourceTrace){Trace-SourceFocus 'before-foreground'}
  Product-Foreground $script:h
+ if($sourceTrace){Trace-SourceFocus 'after-foreground'}
  $label=[IO.Path]::GetFileName($Path)+$(if($sourceMode){' Markdown 源码（完整文件）'}else{' Markdown 文档'})
  $fields=@(Product-Elements $script:h | Where-Object {
   $_.Current.Name -ceq $label -and $_.Current.IsKeyboardFocusable -and -not $_.Current.IsOffscreen
  })
  Assert-Check ($fields.Count -eq 1) "Expected one focusable active editor: $label"
  $field=$fields[0]
- $field.SetFocus()
+ if($sourceTrace){
+  $sourceTrace.field=$field
+  $beforeFocus=Read-ProductSource $script:h
+  Source-Event 'focus-baseline' $beforeFocus
+  $hasFocus=$field.Current.HasKeyboardFocus
+  Assert-Check ($beforeFocus.field.id -ceq ($field.GetRuntimeId() -join ':') -and
+    (Test-SafetyView (Read-SafetyView) $Path $Text $true)) 'Unexpected input target'
+  if($hasFocus){
+   Assert-Check (Test-SourceReady $beforeFocus $Text $Path '') 'Inconsistent focus before comparison'
+  } else {
+   Assert-Check (-not $beforeFocus.field.focused -and
+    (-not $beforeFocus.focused -or $beforeFocus.focused.id -cne $beforeFocus.field.id)) 'UIA focus disagreement'
+  }
+  Trace-SourceFocus 'before-focus'
+  if($hasFocus -and $sourceTrace.arm -eq 'B'){Trace-SourceFocus 'skipped-focus'}
+  else{$field.SetFocus();Trace-SourceFocus 'after-focus'}
+ } else {$field.SetFocus()}
  Wait-State {$field.Current.HasKeyboardFocus -and $field.Current.IsEnabled -and [MiloProductUi]::GetForegroundWindow() -eq $script:h} 'actual editor focused'
  Assert-Check (Test-SafetyView (Read-SafetyView) $Path $Text $sourceMode) 'Unexpected path or text before append'
  if($sourceMode){
@@ -202,6 +224,7 @@ function Test-SafetyUnlock {
  [IO.File]::SetAttributes($path,([IO.File]::GetAttributes($path) -bor [IO.FileAttributes]::ReadOnly))
  Check-SafetyPoint 'baseline'
  Start-Product $path
+ if($sourceTrace -and $DomPort){Start-DomObservation}
  Enter-SafetyDocument $path 'readonly'
  $local=$expected[$path]+' DIRTY-2'
  Add-SafetyMarker $path $expected[$path] ' DIRTY-2'

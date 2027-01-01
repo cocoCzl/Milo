@@ -61,3 +61,35 @@ jobs:
             ${{ runner.temp }}/milo-nsis-package/installer.nsi
           retention-days: 14
           if-no-files-found: error
+
+  source-comparison:
+    name: Source focus comparison (diagnostic only)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - run: npm ci
+      - run: ./scripts/build-windows-nsis.ps1 -Output "$env:RUNNER_TEMP/milo-nsis-package"
+        shell: pwsh
+      - run: ./scripts/compare-windows-source.ps1
+        shell: pwsh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: source-focus-comparison
+          path: |
+            ${{ runner.temp }}/milo-focus/*.json
+            ${{ runner.temp }}/milo-focus/*/*.jsonl
+            ${{ runner.temp }}/milo-focus/*/case-result.json
+            ${{ runner.temp }}/milo-focus/*/readonly-source-product.png
+            ${{ runner.temp }}/milo-focus/*/failure-before-cleanup-*
+            ${{ runner.temp }}/milo-focus/*/revisited-B-product.png
+            ${{ runner.temp }}/milo-focus/*/dom-*
+          retention-days: 7
+          if-no-files-found: error

@@ -1,6 +1,7 @@
 # One observation and input path for installed Milo Source tests. The caller
 # owns the live process ($script:p) and a per-session evidence directory.
 $sourceClock=[Diagnostics.Stopwatch]::StartNew()
+$sourceTrace=$null
 function Source-Event([string] $Stage,$Detail) {
  [ordered]@{atUtc=[DateTime]::UtcNow.ToString('o');ms=$sourceClock.ElapsedMilliseconds;stage=$Stage;detail=$Detail} |
   ConvertTo-Json -Depth 9 -Compress | Add-Content "$Output/input.jsonl" -Encoding utf8
@@ -110,6 +111,10 @@ function Wait-ProductSource([IntPtr] $Handle,[string] $Stage,[string] $Expected,
    Source-Event "$Stage-retired" $_.Exception.Message
    $observed.stable=0;return $false
   }
+  if($sourceTrace -and $Stage -eq 'marker-selection' -and $sourceTrace.first){
+   $sourceTrace.first=$false
+   Trace-SourceFocus 'first-observation'
+  }
   Source-Event $Stage $sample
   if(-not (Test-SourceReady $sample $Expected $Path $Position)){
    $observed.stable=0;return $false
@@ -143,7 +148,9 @@ function Send-SourceEdit([IntPtr] $Handle,$Initial,[string] $Stage,[string] $Bef
    Assert-Check ($After.StartsWith($Before,[StringComparison]::Ordinal) -and $After.Length -gt $Before.Length) 'Expected a real suffix'
    $position='atEnd';$key=0x23;$typed=$After.Substring($Before.Length)
   }
+  if($sourceTrace){Trace-SourceFocus 'before-chord'}
   $queued=[MiloProductUi]::Chord(@(0x11,$key))
+  if($sourceTrace){Trace-SourceFocus 'after-chord' $queued}
   Source-Event "$Stage-chord" @{position=$position;queued=$queued;keys=[MiloProductUi]::ReadInputFocus($Handle)}
   Assert-Check ($queued -eq 4) "$Stage chord not queued"
   $ready=Wait-ProductSource $Handle "$Stage-selection" $Before $Path $position
