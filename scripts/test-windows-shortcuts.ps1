@@ -96,7 +96,17 @@ public static class MiloShortcutInput {
             $names = Names $dialog
             $checks.Add(@{ chord = $case.label; ownedDialogHandle = $dialog.ToInt64(); nativeWindow = [MiloShortcutInput]::Describe($dialog); dialogNames = $names; result = 'opened native picker' })
             Send-Chord @(0x1b)
-            Wait-Observed { [MiloShortcutInput]::GetForegroundWindow() -eq $Handle } 'single Escape returns to original app without a second picker'
+            # The owner can regain foreground while the modal picker is still
+            # tearing down. Check the original HWND and the WebView before
+            # sending the next (single) chord.
+            Wait-Observed {
+                $closed = -not [MiloProductUi]::IsWindow($dialog)
+                $enabled = [MiloProductUi]::IsWindowEnabled($Handle)
+                $foreground = [MiloShortcutInput]::GetForegroundWindow()
+                $ready = $closed -and $enabled -and $foreground -eq $Handle -and (Names $Handle) -contains 'Quick open'
+                Write-Host "After $($case.label) Escape: closed=$closed enabled=$enabled foreground=$foreground ready=$ready"
+                return $ready -and [MiloShortcutInput]::GetForegroundWindow() -eq $Handle
+            } 'single Escape returns to original app without a second picker'
         }
         $result.status = 'passed'
     } catch {
