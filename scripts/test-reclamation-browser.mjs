@@ -13,12 +13,16 @@ const page = await open({
   instrument: true,
 })
 async function snapshot(stage) {
+  const before = await page.evaluate(() => window.__miloOutlineTest.profiles.length)
   await page.keyboard.press('Meta+Alt+Shift+d')
-  await page.waitForTimeout(30)
-  const data = await page.evaluate(() => {
-    const p = window.__miloOutlineTest.profiles.filter((p) => p.kind === 'snapshot').at(-1)
-    return { snapshot: p, listeners: window.__miloListenerCounts() }
-  })
+  const fresh = await page.waitForFunction((from) => {
+    const snapshot = window.__miloOutlineTest.profiles
+      .slice(from)
+      .find((record) => record.kind === 'snapshot' && record.reason === 'manual')
+    return snapshot && { snapshot, listeners: window.__miloListenerCounts() }
+  }, before)
+  const data = await fresh.jsonValue()
+  await fresh.dispose()
   assert(data.snapshot, 'requires VITE_MILO_PROFILE=1')
   results.push({ stage, ...data })
   await writeFile(
@@ -61,6 +65,7 @@ try {
       await page.keyboard.press('Meta+z')
     }
     await snapshot(`cycle-${cycle + 1}-visited`)
+    assert.equal(results.at(-1).snapshot.counts.resources.editorViews.live, 20)
     const firstTab = page.locator('.document-tab').first()
     for (let i = 0; i < 20; i++) {
       // Inactive tabs reveal their close button on hover.
@@ -69,6 +74,9 @@ try {
     }
     await page.locator('.document-empty-state').waitFor()
     await snapshot(`cycle-${cycle + 1}-closed`)
+    const { tabs, views, sourceViews, watches } = results.at(-1).snapshot.counts
+    assert.deepEqual({ tabs, views, sourceViews }, { tabs: 0, views: 0, sourceViews: 0 })
+    assert.deepEqual(watches, { directories: 0, subscriptions: 0 })
     assert.equal(results.at(-1).snapshot.counts.resources.editorViews.live, 0)
     for (const kind of ['codeViews', 'imageViews', 'tableViews'])
       assert.equal(results.at(-1).snapshot.counts.resources[kind]?.live ?? 0, 0)
