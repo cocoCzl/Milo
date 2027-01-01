@@ -1,7 +1,6 @@
 # One observation and input path for installed Milo Source tests. The caller
 # owns the live process ($script:p) and a per-session evidence directory.
 $sourceClock=[Diagnostics.Stopwatch]::StartNew()
-$sourceTrace=$null
 function Source-Event([string] $Stage,$Detail) {
  [ordered]@{atUtc=[DateTime]::UtcNow.ToString('o');ms=$sourceClock.ElapsedMilliseconds;stage=$Stage;detail=$Detail} |
   ConvertTo-Json -Depth 9 -Compress | Add-Content "$Output/input.jsonl" -Encoding utf8
@@ -79,7 +78,9 @@ function Read-ProductSource([IntPtr] $Handle) {
  return $state
 }
 
-function Test-SourceReady($Observation,[string] $Expected,[string] $Path,[string] $Position) {
+# Validate the target independently of focus so a setup action cannot focus
+# the wrong document. Every actual input still requires Test-SourceReady.
+function Test-SourceTarget($Observation,[string] $Expected,[string] $Path) {
  $f=$Observation.field
  $name=[IO.Path]::GetFileName($Path)
  $keysNow=$Observation.keys
@@ -88,13 +89,20 @@ function Test-SourceReady($Observation,[string] $Expected,[string] $Path,[string
     ($Observation.selected[0].name -cne $name -and
      ($Path -eq 'Untitled' -or $Observation.selected[0].name -cne "$name $([IO.Path]::GetFileName([IO.Path]::GetDirectoryName($Path)))")) -or
     -not $f -or $f.name -cnotin @("$name Markdown source (whole file)","$name Markdown 源码（完整文件）") -or
-    -not $f.enabled -or $f.offscreen -or $f.readOnly -or -not $f.focused -or
-    -not $Observation.focused -or $Observation.focused.id -ne $f.id -or
-    $Observation.focused.pid -ne $f.provider -or $Observation.foreground.Handle -ne $Observation.main -or
+    -not $f.enabled -or $f.offscreen -or $f.readOnly -or
+    $Observation.foreground.Handle -ne $Observation.main -or
     $Observation.foreground.Pid -ne $Observation.pid -or $Observation.foreground.Class -cne 'Tauri Window' -or
     -not $Observation.foreground.Enabled -or $keysNow.Active -ne $Observation.main -or
     -not $keysNow.Focus -or $keysNow.MenuOwner -or $keysNow.Ctrl -or $keysNow.Shift -or $keysNow.Alt -or $keysNow.Win -or
     -not $f.text.Equals($Expected,[StringComparison]::Ordinal)){return $false}
+ return $true
+}
+
+function Test-SourceReady($Observation,[string] $Expected,[string] $Path,[string] $Position) {
+ if(-not (Test-SourceTarget $Observation $Expected $Path)){return $false}
+ $f=$Observation.field
+ if(-not $f.focused -or -not $Observation.focused -or
+    $Observation.focused.id -ne $f.id -or $Observation.focused.pid -ne $f.provider){return $false}
  if($Position){
   Assert-Check $f.selection.supported 'Source provider cannot observe text selection'
   return $f.selection[$Position] -and $f.selection.document.Replace("`r`n","`n").Equals($Expected,[StringComparison]::Ordinal)
@@ -105,22 +113,21 @@ function Test-SourceReady($Observation,[string] $Expected,[string] $Path,[string
 function Wait-ProductSource([IntPtr] $Handle,[string] $Stage,[string] $Expected,[string] $Path,[string] $Position='') {
  $observed=@{identity='';stable=0;sample=$null}
  Wait-Observed {
+  # An exception can be caught by the outer wait. Count only consecutive
+  # valid observations, even when a query fails between two valid reads.
+  $previous=$observed.stable
+  $observed.stable=0
   Assert-Check (-not $script:p.HasExited -and [MiloProductUi]::IsWindowVisible($Handle)) "$Stage lost the live window"
   try {$sample=Read-ProductSource $Handle} catch {
    if(-not (Product-IsUnavailableUiaElement $_.Exception)){throw}
    Source-Event "$Stage-retired" $_.Exception.Message
-   $observed.stable=0;return $false
-  }
-  if($sourceTrace -and $Stage -eq 'marker-selection' -and $sourceTrace.first){
-   $sourceTrace.first=$false
-   Trace-SourceFocus 'first-observation'
+   return $false
   }
   Source-Event $Stage $sample
-  if(-not (Test-SourceReady $sample $Expected $Path $Position)){
-   $observed.stable=0;return $false
-  }
+  if(-not (Test-SourceReady $sample $Expected $Path $Position)){return $false}
   $identity=$sample.selected[0].id+'|'+$sample.field.id+'|'+$sample.keys.Focus
-  if($identity -eq $observed.identity){$observed.stable++}else{$observed.identity=$identity;$observed.stable=1}
+  $observed.stable=if($identity -eq $observed.identity){$previous+1}else{1}
+  $observed.identity=$identity
   $observed.sample=$sample
   return $observed.stable -ge 2
  } "$Stage (global focus, editable Source, exact tab and full text)"
@@ -148,9 +155,7 @@ function Send-SourceEdit([IntPtr] $Handle,$Initial,[string] $Stage,[string] $Bef
    Assert-Check ($After.StartsWith($Before,[StringComparison]::Ordinal) -and $After.Length -gt $Before.Length) 'Expected a real suffix'
    $position='atEnd';$key=0x23;$typed=$After.Substring($Before.Length)
   }
-  if($sourceTrace){Trace-SourceFocus 'before-chord'}
   $queued=[MiloProductUi]::Chord(@(0x11,$key))
-  if($sourceTrace){Trace-SourceFocus 'after-chord' $queued}
   Source-Event "$Stage-chord" @{position=$position;queued=$queued;keys=[MiloProductUi]::ReadInputFocus($Handle)}
   Assert-Check ($queued -eq 4) "$Stage chord not queued"
   $ready=Wait-ProductSource $Handle "$Stage-selection" $Before $Path $position

@@ -19,8 +19,12 @@ public static class FilenameFixture {
 }
 public static class MiloProductUi {
  public static int Chords,Texts;
- public static uint Chord(ushort[] keys){Chords++;return (uint)keys.Length*2;}
- public static uint Text(string text){Texts++;return (uint)text.Length*2;}
+ public static IntPtr GetForegroundWindow(){return new IntPtr(10);}
+ public static IntPtr GetAncestor(IntPtr h,uint flags){return new IntPtr(h.ToInt64()==20 ? 10 : 50);}
+ public static object Describe(IntPtr h){return new {Handle=h.ToInt64(),Class="Fixture"};}
+ public static string LastChord,LastText;
+ public static uint Chord(ushort[] keys){Chords++;LastChord=string.Join(",",keys);return (uint)keys.Length*2;}
+ public static uint Text(string text){Texts++;LastText=text;return (uint)text.Length*2;}
  public static bool IsWindowVisible(IntPtr h){return true;}
  public static object ReadInputFocus(IntPtr h){return null;}
  public static uint GetClipboardSequenceNumber(){return 42;}
@@ -71,7 +75,12 @@ foreach($name in @('Product-IsUnavailableUiaElement','Product-FilenameHostSnapsh
 function Assert-Check([bool] $Condition,[string] $Message){if(-not $Condition){throw $Message}}
 function Wait-Observed([scriptblock] $Check,[string] $Label) {
  # A bounded observation fixture, not a real clock/GUI acceptance test.
- for($sample=0;$sample -lt 4;$sample++){if(& $Check){return}}
+ for($sample=0;$sample -lt 4;$sample++){
+  try {if(& $Check){return}} catch {
+   # Model Wait-State catching only the injected interruption here.
+   if($_.Exception.Message -ne 'Interrupted Source query' -or $script:trial -ne 'query-error'){throw}
+  }
+ }
  throw "Fixture observation deadline: $Label"
 }
 function Set-Clipboard([string] $Value){$script:clipboard=$Value}
@@ -146,5 +155,64 @@ foreach($kind in @('empty','selected','partial')){
  }
  Assert-Check ([MiloProductUi]::Chords -eq [int]($kind -ne 'empty') -and [MiloProductUi]::Texts -eq [int]($kind -ne 'partial')) "Unexpected input count: $kind"
  Write-Output "PASS fake Source $kind chords=$([MiloProductUi]::Chords) texts=$([MiloProductUi]::Texts)"
+}
+# Exercise the actual safety marker helper with a fake UIA field and input
+# sink. A single good selection observation must never authorize input.
+. "$PSScriptRoot/windows-save-safety.ps1"
+$sourceMode=$true
+$h=[IntPtr]::new(10)
+function Product-Foreground($Handle){}
+function Product-Elements($Handle){return $script:markerField}
+function Wait-State($Check,$Label){Assert-Check (& $Check) $Label}
+function Read-SafetyView {
+ $value=if([MiloProductUi]::Texts){'original DIRTY-2'}else{'original'}
+ return @{path='test/B.md';source=$value}
+}
+function Read-ProductSource($Handle) {
+ $obs=New-SourceSample ((Read-SafetyView).source)
+ $obs.field.name=$script:markerField.Current.Name
+ $obs.selected[0].name='B.md'
+ $obs.selected[0].path='test/B.md'
+ if(-not $script:markerField.Current.HasKeyboardFocus){
+  $obs.field.focused=$false
+  $obs.focused.id='toolbar'
+ }
+ switch($script:trial){
+  'wrong-tab' {$obs.selected[0].path='other/B.md'}
+  'disagree' {$obs.focused.id='other'}
+  'foreign-window' {$obs.keys.Focus=99}
+ }
+ if([MiloProductUi]::Chords -and -not [MiloProductUi]::Texts){
+  $script:observations++
+  $obs.field.selection.atEnd=$script:trial -ne 'stationary'
+  if($script:trial -eq 'focus-switch' -and $script:observations % 2 -eq 0){$obs.focused.id='toolbar'}
+  if($script:trial -eq 'query-error' -and $script:observations % 2 -eq 0){throw 'Interrupted Source query'}
+  if($script:trial -eq 'different-field'){$obs.field.id='new-edit';$obs.focused.id='new-edit'}
+  if($script:trial -eq 'different-tab'){$obs.selected[0].id='replacement'}
+  if($script:trial -eq 'wrong-document'){$obs.field.selection.document='different'}
+ }
+ return $obs
+}
+$trials=@('focused','unfocused','wrong-tab','disagree','foreign-window','stationary',
+ 'focus-switch','query-error','different-tab','different-field','wrong-document')
+foreach($trial in $trials){
+ [MiloProductUi]::Chords=0;[MiloProductUi]::Texts=0
+ $observations=0;$focusCalls=0
+ $markerField=[pscustomobject]@{Current=@{Name='B.md Markdown 源码（完整文件）';IsEnabled=$true
+  IsKeyboardFocusable=$true;IsOffscreen=$false;HasKeyboardFocus=$trial -ne 'unfocused'}}
+ $markerField | Add-Member ScriptMethod GetRuntimeId {return 'edit'}
+ $markerField | Add-Member ScriptMethod SetFocus {$script:focusCalls++;$this.Current.HasKeyboardFocus=$true}
+ $failure=$null
+ try {Add-SafetyMarker 'test/B.md' 'original' ' DIRTY-2'} catch {$failure=$_.Exception.Message}
+ $success=$trial -in @('focused','unfocused')
+ $canChord=$trial -notin @('wrong-tab','disagree','foreign-window')
+ Assert-Check ($focusCalls -eq [int]($trial -eq 'unfocused')) "Unexpected focus calls: $trial"
+ Assert-Check ([MiloProductUi]::Chords -eq [int]$canChord -and [MiloProductUi]::Texts -eq [int]$success) "Unexpected marker input: $trial ($failure)"
+ if($canChord){Assert-Check ([MiloProductUi]::LastChord -ceq '17,35') "Expected Ctrl+End: $trial"}
+ if($success){Assert-Check ($null -eq $failure -and $observations -eq 2 -and [MiloProductUi]::LastText -ceq ' DIRTY-2') "Missing stable marker selection: $trial ($failure)"}
+ elseif(-not $canChord){Assert-Check ($failure -like 'Unsafe marker*') "Unexpected setup failure: $trial ($failure)"}
+ elseif($trial -in @('different-tab','different-field')){Assert-Check ($failure -eq 'marker input target changed') "Unexpected target check: $failure"}
+ else{Assert-Check ($failure -like 'Fixture observation deadline: marker-selection*') "Unexpected selection failure: $trial ($failure)"}
+ Write-Output "PASS fake Source marker $trial focus=$focusCalls chords=$([MiloProductUi]::Chords) texts=$([MiloProductUi]::Texts)"
 }
 Write-Output 'PASS: portable host regressions only; fake provider/input sink, not Windows product/native validation'

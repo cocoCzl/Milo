@@ -2,8 +2,7 @@ param(
  [Parameter(Mandatory)][string] $Executable,
  [Parameter(Mandatory)][string] $Output,
  [Parameter(Mandatory)][ValidateSet('names','replace','cancel','cancel-edit','changed','reload','copy','overwrite','open-target',
- 'sessions-edit','sessions-source','control-edit','unlock-edit','unlock-source')][string] $Scenario,
- [ValidateSet('A','B')][string] $FocusArm
+ 'sessions-edit','sessions-source','control-edit','unlock-edit','unlock-source')][string] $Scenario
 )
 . "$PSScriptRoot/windows-product-ui.ps1"
 Assert-Check ($IsWindows -and $env:GITHUB_ACTIONS -eq 'true') 'Disposable Windows runner only'
@@ -14,11 +13,6 @@ $Output=(Resolve-Path $Output).Path
 $checks=[Collections.Generic.List[object]]::new()
 $report=[ordered]@{scenario=$Scenario;sourceSha=(git rev-parse HEAD).Trim();executable=$Executable;sha256=(Get-FileHash -LiteralPath $Executable).Hash;passed=$false;checks=$checks;scope='installed ordinary Release; real OS menus/input, native dialogs and filesystem; no product probes or debugging ports; Unicode injection is not IME acceptance'}
 $p=$null;$h=[IntPtr]::Zero;$phase='prepare';$clock=[Diagnostics.Stopwatch]::StartNew();$dialog=[IntPtr]::Zero
-if($FocusArm){
- Assert-Check ($Scenario -eq 'unlock-source') 'Only diagnostic unlock-source'
- . "$PSScriptRoot/windows-focus-trace.ps1"
- $report.scope='Separate diagnostic build; passive DOM observation, real OS input'
-}
 $safety=$Scenario -match '^(sessions|control|unlock)-'
 function Event([string] $Name,$Data=$null) {
  [ordered]@{atUtc=[DateTime]::UtcNow.ToString('o');elapsedMs=$clock.ElapsedMilliseconds;phase=$script:phase;event=$Name;data=$Data} | ConvertTo-Json -Depth 12 -Compress | Add-Content "$Output/events.jsonl" -Encoding utf8
@@ -55,7 +49,6 @@ function Wait-State([scriptblock] $Check,[string] $Label,[int] $Seconds=30) {
   if($closureKey -ne $closureLast -or $clock.ElapsedMilliseconds-$closureSampleAt -ge 2000){Event 'wait-observation' $closureNative;$closureLast=$closureKey;$closureSampleAt=$clock.ElapsedMilliseconds}
   Start-Sleep -Milliseconds 200
  } while([DateTime]::UtcNow -lt $closureDeadline)
- if($sourceTrace){Trace-SourceFocus 'timeout'}
  Evidence 'timeout-before-cleanup'
  throw "Timed out waiting for observable state: $Label"
 }
