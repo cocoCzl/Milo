@@ -19,7 +19,9 @@ $installProcess=Start-Process $setup -ArgumentList "/S /D=$installed" -PassThru
 Assert-Check ($installProcess.WaitForExit(180000) -and $installProcess.ExitCode -eq 0) 'Install failed'
 $exe=Join-Path $installed 'milo.exe'
 $summary=[Collections.Generic.List[object]]::new()
-$plan=@('1A','1B','2B','2A','3A','3B','domA','domB')
+# The uninstrumented six trials already completed. Only collect the two
+# missing DOM traces; do not repeat the original desktop comparisons.
+$plan=@('domA','domB')
 foreach($trial in $plan){
  $dir=Join-Path $results $trial
  $arm=$trial.Substring($trial.Length-1)
@@ -33,7 +35,8 @@ foreach($trial in $plan){
   $case=Get-Content "$dir/case-result.json" -Raw | ConvertFrom-Json
   $record.passed=$code -eq 0 -and $case.passed -and $case.quitVerified
   if(-not $case.passed){$record.failure=$case.error}
- } catch {$record.failure=$_.Exception.ToString();$record.stack=$_.ScriptStackTrace}
+  Assert-Check (Test-Path "$dir/dom-input.jsonl") 'No DOM evidence'
+ } catch {$record.passed=$false;$record.failure=$_.Exception.ToString();$record.stack=$_.ScriptStackTrace}
  $summary.Add($record)
  $summary | ConvertTo-Json -AsArray | Set-Content "$results/trials.json"
  Write-Host ($record | ConvertTo-Json -Compress)
