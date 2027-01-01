@@ -182,6 +182,7 @@ jobs:
           node scripts/test-export-workflow-browser.mjs
           node scripts/test-directory-tree-browser.mjs
           node scripts/test-recent-documents-browser.mjs
+          node scripts/test-workspace-layout-browser.mjs
       - name: WebKit core interaction regressions
         env:
           MILO_BROWSER: webkit
@@ -212,6 +213,7 @@ jobs:
           node scripts/test-export-workflow-browser.mjs
           node scripts/test-directory-tree-browser.mjs
           node scripts/test-recent-documents-browser.mjs
+          node scripts/test-workspace-layout-browser.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

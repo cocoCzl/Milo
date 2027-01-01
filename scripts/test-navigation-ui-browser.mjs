@@ -145,6 +145,8 @@ try {
         }
         const outline = page.getByRole('navigation', { name: 'Outline', exact: true })
         await outline.waitFor()
+        await outline.locator('.editor-outline__pin').click()
+        if (width >= 1150) await page.locator('.outline-resize-handle').waitFor()
         const text = outline
           .getByRole('button', { name: `1. ${heading}`, exact: true })
           .locator('span')
@@ -226,10 +228,12 @@ try {
   await editor.evaluate((el) => {
     window.__navigationEditor = el
   })
+  await state.locator('.outline-toggle').click()
+  await state.locator('.editor-outline__pin').click()
   const handle = state.getByRole('separator', { name: /Outline width/ })
   await handle.focus()
   await state.keyboard.press('Home')
-  assert.equal(await handle.getAttribute('aria-valuenow'), '240')
+  assert.equal(await handle.getAttribute('aria-valuenow'), '146')
   const closeBounds = await state
     .getByRole('navigation', { name: 'Outline', exact: true })
     .getByRole('button', { name: 'Close outline', exact: true })

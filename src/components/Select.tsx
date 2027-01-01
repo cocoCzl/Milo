@@ -42,6 +42,12 @@ export function Select({
           collisionPadding={10}
           position="popper"
           sideOffset={5}
+          // Radix has already handled the option at this point. WebKit may
+          // otherwise send insertParagraph to the previous editable selection.
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229)
+              event.preventDefault()
+          }}
           onEscapeKeyDown={variant === 'outline' ? (event) => event.stopPropagation() : undefined}
         >
           <SelectPrimitive.Viewport className="milo-select__viewport">

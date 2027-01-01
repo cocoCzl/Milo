@@ -1,6 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { OutlinePortal, type OutlineOptions } from '../milkdown/OutlinePortal'
+import { sourceHeadings } from './sourceHeadings'
 import { literalPattern } from '../milkdown/documentFindMatches'
-import { disposeSourceMatchMirror, revealSourceMatch } from './revealSourceMatch'
+import {
+  disposeSourceMatchMirror,
+  revealSourceMatch,
+  sourceHeadingFromScroll,
+} from './revealSourceMatch'
 import { ChevronUp, ChevronDown, X } from 'lucide-react'
 import type { EditorComposition } from '../milkdown/compositionSaveBoundary'
 import { isNonCompositionInput } from '../inputBoundary'
@@ -24,7 +30,10 @@ export function SourceEditor({
   onChange,
   onComposition,
   onRegisterFlush,
-}: {
+  frontMatterLength = 0,
+  ...outline
+}: OutlineOptions & {
+  frontMatterLength?: number
   active: boolean
   text: string
   label: string
@@ -54,6 +63,56 @@ export function SourceEditor({
   const [searchText, setSearchText] = useState(text)
   const [selection, setSelection] = useState({ from: 0, to: 0 })
   const queryComposing = useRef(false)
+  const index = useRef<ReturnType<typeof sourceHeadings> | undefined>(undefined)
+  const [caret, setCaret] = useState(0)
+  const jumpScroll = useRef<number | null>(null)
+  const showOutline = active && !!outline.outlineMount
+  const outlineIndex = useMemo(() => {
+    if (!showOutline) return
+    // Native offsets use LF even when the original file and front matter
+    // contain CRLF. Our own textarea publications are already normalized.
+    const normalize = lastPublished.current !== text && text.includes('\r')
+    return sourceHeadings(
+      normalize ? text.replace(/\r\n?/g, '\n') : text,
+      normalize
+        ? text.slice(0, frontMatterLength).replace(/\r\n?/g, '\n').length
+        : frontMatterLength,
+      input.current?.selectionStart ?? 0,
+      index.current,
+    )
+  }, [showOutline, frontMatterLength, text])
+  useLayoutEffect(() => {
+    index.current = outlineIndex
+    if (outlineIndex) setCaret(input.current?.selectionStart ?? 0)
+  }, [outlineIndex])
+  useEffect(() => {
+    const field = input.current
+    if (!showOutline || !field) return
+    const scroll = () => {
+      if (jumpScroll.current === field.scrollTop || composing.current || pending.current) return
+      jumpScroll.current = null
+      const current = index.current
+      if (!current || current.text !== field.value) return
+      const pos = sourceHeadingFromScroll(field, current.headings)
+      if (pos !== undefined) setCaret(pos)
+    }
+    field.addEventListener('scroll', scroll, { passive: true })
+    return () => {
+      field.removeEventListener('scroll', scroll)
+      jumpScroll.current = null
+      disposeSourceMatchMirror(field)
+    }
+  }, [showOutline])
+  let chapter = outlineIndex?.headings[0]?.pos ?? null
+  if (outlineIndex) {
+    for (const heading of outlineIndex.headings) {
+      if (heading.pos > caret) break
+      chapter = heading.pos
+    }
+  }
+  const trackCaret = () => {
+    if (showOutline && !composing.current) setCaret(input.current?.selectionStart ?? 0)
+  }
   const matches = useMemo(() => {
     if (!query) return []
     return Array.from(searchText.matchAll(literalPattern(query, matchCase)), (m) => ({
@@ -203,6 +262,25 @@ export function SourceEditor({
   }
   return (
     <div className="source-editor" hidden={!active}>
+      <OutlinePortal
+        {...outline}
+        copy={copy}
+        headings={outlineIndex?.headings ?? []}
+        activePosition={chapter}
+        navigate={({ pos }) => {
+          const field = input.current
+          if (!field || composing.current || pending.current || field.value !== outlineIndex?.text)
+            return false
+          const end = field.value.indexOf('\n', pos)
+          field.focus({ preventScroll: true })
+          field.setSelectionRange(pos, end < 0 ? field.value.length : end)
+          setCaret(pos)
+          revealSourceMatch(field, pos, pos + 1)
+          jumpScroll.current = field.scrollTop
+          if (query === null) disposeSourceMatchMirror(field)
+          return true
+        }}
+      />
       {help ? <p className="source-editor__help">{help}</p> : null}
       {checkpoint !== undefined ? (
         <button
@@ -302,6 +380,9 @@ export function SourceEditor({
       ) : null}
       <div
         ref={inputHost}
+        onKeyUp={trackCaret}
+        onPointerUp={trackCaret}
+        onSelect={trackCaret}
         style={{ display: 'contents' }}
         onInput={(event) => {
           if (query !== null) setSearchText(input.current?.value ?? '')

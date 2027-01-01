@@ -305,6 +305,10 @@ async function run() {
     await settle(page)
     if (!(await page.locator('.editor-outline').count()))
       await page.getByRole('button', { name: '打开大纲', exact: true }).click()
+    if (options.width >= 1150) {
+      await page.locator('.editor-outline__pin').click()
+      await page.locator('.outline-inline-layer .editor-outline').waitFor()
+    }
     await depthControl(page, name)
     assert.equal(await page.locator('.editor-outline__item').count(), 101)
     await recordScrollEvents(page)
@@ -381,6 +385,8 @@ async function run() {
   checkpoint = 'application-interactions'
   const page = await open()
   await showOutline(page)
+  await page.locator('.editor-outline__pin').click()
+  await page.locator('.outline-inline-layer .editor-outline').waitFor()
   // Real keyboard traversal reaches every item without scrolling the article.
   await page.locator('.editor-outline__item').first().focus()
   const count = await page.locator('.editor-outline__body').evaluate((body) => {
@@ -480,6 +486,10 @@ async function run() {
     await page.setViewportSize({ width: layout === 'inline' ? 1440 : 800, height: 600 })
     await settle(page)
     await showOutline(page)
+    if (layout === 'drawer') {
+      await page.locator('.editor-outline__pin').click()
+      await page.locator('.editor-outline--drawer').waitFor()
+    }
     for (let level = 1; level <= 6; level++) {
       const row = page.locator(`.editor-outline__item--level-${level}`).first()
       const id = await row.getAttribute('data-heading-id')
@@ -531,6 +541,8 @@ async function run() {
   // Resize while open; switch to a second real tab and back.
   await page.setViewportSize({ width: 1440, height: 900 })
   await showOutline(page)
+  await page.locator('.editor-outline__pin').click()
+  await page.locator('.outline-inline-layer .editor-outline').waitFor()
   await page.locator('.editor-outline__body').evaluate((el) => {
     el.scrollTop = el.scrollHeight
   })
@@ -626,6 +638,7 @@ async function run() {
     window.__miloOutlineTest.writes.some((w) => w.markdown.includes('lazy-undo-check')),
   )
   await showOutline(lazy)
+  await lazy.locator('.editor-outline__pin').click()
   await lazy.evaluate(() => {
     window.__miloOutlineTest.editedDoc = document.querySelector('.ProseMirror').pmViewDesc.node
   })
@@ -746,6 +759,7 @@ async function run() {
     await persistent.close()
   }
   const english = await open({ locale: 'en', uiZoom: 140 })
+  await english.locator('.outline-toggle').click()
   const englishDepth = english.getByRole('combobox', { name: 'Heading levels' })
   assert.equal(await englishDepth.innerText(), 'Show to H3')
   await englishDepth.click()

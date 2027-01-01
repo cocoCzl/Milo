@@ -34,7 +34,7 @@ export function disposeSourceMatchMirror(field: HTMLTextAreaElement) {
   mirrors.get(field)?.host.remove()
   mirrors.delete(field)
 }
-export function revealSourceMatch(field: HTMLTextAreaElement, from: number, to: number) {
+function sourceMirror(field: HTMLTextAreaElement) {
   if (!field.isConnected) return
   const value = field.value
   const style = getComputedStyle(field)
@@ -72,6 +72,48 @@ export function revealSourceMatch(field: HTMLTextAreaElement, from: number, to: 
     mirror.host.style.width = `${field.clientWidth}px`
     mirror.style = signature
   }
+  return mirror
+}
+
+// Use the same wrapped line geometry for the current section and Find. Only
+// user scrolling with a visible source outline needs this binary search.
+export function sourceHeadingFromScroll(
+  field: HTMLTextAreaElement,
+  headings: readonly { pos: number }[],
+) {
+  if (!headings.length) return
+  if (field.scrollTop <= 0) return headings[0].pos
+  if (field.scrollTop + field.clientHeight >= field.scrollHeight - 1) return headings.at(-1)?.pos
+  if (field.textLength > SOURCE_MIRROR_CACHE_LIMIT) return
+  const mirror = sourceMirror(field)
+  if (!mirror) return
+  const range = document.createRange()
+  const box = mirror.host.getBoundingClientRect()
+  const scale = box.width / field.clientWidth || 1
+  const line = box.top + (field.scrollTop + 24) * scale
+  let low = 0,
+    high = headings.length
+  try {
+    while (low < high) {
+      const mid = (low + high) >>> 1
+      const start = headings[mid].pos
+      range.setStart(mirror.text, start)
+      range.setEnd(mirror.text, start + 1)
+      const rect = range.getClientRects()[0]
+      if (!rect) return
+      if (rect.top <= line) low = mid + 1
+      else high = mid
+    }
+    return headings[Math.max(0, low - 1)].pos
+  } finally {
+    range.detach()
+  }
+}
+
+export function revealSourceMatch(field: HTMLTextAreaElement, from: number, to: number) {
+  const mirror = sourceMirror(field)
+  if (!mirror) return
+  const value = field.value
   const range = document.createRange()
   const start = Math.max(0, Math.min(from, value.length))
   range.setStart(mirror.text, start)

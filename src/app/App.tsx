@@ -27,6 +27,7 @@ import {
   ListTree,
   PanelLeft,
   Scan,
+  Minimize2,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
@@ -55,7 +56,7 @@ import { IconButton } from '../components/IconButton'
 import { ModeSwitch } from '../components/ModeSwitch'
 import { OutlineToggle } from '../components/OutlineToggle'
 import { OutlineResizeHandle } from '../components/OutlineResizeHandle'
-import { OUTLINE_DEFAULT_WIDTH, OUTLINE_MAX_WIDTH } from '../settings/applicationSettings'
+import { useWorkspaceOutline } from './useWorkspaceOutline'
 import { PreferencesDialog } from '../components/PreferencesDialog'
 import { Tooltip } from '../components/Tooltip'
 import {
@@ -251,11 +252,7 @@ export function App() {
   const [documentViewStates, setDocumentViewStates] = useState<
     Partial<Record<DocumentTab['id'], DocumentViewState>>
   >({})
-  const [outlineOpen, setOutlineOpen] = useState<Partial<Record<number, boolean>>>({})
-  const [outlineLayout, setOutlineLayout] = useState<'inline' | 'drawer'>('drawer')
-  const [outlineMaxWidth, setOutlineMaxWidth] = useState(OUTLINE_MAX_WIDTH)
   const [outlineWidthPreview, setOutlineWidthPreview] = useState<number | null>(null)
-  const outlineWidth = Math.min(settings.outlineWidth, outlineMaxWidth)
   const [sidebarResponsiveHidden, setSidebarResponsiveHidden] = useState(
     () =>
       typeof window.matchMedia === 'function' &&
@@ -268,8 +265,6 @@ export function App() {
   const documentStageRef = useRef<HTMLElement>(null)
   const previousActiveTabIdRef = useRef<DocumentTab['id'] | null>(null)
   const documentViewStatesRef = useRef<Partial<Record<DocumentTab['id'], DocumentViewState>>>({})
-  const outlineToggleRef = useRef<HTMLButtonElement>(null)
-  const focusOutlineTriggerRef = useRef<HTMLButtonElement>(null)
   const [outlineDrawerMount, setOutlineDrawerMount] = useState<HTMLElement | null>(null)
   const [outlineInlineMount, setOutlineInlineMount] = useState<HTMLElement | null>(null)
   const [preferencesDialogMount, setPreferencesDialogMount] = useState<HTMLElement | null>(null)
@@ -422,10 +417,26 @@ export function App() {
     if (isTauri())
       void invoke('update_native_menu', { locale, canFormat, canFind }).catch(console.error)
   }, [locale, canFormat, canFind])
-  const activeOutlineOpen =
-    !home &&
-    activeTabId !== null &&
-    (outlineOpen[activeTabId] ?? (outlineLayout === 'inline' && !focusMode))
+  const {
+    trigger: outlineToggleRef,
+    inline: outlineInline,
+    open: activeOutlineOpen,
+    toggle: toggleOutline,
+    close: closePanelOutline,
+    dismiss: dismissPeek,
+    controls: outlinePin,
+    width: outlineWidth,
+    maxWidth: outlineMaxWidth,
+    setResized: markOutlineResized,
+  } = useWorkspaceOutline(
+    documentStageRef,
+    home || activeDocumentIsProtected ? null : activeTabId,
+    focusMode,
+    settings.interfaceZoom,
+    settings.outlineWidth,
+    revealActiveTab,
+  )
+  const outlineLayout = outlineInline ? 'inline' : 'drawer'
 
   const tabIdsSignature = session.tabs.map((tab) => tab.id).join(',')
   useEffect(() => {
@@ -433,33 +444,46 @@ export function App() {
     documentViewStatesRef.current = pruneTabState(documentViewStatesRef.current, openTabIds)
     setPresentationModes((current) => pruneTabState(current, openTabIds))
     setDocumentViewStates((current) => pruneTabState(current, openTabIds))
-    setOutlineOpen((current) => pruneTabState(current, openTabIds))
   }, [tabIdsSignature])
 
-  const closePanelOutline = useCallback(
-    (id: number) => {
-      setOutlineOpen((current) => ({ ...current, [id]: false }))
-      queueMicrotask(() => (focusMode ? focusOutlineTriggerRef : outlineToggleRef).current?.focus())
-    },
-    [focusMode],
-  )
-
-  const closeActiveOutline = useCallback(() => {
-    if (activeTabId === null) return
-    setOutlineOpen((current) =>
-      current[activeTabId] ? { ...current, [activeTabId]: false } : current,
-    )
-  }, [activeTabId])
-
+  const focusPosition = useRef<{ id: number; top: number; sourceTop?: number } | null>(null)
+  const focusChanged = useRef(false)
   const toggleFocusMode = useCallback(() => {
-    closeActiveOutline()
-    setFocusMode((active) => !active)
-  }, [closeActiveOutline])
+    if (activeTabId === null || activeTab?.isComposing) return
+    if (!focusMode) {
+      const stage = documentStageRef.current
+      focusPosition.current = {
+        id: activeTabId,
+        top: stage?.scrollTop ?? 0,
+        sourceTop: stage?.querySelector<HTMLTextAreaElement>(
+          '.document-panel:not([hidden]) .source-editor:not([hidden]) textarea',
+        )?.scrollTop,
+      }
+    }
+    focusChanged.current = true
+    setHomeRequested(false)
+    setFocusMode(!focusMode)
+  }, [activeTabId, activeTab?.isComposing, focusMode])
 
-  const exitFocusMode = useCallback(() => {
-    closeActiveOutline()
-    setFocusMode(false)
-  }, [closeActiveOutline])
+  useLayoutEffect(() => {
+    if (!focusChanged.current) return
+    focusChanged.current = false
+    const stage = documentStageRef.current
+    const target = stage
+      ?.querySelector('.document-panel:not([hidden])')
+      ?.querySelector<HTMLElement>(
+        '.source-editor:not([hidden]) textarea, .document-view-host:not([hidden]) .ProseMirror',
+      )
+    if (target) focusEditorElement(target)
+    else stage?.focus({ preventScroll: true })
+    const saved = focusPosition.current
+    if (stage && saved && saved.id === activeTabId) {
+      stage.scrollTop = saved.top
+      if (target instanceof HTMLTextAreaElement && saved.sourceTop !== undefined)
+        target.scrollTop = saved.sourceTop
+    }
+    if (!focusMode) focusPosition.current = null
+  }, [activeTabId, focusMode])
 
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return undefined
@@ -498,33 +522,6 @@ export function App() {
     },
     [saveDocumentScroll, session],
   )
-
-  useEffect(() => {
-    const documentStage = documentStageRef.current
-    if (!documentStage) return
-    const update = () => {
-      revealActiveTab()
-      // Reserve a readable article and its existing block-control rail. Larger
-      // interface text needs more space before navigation becomes an inline rail.
-      const available =
-        documentStage.clientWidth - Math.max(760, (640 * settings.interfaceZoom) / 100) - 102
-      setOutlineMaxWidth(
-        Math.min(OUTLINE_MAX_WIDTH, Math.max(OUTLINE_DEFAULT_WIDTH, Math.floor(available))),
-      )
-      setOutlineLayout((current) => {
-        // This is the actual column left after the resizable sidebar, rather
-        // than the browser viewport.  It needs room for the editor rail, a
-        // readable article and the inline navigation column.
-        const next = available >= OUTLINE_DEFAULT_WIDTH ? 'inline' : 'drawer'
-        return current === next ? current : next
-      })
-    }
-    update()
-    if (!window.ResizeObserver) return undefined
-    const observer = new ResizeObserver(update)
-    observer.observe(documentStage)
-    return () => observer.disconnect()
-  }, [settings.interfaceZoom])
 
   useEffect(() => {
     const stage = documentStageRef.current
@@ -590,7 +587,7 @@ export function App() {
     '--ui-font-sm': `${Number((11 * (settings.interfaceZoom / 100)).toFixed(2))}px`,
     '--ui-font-xs': `${Number((10 * (settings.interfaceZoom / 100)).toFixed(2))}px`,
     '--sidebar-width': `${settings.sidebarWidth}px`,
-    '--outline-width': `${outlineLayout === 'inline' ? (outlineWidthPreview ?? outlineWidth) : settings.outlineWidth}px`,
+    '--outline-width': `${Math.min(outlineWidthPreview ?? outlineWidth, outlineMaxWidth)}px`,
   } as CSSProperties
 
   useEffect(() => {
@@ -941,7 +938,7 @@ export function App() {
         openFolder()
         break
       case 'toggle-sidebar':
-        toggleSidebar()
+        if (!focusMode) toggleSidebar()
         break
       case 'toggle-focus-mode':
         toggleFocusMode()
@@ -1013,14 +1010,26 @@ export function App() {
         preferencesOpen
       )
         return
-      if (event.key === 'Escape' && focusMode) {
-        event.preventDefault()
-        if (activeOutlineOpen) {
-          closeActiveOutline()
-          queueMicrotask(() => focusOutlineTriggerRef.current?.focus())
+      if (event.key === 'Escape') {
+        if (
+          document.querySelector(
+            '[role="menu"], [role="listbox"], .document-find, .source-find, .editor-link-popover, .code-block-card__language-menu:not([hidden])',
+          )
+        )
           return
+        // Reserve Escape before ProseMirror's selectParentNode can replace the
+        // text selection. Dialogs, composition and find retain first refusal.
+        if (!activeOutlineOpen && !focusMode) return
+        if (activeOutlineOpen && !outlineInline) {
+          event.preventDefault()
+          event.stopPropagation()
+          closePanelOutline()
+        } else if (focusMode) {
+          event.preventDefault()
+          event.stopPropagation()
+          toggleFocusMode()
         }
-        exitFocusMode()
+        return
       }
       if (
         (event.metaKey || event.ctrlKey) &&
@@ -1032,36 +1041,18 @@ export function App() {
         toggleFocusMode()
       }
     }
-    window.addEventListener('keydown', handleFocusShortcut)
-    return () => window.removeEventListener('keydown', handleFocusShortcut)
+    window.addEventListener('keydown', handleFocusShortcut, true)
+    return () => window.removeEventListener('keydown', handleFocusShortcut, true)
   }, [
     activeOutlineOpen,
     activeTab?.isComposing,
     session.closePending,
-    closeActiveOutline,
-    exitFocusMode,
+    closePanelOutline,
+    outlineInline,
     focusMode,
     preferencesOpen,
     toggleFocusMode,
   ])
-
-  useEffect(() => {
-    const closeOutlineOnEscape = (event: KeyboardEvent) => {
-      if (
-        activeTabId === null ||
-        event.key !== 'Escape' ||
-        focusMode ||
-        preferencesOpen ||
-        outlineLayout !== 'drawer' ||
-        !outlineOpen[activeTabId]
-      )
-        return
-      setOutlineOpen((current) => ({ ...current, [activeTabId]: false }))
-      queueMicrotask(() => outlineToggleRef.current?.focus())
-    }
-    window.addEventListener('keydown', closeOutlineOnEscape)
-    return () => window.removeEventListener('keydown', closeOutlineOnEscape)
-  }, [activeTabId, focusMode, outlineLayout, outlineOpen, preferencesOpen])
 
   const sidebarDocked = sidebarVisible && !sidebarResponsiveHidden
   const themes = <ThemeSwitch copy={copy} theme={colorScheme} onChange={setAppearance} />
@@ -1125,7 +1116,18 @@ export function App() {
 
   return (
     <main
-      className={`app-shell${sidebarDocked && !focusMode ? ' app-shell--with-sidebar' : ''}${focusMode ? ' app-shell--focus-mode' : ''}${outlineLayout === 'inline' && activeOutlineOpen ? ' app-shell--inline-outline' : ''}${preferencesOpen ? ' app-shell--dialog-open' : ''}`}
+      className={`app-shell${sidebarDocked && !focusMode ? ' app-shell--with-sidebar' : ''}${focusMode ? ' app-shell--focus-mode' : ''}${outlineInline ? ' app-shell--inline-outline' : ''}${preferencesOpen ? ' app-shell--dialog-open' : ''}`}
+      onPointerDownCapture={(event) => {
+        if (
+          activeOutlineOpen &&
+          !outlineInline &&
+          event.target instanceof Element &&
+          !event.target.closest(
+            '.outline-drawer-layer, .outline-toggle, .focus-mode-outline-trigger',
+          )
+        )
+          dismissPeek()
+      }}
       aria-label={copy.appLabel}
       data-appearance={settings.appearance}
       data-theme={colorScheme}
@@ -1351,17 +1353,10 @@ export function App() {
               <OutlineToggle
                 buttonRef={outlineToggleRef}
                 expanded={activeOutlineOpen}
+                inline={outlineInline}
                 label={copy.editor.outline}
                 tooltipLabel={activeOutlineOpen ? copy.editor.closeOutline : copy.openOutline}
-                onClick={() =>
-                  setOutlineOpen((current) => ({
-                    ...current,
-                    [activeTabId]: !(
-                      current[activeTabId] ??
-                      (!focusMode && outlineLayout === 'inline')
-                    ),
-                  }))
-                }
+                onClick={(event) => toggleOutline(event.detail === 0)}
               />
             ) : null}
             {hasActiveDocument ? (
@@ -1371,6 +1366,7 @@ export function App() {
                 label={focusMode ? copy.exitFocusMode : copy.enterFocusMode}
                 title={`${focusMode ? copy.exitFocusMode : copy.enterFocusMode} (${shortcut('F', { shift: true }).label})`}
                 aria-keyshortcuts={shortcut('F', { shift: true }).aria}
+                onMouseDown={(event) => event.preventDefault()}
                 onClick={toggleFocusMode}
               >
                 <Scan aria-hidden="true" size={16} strokeWidth={1.65} />
@@ -1490,11 +1486,7 @@ export function App() {
                       {
                         label: activeOutlineOpen ? copy.editor.closeOutline : copy.openOutline,
                         icon: <ListTree aria-hidden="true" size={15} />,
-                        onSelect: () =>
-                          setOutlineOpen((current) => ({
-                            ...current,
-                            [activeTabId]: !activeOutlineOpen,
-                          })),
+                        onSelect: () => toggleOutline(true),
                       },
                     ]
                   : []),
@@ -1570,28 +1562,26 @@ export function App() {
           aria-label={copy.currentDocument}
         >
           {focusMode ? (
-            <button className="focus-mode-exit" type="button" onClick={exitFocusMode}>
+            <button
+              className="focus-mode-exit"
+              type="button"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={toggleFocusMode}
+            >
+              <Minimize2 aria-hidden="true" size={15} />
               {copy.exitFocusMode} · Esc
             </button>
           ) : null}
           {focusMode && activeTabId !== null && !activeDocumentIsProtected ? (
             <Tooltip content={copy.openOutline} disabled={activeOutlineOpen}>
               <button
-                ref={focusOutlineTriggerRef}
-                aria-controls="outline-drawer"
+                ref={outlineToggleRef}
+                aria-controls={activeOutlineOpen ? 'outline-drawer' : undefined}
                 aria-expanded={activeOutlineOpen}
                 aria-label={copy.openOutline}
                 className="focus-mode-outline-trigger"
                 type="button"
-                onClick={() =>
-                  setOutlineOpen((current) => ({
-                    ...current,
-                    [activeTabId]: !(
-                      current[activeTabId] ??
-                      (!focusMode && outlineLayout === 'inline')
-                    ),
-                  }))
-                }
+                onClick={(event) => toggleOutline(event.detail === 0)}
               >
                 <ListTree aria-hidden="true" size={16} strokeWidth={1.8} />
               </button>
@@ -1626,7 +1616,8 @@ export function App() {
                 title={displayDocumentTitle(tab, copy)}
                 active={tab.id === session.activeTabId}
                 suspended={home && tab.id === activeTabId}
-                outlineLayout={focusMode || !activeOutlineOpen ? 'drawer' : outlineLayout}
+                outlineLayout={tab.id === activeTabId ? outlineLayout : 'drawer'}
+                outlinePin={tab.id === activeTabId && activeOutlineOpen ? outlinePin : undefined}
                 outlineOpen={tab.id === activeTabId && activeOutlineOpen}
                 presentationMode={
                   tab.document.sourceMode ? 'source' : (presentationModes[tab.id] ?? 'edit')
@@ -1639,19 +1630,21 @@ export function App() {
             ))}
           </section>
           <div className="document-feedback-layer" ref={setFeedbackMount} />
-          {/* Share the stage's grid tracks, but not its scrolling coordinate
-              space. The available grid row bounds the outline at every size. */}
           <div
+            id="outline-inline"
             ref={setOutlineInlineMount}
             className="outline-inline-layer"
-            hidden={focusMode || outlineLayout !== 'inline' || !activeTab || !activeOutlineOpen}
+            hidden={!outlineInline}
           >
             <OutlineResizeHandle
               label={copy.outlineWidth}
-              width={outlineWidthPreview ?? outlineWidth}
+              width={Math.min(outlineWidthPreview ?? outlineWidth, outlineMaxWidth)}
               maxWidth={outlineMaxWidth}
               onPreview={setOutlineWidthPreview}
-              onCommit={(outlineWidth) => updateWorkspaceSettings({ outlineWidth })}
+              onCommit={(outlineWidth) => {
+                markOutlineResized(true)
+                updateWorkspaceSettings({ outlineWidth })
+              }}
             />
           </div>
           {/* Keep the drawer portal in the non-scrolling document-area layer.

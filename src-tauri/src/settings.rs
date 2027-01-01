@@ -129,7 +129,7 @@ impl ApplicationSettings {
         self.document_zoom = self.document_zoom.clamp(80, 160);
         self.interface_zoom = self.interface_zoom.clamp(90, 140);
         self.sidebar_width = self.sidebar_width.clamp(208, 320);
-        self.outline_width = self.outline_width.clamp(240, 480);
+        self.outline_width = self.outline_width.clamp(146, 480);
         self.recent_files.truncate(12);
         self.recent_folders.truncate(8);
         self.startup_session
@@ -368,7 +368,7 @@ mod tests {
             );
         }
 
-        for (stored, expected) in [(120, 240), (360, 360), (900, 480)] {
+        for (stored, expected) in [(120, 146), (198, 198), (240, 240), (360, 360), (900, 480)] {
             fs::write(
                 &settings_path,
                 format!(r#"{{"settingsVersion":5,"sidebarWidth":280,"outlineWidth":{stored}}}"#),

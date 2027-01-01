@@ -1,4 +1,4 @@
-import { ChevronRight, ListTree, X } from 'lucide-react'
+import { ChevronRight, Pin, X } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { Select } from '../../components/Select'
 
@@ -11,7 +11,12 @@ export type EditorHeading = {
 }
 
 export type OutlinePreferences = { depth: number; collapsed: ReadonlySet<string> }
+export type OutlinePin = { pinned: boolean; toggle: () => void }
 type EditorOutlineProps = {
+  pin?: OutlinePin
+  pinLabel?: string
+  pinTitle?: string
+  waitingLabel?: string
   preferences?: OutlinePreferences
   onPreferencesChange?: (preferences: OutlinePreferences) => void
   depthLabel?: string
@@ -30,6 +35,10 @@ type EditorOutlineProps = {
 }
 
 export function EditorOutline({
+  pin,
+  pinLabel,
+  pinTitle,
+  waitingLabel,
   preferences = { depth: 3, collapsed: new Set() },
   onPreferencesChange,
   depthLabel = 'Heading levels',
@@ -92,23 +101,38 @@ export function EditorOutline({
     <nav
       className={`editor-outline${drawer ? ' editor-outline--drawer' : ''}`}
       aria-label={label}
+      onKeyDown={(event) => {
+        // Cancel WebKit's insertParagraph default before a jump can move focus.
+        const button = event.target
+        if (
+          event.key === 'Enter' &&
+          !event.defaultPrevented &&
+          !event.nativeEvent.isComposing &&
+          event.keyCode !== 229 &&
+          button instanceof HTMLButtonElement &&
+          !button.hasAttribute('role')
+        ) {
+          event.preventDefault()
+          if (!event.repeat) button.click()
+        }
+      }}
       id={drawer ? 'outline-drawer' : undefined}
     >
       <div className="editor-outline__header">
-        <ListTree aria-hidden="true" />
         <span>{label}</span>
-        {onPreferencesChange ? (
-          <Select
-            aria-label={depthLabel}
-            options={[1, 2, 3, 4, 5, 6].map((depth) => ({
-              label: depthOptionLabel(depth),
-              value: String(depth),
-            }))}
-            portalContainer={portalContainer}
-            value={String(preferences.depth)}
-            variant="outline"
-            onValueChange={(value) => onPreferencesChange({ ...preferences, depth: Number(value) })}
-          />
+        {pin ? (
+          <button
+            type="button"
+            className="editor-outline__pin"
+            tabIndex={0}
+            title={pinTitle}
+            aria-label={pinTitle}
+            aria-pressed={pin.pinned}
+            onClick={pin.toggle}
+          >
+            <Pin aria-hidden="true" size={15} />
+            {pin.pinned ? null : pinLabel}
+          </button>
         ) : null}
         {onClose ? (
           <button
@@ -121,7 +145,25 @@ export function EditorOutline({
             <X aria-hidden="true" size={16} />
           </button>
         ) : null}
+        {onPreferencesChange ? (
+          <div className="editor-outline__depth">
+            <Select
+              aria-label={depthLabel}
+              options={[1, 2, 3, 4, 5, 6].map((depth) => ({
+                label: depthOptionLabel(depth),
+                value: String(depth),
+              }))}
+              portalContainer={portalContainer}
+              value={String(preferences.depth)}
+              variant="outline"
+              onValueChange={(value) =>
+                onPreferencesChange({ ...preferences, depth: Number(value) })
+              }
+            />
+          </div>
+        ) : null}
       </div>
+      {drawer && pin?.pinned ? <p>{waitingLabel}</p> : null}
       <div ref={scrollBodyRef} className="editor-outline__body">
         {headings.length > 0 ? (
           <ol>

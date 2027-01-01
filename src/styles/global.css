@@ -139,7 +139,7 @@ button:focus-visible,
   --document-context-height: 48px;
   --top-region-height: var(--application-bar-height);
   --editor-rail-width: 36px;
-  --outline-width: 288px;
+  --outline-width: 198px;
   --editor-column-gap: 12px;
   --workspace-width: 1600px;
   display: grid;
@@ -1191,20 +1191,12 @@ body:has(.preferences-dialog__portal) .milo-tooltip {
   background: var(--surface-editor);
 }
 
-.app-shell--inline-outline .document-stage,
-.outline-inline-layer {
-  grid-template-columns:
-    minmax(0, 1fr) minmax(
-      0,
-      calc(
-        var(--reading-width) + var(--editor-rail-width) + var(--editor-column-gap) +
-          var(--space-6) + var(--outline-width)
-      )
-    )
-    minmax(0, 1fr);
+.app-shell--inline-outline .document-area {
+  grid-template-columns: minmax(0, 1fr) var(--outline-width);
 }
 
 .app-shell--focus-mode .document-stage {
+  padding-inline: 48px;
   grid-template-columns: minmax(0, 1fr) minmax(0, var(--reading-width)) minmax(0, 1fr);
 }
 
@@ -1830,30 +1822,17 @@ body:has(.preferences-dialog__portal) .milo-tooltip {
   min-width: 0;
 }
 
-.document-editor-workspace--inline {
-  grid-template-columns: minmax(0, 1fr) var(--outline-width);
-  align-items: start;
-  column-gap: var(--space-6);
-}
-
-/* The inline outline shares the stage's horizontal tracks in a separate,
-   non-scrolling grid item. Its row is the space below Document Context, so
-   neither article padding nor scroll position can push it below the window. */
-.app-shell--inline-outline:not(.app-shell--focus-mode)
-  .document-area:not(.document-area--empty)
-  > .document-stage {
-  grid-area: 1 / 1;
-}
-
+/* The article and outline own independent scroll roots in adjacent tracks. */
 .outline-inline-layer {
   position: relative;
   z-index: 1;
   display: grid;
-  grid-area: 1 / 1;
+  grid-area: 1 / 2;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
-  padding: var(--space-4) clamp(20px, 1.5vw, 24px);
+  padding: 16px 0 0;
   pointer-events: none;
 }
 
@@ -1875,7 +1854,12 @@ body:has(.preferences-dialog__portal) .milo-tooltip {
   pointer-events: none;
 }
 
-.outline-drawer-layer .outline-backdrop,
+.outline-drawer-layer .outline-backdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+}
+
 .outline-drawer-layer .editor-outline--drawer {
   position: absolute;
   pointer-events: auto;
@@ -2362,7 +2346,7 @@ body:has(.preferences-dialog__portal) .milo-tooltip {
 
 .outline-inline-layer .editor-outline {
   display: flex;
-  grid-column: 2;
+  grid-column: 1;
   grid-row: 1;
   justify-self: end;
   align-self: start;
@@ -2378,7 +2362,7 @@ body:has(.preferences-dialog__portal) .milo-tooltip {
 
 .outline-resize-frame {
   position: relative;
-  grid-column: 2;
+  grid-column: 1;
   grid-row: 1;
   justify-self: end;
   width: var(--outline-width);
@@ -2425,42 +2409,41 @@ body:has(.preferences-dialog__portal) .milo-tooltip {
      fixed-layer compositor.  Relative values inside the isolated layer are
      less error-prone than competing page-level stacking contexts. */
   z-index: 1;
-  top: 0;
-  right: 0;
-  bottom: 0;
+  top: 6px;
+  right: var(--drawer-inset, 14px);
   grid-column: auto;
-  width: min(var(--outline-width), calc(100vw - 24px));
-  max-height: none;
+  width: min(220px, calc(100% - 24px));
+  max-width: var(--drawer-limit, none);
+  max-height: calc(100% - 16px);
   overflow: hidden;
   color: var(--text-secondary);
   background-color: var(--surface-outline);
-  border-left: 1px solid var(--line);
-  box-shadow: var(--shadow-floating);
-}
-
-.outline-backdrop {
-  position: fixed;
-  z-index: 0;
-  inset: 0;
-  background: rgb(0 0 0 / 1.5%);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow-sm);
 }
 
 .editor-outline__header {
   flex: 0 0 auto;
   display: flex;
-  gap: 7px;
+  gap: 1px;
   align-items: center;
   flex-wrap: wrap;
   min-height: 3.25em;
-  padding: 4px var(--space-3);
+  padding: 7px 6px 2px;
   color: var(--ink);
-  border-bottom: 1px solid var(--context-line);
   font-size: var(--ui-font-md);
   font-weight: var(--font-weight-semibold);
   letter-spacing: 0.015em;
 }
 
+.editor-outline__depth {
+  width: 100%;
+}
+
 .editor-outline__header > span {
+  flex: 1;
+  margin-left: 4px;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
@@ -2510,9 +2493,13 @@ body:has(.preferences-dialog__portal) .milo-tooltip {
   padding: 4px 7px var(--space-4);
 }
 
+.editor-outline__pin,
 .editor-outline__close {
-  display: grid;
-  width: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 28px;
   height: 28px;
   flex: 0 0 auto;
   margin-left: 0;
@@ -2525,17 +2512,23 @@ body:has(.preferences-dialog__portal) .milo-tooltip {
   place-items: center;
 }
 
+.editor-outline__pin {
+  padding-inline: 6px;
+  font-size: var(--ui-font-md);
+}
+.editor-outline__pin[aria-pressed="true"] {
+  background: var(--hover-fill);
+  color: var(--ink);
+}
+.editor-outline__pin[aria-pressed="true"] svg {
+  fill: currentColor;
+}
+.editor-outline__pin:hover,
+.editor-outline__pin:focus-visible,
 .editor-outline__close:hover,
 .editor-outline__close:focus-visible {
   color: var(--text-primary);
   background: var(--bg-hover);
-}
-
-.editor-outline__header > svg {
-  flex: 0 0 auto;
-  width: 16px;
-  height: 16px;
-  stroke-width: 1.8;
 }
 
 .editor-outline ol {
@@ -2582,7 +2575,9 @@ body:has(.preferences-dialog__portal) .milo-tooltip {
   background: var(--hover-fill);
 }
 
+.editor-outline__item:focus,
 .editor-outline__item:focus-visible {
+  background: var(--hover-fill);
   outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
@@ -2595,8 +2590,8 @@ body:has(.preferences-dialog__portal) .milo-tooltip {
 
 .editor-outline__item--active::before {
   position: absolute;
-  top: 6px;
-  bottom: 6px;
+  top: calc(50% - 9px);
+  height: 18px;
   left: 0;
   width: 2px;
   background: var(--accent);
@@ -2605,30 +2600,8 @@ body:has(.preferences-dialog__portal) .milo-tooltip {
   pointer-events: none;
 }
 
-.editor-outline__item--level-1 {
-  color: var(--ink);
-  font-weight: var(--font-weight-semibold);
-}
-
-.editor-outline__item--level-2 {
-  color: var(--ink);
-  font-weight: 520;
-}
-
-.editor-outline__item--level-3 {
-  color: var(--muted-ink);
-}
-
-.editor-outline__item--level-4 {
-  color: var(--muted-ink);
-}
-
-.editor-outline__item--level-5 {
-  color: var(--muted-ink);
-}
-
-.editor-outline__item--level-6 {
-  color: var(--muted-ink);
+.editor-outline__item:not(.editor-outline__item--active) {
+  font-weight: 400;
 }
 
 .editor-outline__item--active.editor-outline__item--level-1,
@@ -3617,7 +3590,7 @@ body:has(.preferences-dialog__portal) .milo-tooltip {
 }
 
 .app-shell--focus-mode .milkdown-editor {
-  padding-left: 28px;
+  padding-left: 0;
 }
 
 .app-shell--focus-mode .editor-outline:not(.editor-outline--drawer) {
@@ -3625,11 +3598,8 @@ body:has(.preferences-dialog__portal) .milo-tooltip {
 }
 
 .app-shell--focus-mode .editor-outline--drawer {
-  top: 0;
-}
-
-.app-shell--focus-mode .outline-backdrop {
-  inset: 0;
+  top: calc(var(--focus-controls-height) + 24px);
+  max-height: calc(100% - var(--focus-controls-height) - 36px);
 }
 
 .app-shell--focus-mode .milkdown-editor__empty-state,
@@ -3667,28 +3637,14 @@ body:has(.preferences-dialog__portal) .milo-tooltip {
   }
 }
 
-/* Compact writing chrome. Native titlebar remains owned by Tauri/macOS. */
-.window-bar__actions .document-context {
-  min-height: 0;
-  width: auto;
-  max-width: 210px;
-  padding: 0 6px;
-  border: 0;
-  background: transparent;
-  font-size: var(--ui-font-xs);
-}
-.window-bar__actions .document-context__identity {
-  display: none;
-}
-.document-context--saved .document-context__status {
-  opacity: 0.65;
-}
-
 .focus-mode-exit {
   position: fixed;
   z-index: var(--overlay-sticky-chrome);
   top: 16px;
-  left: 16px;
+  right: 54px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   min-height: var(--focus-controls-height);
   padding: 7px 10px;
   line-height: 1.5;
@@ -4334,9 +4290,15 @@ body:has(.preferences-dialog__portal) .milo-tooltip {
 }
 .focus-mode-exit,
 .focus-mode-outline-trigger {
-  border-color: var(--border-strong);
+  border-color: transparent;
   border-radius: var(--control-radius);
-  background: var(--surface-raised);
+  background: transparent;
+  box-shadow: none;
+}
+.focus-mode-exit:hover,
+.focus-mode-outline-trigger:hover {
+  background: var(--hover-fill);
+  color: var(--ink);
 }
 @media (max-width: 900px) {
   .window-bar {

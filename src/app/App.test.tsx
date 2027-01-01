@@ -58,6 +58,7 @@ vi.mock('./EditorLoader', () => ({
     onMarkdownChange,
     onCompositionChange,
     outlineLayout,
+    outlinePin,
     outlineOpen,
     presentationMode = 'edit',
   }: {
@@ -69,6 +70,7 @@ vi.mock('./EditorLoader', () => ({
     onMarkdownChange?: (markdown: string) => void
     onCompositionChange?: (state: EditorComposition) => void
     outlineLayout?: 'inline' | 'drawer'
+    outlinePin?: { pinned: boolean; toggle: () => void }
     outlineOpen?: boolean
     presentationMode?: string
   }) => {
@@ -91,6 +93,9 @@ vi.mock('./EditorLoader', () => ({
               className={outlineLayout === 'drawer' ? 'editor-outline--drawer' : undefined}
               id={outlineLayout === 'inline' ? undefined : 'outline-drawer'}
             >
+              {outlinePin ? (
+                <button onClick={outlinePin.toggle}>{outlinePin.pinned ? 'Unpin' : 'Pin'}</button>
+              ) : null}
               {outlineLayout === 'drawer' ? (
                 <button type="button" aria-label="Close outline" onClick={onCloseOutline}>
                   Close
@@ -820,7 +825,14 @@ describe('App', () => {
       fireEvent.click(screen.getByRole('button', { name: 'New document' }))
       const stage = container.querySelector<HTMLElement>('.document-stage')!
       Object.defineProperty(stage, 'clientWidth', { configurable: true, value: 1200 })
-      notify?.()
+      act(() => notify?.())
+      expect(screen.queryByRole('navigation', { name: 'Outline' })).not.toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Open outline' }))
+      expect(screen.getByRole('navigation', { name: 'Outline' })).toHaveAttribute(
+        'id',
+        'outline-drawer',
+      )
+      fireEvent.click(screen.getByRole('button', { name: 'Pin' }))
       await waitFor(() =>
         expect(screen.getByRole('navigation', { name: 'Outline' })).not.toHaveAttribute('id'),
       )
@@ -873,7 +885,14 @@ describe('App', () => {
       fireEvent.click(screen.getByRole('button', { name: 'New document' }))
       const stage = container.querySelector<HTMLElement>('.document-stage')!
       Object.defineProperty(stage, 'clientWidth', { configurable: true, value: 1200 })
-      notify?.()
+      act(() => notify?.())
+      expect(screen.queryByRole('navigation', { name: 'Outline' })).not.toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Open outline' }))
+      expect(screen.getByRole('navigation', { name: 'Outline' })).toHaveAttribute(
+        'id',
+        'outline-drawer',
+      )
+      fireEvent.click(screen.getByRole('button', { name: 'Pin' }))
       await waitFor(() => {
         expect(screen.getByRole('main', { name: 'Milo Markdown editor' })).toHaveClass(
           'app-shell--inline-outline',
@@ -881,8 +900,8 @@ describe('App', () => {
         expect(container.querySelector('.outline-toggle')).toBeInTheDocument()
       })
 
-      Object.defineProperty(stage, 'clientWidth', { configurable: true, value: 1000 })
-      notify?.()
+      Object.defineProperty(stage, 'clientWidth', { configurable: true, value: 520 })
+      act(() => notify?.())
       await waitFor(() => {
         expect(screen.getByRole('button', { name: 'Open outline' })).toBeVisible()
         expect(screen.getByRole('main', { name: 'Milo Markdown editor' })).not.toHaveClass(

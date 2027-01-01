@@ -1,19 +1,21 @@
 import { ListTree } from 'lucide-react'
-import type { Ref } from 'react'
+import type { MouseEventHandler, Ref } from 'react'
 
 import { Tooltip } from './Tooltip'
 
 type OutlineToggleProps = {
   expanded: boolean
+  inline: boolean
   label: string
   tooltipLabel: string
-  onClick: () => void
+  onClick: MouseEventHandler<HTMLButtonElement>
   buttonRef?: Ref<HTMLButtonElement>
 }
 
 export function OutlineToggle({
   buttonRef,
   expanded,
+  inline,
   label,
   onClick,
   tooltipLabel,
@@ -22,7 +24,8 @@ export function OutlineToggle({
     <Tooltip content={tooltipLabel}>
       <button
         ref={buttonRef}
-        aria-controls="outline-drawer"
+        tabIndex={0}
+        aria-controls={expanded ? (inline ? 'outline-inline' : 'outline-drawer') : undefined}
         aria-expanded={expanded}
         aria-label={tooltipLabel}
         className="outline-toggle"

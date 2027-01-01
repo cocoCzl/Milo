@@ -24,6 +24,10 @@ export type EditorCopy = BlockMenuCopy &
     findPrevious: string
     findNext: string
     closeFind: string
+    pin: string
+    pinOutline: string
+    unpinOutline: string
+    waitingForWidth: string
     outlineDepth: string
     outlineDepthOption: (depth: number) => string
     collapseSection: string
@@ -69,6 +73,10 @@ export const defaultEditorCopy: EditorCopy = {
   findPrevious: 'Previous match',
   findNext: 'Next match',
   closeFind: 'Close find',
+  pin: 'Pin',
+  pinOutline: 'Pin outline',
+  unpinOutline: 'Unpin outline',
+  waitingForWidth: 'Pinned when space allows.',
   outlineDepth: 'Heading levels',
   outlineDepthOption: (depth) => (depth === 1 ? 'Only H1' : `Show to H${depth}`),
   collapseSection: 'Collapse section',

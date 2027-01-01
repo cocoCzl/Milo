@@ -34,7 +34,7 @@ export const SIDEBAR_DEFAULT_WIDTH = 224
 export const SIDEBAR_MIN_WIDTH = 208
 export const SIDEBAR_MAX_WIDTH = 320
 export const OUTLINE_DEFAULT_WIDTH = 288
-export const OUTLINE_MIN_WIDTH = 240
+export const OUTLINE_MIN_WIDTH = 146
 export const OUTLINE_MAX_WIDTH = 480
 
 export const defaultApplicationSettings: ApplicationSettings = {

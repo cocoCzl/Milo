@@ -49,11 +49,31 @@ async function open({
   if (instrument)
     await page.addInitScript(() => {
       const registrations = new Map()
+      // StrictMode may detach the textarea before passive effect cleanup.
+      // Remember its owner without keeping the removed field alive.
+      const sourceFields = new WeakSet()
       const add = EventTarget.prototype.addEventListener
       const remove = EventTarget.prototype.removeEventListener
+      function keyFor(target, type, options) {
+        if (target instanceof HTMLTextAreaElement && target.closest('.source-editor'))
+          sourceFields.add(target)
+        const owner =
+          target === document
+            ? 'document'
+            : target === window
+              ? 'window'
+              : target instanceof HTMLElement && target.classList.contains('document-stage')
+                ? 'stage'
+                : sourceFields.has(target)
+                  ? 'source'
+                  : null
+        return (
+          owner && `${owner}:${type}:${typeof options === 'boolean' ? options : !!options?.capture}`
+        )
+      }
       EventTarget.prototype.addEventListener = function (type, callback, options) {
-        if (this === document || this === window) {
-          const key = `${this === document ? 'document' : 'window'}:${type}:${typeof options === 'boolean' ? options : !!options?.capture}`
+        const key = keyFor(this, type, options)
+        if (key) {
           let group = registrations.get(key)
           if (!group) registrations.set(key, (group = new Set()))
           group.add(callback)
@@ -61,8 +81,7 @@ async function open({
         return add.call(this, type, callback, options)
       }
       EventTarget.prototype.removeEventListener = function (type, callback, options) {
-        const key = `${this === document ? 'document' : 'window'}:${type}:${typeof options === 'boolean' ? options : !!options?.capture}`
-        registrations.get(key)?.delete(callback)
+        registrations.get(keyFor(this, type, options))?.delete(callback)
         return remove.call(this, type, callback, options)
       }
       window.__miloListenerCounts = () =>

@@ -1,3 +1,4 @@
+import type { OutlinePin } from '../editor/milkdown/EditorOutline'
 import { ConflictDiff } from './ConflictDiff'
 import { createPortal } from 'react-dom'
 import { SaveErrorMessage } from './SaveErrorMessage'
@@ -38,11 +39,12 @@ type DocumentPanelProps = {
     | 'retryOpen'
     | 'captureDocument'
   >
-  onCloseOutline: (id: number) => void
+  onCloseOutline: () => void
   outlineDrawerMount: HTMLElement | null
   outlineInlineMount: HTMLElement | null
   contextualOverlayMount: HTMLElement | null
   outlineLayout: 'inline' | 'drawer'
+  outlinePin?: OutlinePin
   outlineOpen: boolean
   presentationMode: PresentationMode
   tab: DocumentTab
@@ -63,6 +65,7 @@ export const DocumentPanel = memo(function DocumentPanel({
   outlineInlineMount,
   contextualOverlayMount,
   outlineLayout,
+  outlinePin,
   outlineOpen,
   presentationMode,
   tab,
@@ -193,6 +196,18 @@ export const DocumentPanel = memo(function DocumentPanel({
               key={`${document.id}:${document.editorVersion}`}
               active={active && !suspended && Boolean(document.sourceMode)}
               text={`${document.frontMatter}${document.markdown}`}
+              frontMatterLength={document.frontMatter.length}
+              outlinePin={outlinePin}
+              outlineOpen={outlineOpen}
+              outlineLayout={outlineLayout}
+              outlineMount={
+                active && !suspended && document.sourceMode && outlineOpen
+                  ? outlineLayout === 'inline'
+                    ? outlineInlineMount
+                    : outlineDrawerMount
+                  : null
+              }
+              onCloseOutline={onCloseOutline}
               label={copy.sourceDocument(title)}
               findLabel={copy.editor.find}
               copy={copy.editor}
@@ -229,7 +244,7 @@ export const DocumentPanel = memo(function DocumentPanel({
                 editorId={String(tab.id)}
                 document={document}
                 documentPath={document.path}
-                onCloseOutline={() => onCloseOutline(tab.id)}
+                onCloseOutline={onCloseOutline}
                 onRegisterFlush={registerFlush}
                 onContentChange={() => actions.markContentChanged(origin)}
                 onMarkdownChange={onMarkdownChange}
@@ -239,6 +254,7 @@ export const DocumentPanel = memo(function DocumentPanel({
                 outlineInlineMount={outlineInlineMount}
                 contextualOverlayMount={contextualOverlayMount}
                 outlineLayout={outlineLayout}
+                outlinePin={outlinePin}
                 outlineOpen={active && outlineOpen}
                 placeholder={copy.editor.startWriting}
                 presentationMode={document.sourceMode ? 'read' : presentationMode}
@@ -315,6 +331,7 @@ type DocumentEditorWorkspaceProps = {
   outlineInlineMount: HTMLElement | null
   contextualOverlayMount: HTMLElement | null
   outlineLayout: 'inline' | 'drawer'
+  outlinePin?: OutlinePin
   outlineOpen: boolean
   placeholder: string
   presentationMode: PresentationMode
@@ -339,6 +356,7 @@ function DocumentEditorWorkspace({
   outlineInlineMount,
   contextualOverlayMount,
   outlineLayout,
+  outlinePin,
   outlineOpen,
   placeholder,
   presentationMode,
@@ -371,6 +389,7 @@ function DocumentEditorWorkspace({
         onPasteImage={onPasteImage}
         contextualOverlayMount={contextualOverlayMount}
         outlineLayout={outlineLayout}
+        outlinePin={outlinePin}
         outlineMount={outlineMount}
         outlineOpen={outlineOpen}
         placeholder={placeholder}

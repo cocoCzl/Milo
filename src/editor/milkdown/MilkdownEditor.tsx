@@ -67,7 +67,8 @@ import { BlockMenu } from './BlockMenu'
 import { isValidBlockTarget, type BlockMenuCommand, type BlockTarget } from './blockControls'
 import { EditorContextMenu } from './EditorContextMenu'
 import { EditorLinkPopover, type LinkPopoverMode } from './EditorLinkPopover'
-import { EditorOutline, type EditorHeading } from './EditorOutline'
+import type { EditorHeading } from './EditorOutline'
+import { OutlinePortal, type OutlineOptions } from './OutlinePortal'
 import { ContextualEditorStore, createContextualEditorPlugin } from './contextualEditorStore'
 import {
   createEditorCommands,
@@ -122,7 +123,7 @@ type EditorMenu = {
   left: number
 }
 
-type MilkdownEditorProps = {
+type MilkdownEditorProps = OutlineOptions & {
   active?: boolean
   ariaLabel?: string
   copy?: Partial<EditorCopy>
@@ -138,11 +139,7 @@ type MilkdownEditorProps = {
   onPasteImage?: (image: PastedImage) => Promise<string | null>
   placeholder?: string
   presentationMode?: PresentationMode
-  outlineLayout?: 'inline' | 'drawer'
-  outlineMount?: HTMLElement | null
-  outlineOpen?: boolean
   contextualOverlayMount?: HTMLElement | null
-  onCloseOutline?: () => void
 }
 
 const exitHeadingAsParagraph: Command = (state, dispatch) => {
@@ -230,6 +227,7 @@ export function MilkdownEditor({
   presentationMode = 'edit',
   outlineLayout = 'inline',
   outlineMount = null,
+  outlinePin,
   outlineOpen = false,
   contextualOverlayMount = null,
   onCloseOutline,
@@ -266,13 +264,6 @@ export function MilkdownEditor({
   })
   const [isReady, setIsReady] = useState(false)
   const openProfileRef = useRef<OpenProfile | undefined>(undefined)
-  const [outlinePreferences, setOutlinePreferences] = useState(() => {
-    const stored = Number(localStorage.getItem('milo-outline-depth') ?? 3)
-    return {
-      depth: stored >= 1 && stored <= 6 ? stored : 3,
-      collapsed: new Set<string>() as ReadonlySet<string>,
-    }
-  })
   const [headings, setHeadings] = useState<EditorHeading[]>([])
   const [linkEditorOpen, setLinkEditorOpen] = useState(false)
   const [linkMode, setLinkMode] = useState<LinkPopoverMode>('create-from-selection')
@@ -284,6 +275,7 @@ export function MilkdownEditor({
   const [blockMenuTarget, setBlockMenuTarget] = useState<BlockTarget | null>(null)
   const [activeHeadingPosition, setActiveHeadingPosition] = useState<number | null>(null)
   const headingsByPositionRef = useRef(new Map<number, EditorHeading>())
+  const lastJumpScroll = useRef<number | null>(null)
   const pendingNavigationRef = useRef<PendingHeadingNavigation | null>(null)
   const contextualStoreRef = useRef<ContextualEditorStore | null>(null)
   // A modifier-click link navigation must never enter ProseMirror's normal
@@ -973,6 +965,7 @@ export function MilkdownEditor({
             // focus.  The scrollTop property targets the same real scroll root
             // and is synchronous, which makes the destination deterministic.
             stage.scrollTop = targetTop
+            lastJumpScroll.current = stage.scrollTop
           } else if (typeof headingNode.scrollIntoView === 'function') {
             headingNode.scrollIntoView({ block: 'start', behavior: 'auto' })
           }
@@ -1017,10 +1010,17 @@ export function MilkdownEditor({
     else setInteractionError(copyRef.current.anchorNotFound)
   }, [active, isReady, navigationTarget, headings, navigateToHeading])
 
+  // Preserve drawer jumps across close/reopen at the same position, even
+  // at the bottom where several headings share one clamped scroll offset.
+  useLayoutEffect(() => {
+    pendingNavigationRef.current = null
+  }, [active, headings])
+  const showingOutline = !!outlineMount && (outlineLayout === 'inline' || outlineOpen)
   useEffect(() => {
-    if (!active || !isReady) return
+    if (!active || !isReady || !showingOutline) return
     const stage = editorRootRef.current?.closest<HTMLElement>('.document-stage')
     if (!stage) return
+    if (lastJumpScroll.current !== stage.scrollTop) pendingNavigationRef.current = null
     const updateActiveHeading = () => {
       const pending = pendingNavigationRef.current
 
@@ -1064,12 +1064,8 @@ export function MilkdownEditor({
       stage.removeEventListener('touchstart', cancelPendingNavigation)
       stage.removeEventListener('pointerdown', cancelPendingNavigation)
       stage.removeEventListener('keydown', cancelPendingNavigation)
-      // This editor can remain mounted while its document panel is hidden.
-      // Its click lock is meaningful only for the currently visible tab; do
-      // not let a previous tab's bottom-navigation choice survive a switch.
-      pendingNavigationRef.current = null
     }
-  }, [active, headings, isReady])
+  }, [active, headings, isReady, showingOutline])
 
   const restoreSelection = useCallback(
     (editorView: EditorView, selection?: EditorSelectionSnapshot) => {
@@ -1664,38 +1660,12 @@ export function MilkdownEditor({
             contextualOverlayMount,
           )
         : null}
-      {outlineMount && (outlineLayout === 'inline' || outlineOpen)
-        ? createPortal(
-            <>
-              {outlineOpen && outlineLayout === 'drawer' ? (
-                <div aria-hidden="true" className="outline-backdrop" onMouseDown={onCloseOutline} />
-              ) : null}
-              <EditorOutline
-                preferences={outlinePreferences}
-                depthLabel={editorCopy.outlineDepth}
-                depthOptionLabel={editorCopy.outlineDepthOption}
-                portalContainer={outlineMount}
-                collapseLabel={editorCopy.collapseSection}
-                expandLabel={editorCopy.expandSection}
-                onPreferencesChange={(preferences) => {
-                  setOutlinePreferences(preferences)
-                  localStorage.setItem('milo-outline-depth', String(preferences.depth))
-                }}
-                activePosition={activeHeadingPosition}
-                closeLabel={editorCopy.closeOutline}
-                drawer={outlineLayout === 'drawer'}
-                emptyLabel={editorCopy.noOutline}
-                headings={headings}
-                label={editorCopy.outline}
-                onClose={onCloseOutline}
-                onSelect={(heading) => {
-                  if (navigateToHeading(heading) && outlineLayout === 'drawer') onCloseOutline?.()
-                }}
-              />
-            </>,
-            outlineMount,
-          )
-        : null}
+      <OutlinePortal
+        {...{ outlineMount, outlineOpen, outlineLayout, outlinePin, onCloseOutline, headings }}
+        copy={editorCopy}
+        activePosition={activeHeadingPosition}
+        navigate={navigateToHeading}
+      />
       <span aria-hidden="true" className="milkdown-editor__empty-state">
         <span className="milkdown-editor__placeholder">
           {placeholder ?? editorCopy.startWriting}

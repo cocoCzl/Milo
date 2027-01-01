@@ -323,7 +323,7 @@ describe('application shell foundation', () => {
   it('keeps the focus outline entry viewport-fixed while allowing only the drawer outline', () => {
     declarations('.focus-mode-outline-trigger', {
       position: 'fixed',
-      background: 'var(--surface-raised)',
+      background: 'transparent',
       border: '1px solid var(--line)',
     })
     declarations('.app-shell--focus-mode .editor-outline:not(.editor-outline--drawer)', {
@@ -332,33 +332,36 @@ describe('application shell foundation', () => {
     absentDeclaration('.app-shell--focus-mode .editor-outline', 'display', 'none')
     declarations('.document-area', { position: 'relative' })
     declarations('.outline-drawer-layer', { position: 'absolute', inset: '0' })
-    for (const selector of [
-      '.outline-drawer-layer .outline-backdrop',
-      '.outline-drawer-layer .editor-outline--drawer',
-    ])
-      declarations(selector, { position: 'absolute' })
+    declarations('.outline-drawer-layer .editor-outline--drawer', {
+      position: 'absolute',
+      'pointer-events': 'auto',
+    })
     absentDeclaration('.editor-outline--drawer', 'transform')
-    declarations('.app-shell--focus-mode .editor-outline--drawer', { top: '0' })
-    declarations('.app-shell--focus-mode .outline-backdrop', { inset: '0' })
+    declarations('.app-shell--focus-mode .editor-outline--drawer', {
+      top: 'calc(var(--focus-controls-height) + 24px)',
+    })
+    declarations('.app-shell--focus-mode .document-area', {
+      'padding-top': 'calc(16px + var(--focus-controls-height) + 8px)',
+    })
   })
 
   it('polishes inline and drawer outlines without changing their layout roles', () => {
-    declarations('.app-shell', { '--outline-width': '288px' })
+    declarations('.app-shell', { '--outline-width': '198px' })
     declarations('.document-stage', {
       'grid-template-columns':
         'minmax(0, 1fr) minmax(0, calc(var(--reading-width) + var(--editor-rail-width) + var(--editor-column-gap))) minmax(0, 1fr)',
     })
-    declarations('.app-shell--inline-outline .document-stage', {
-      'grid-template-columns':
-        'minmax(0, 1fr) minmax(0, calc(var(--reading-width) + var(--editor-rail-width) + var(--editor-column-gap) + var(--space-6) + var(--outline-width))) minmax(0, 1fr)',
+    declarations('.app-shell--inline-outline .document-area', {
+      'grid-template-columns': 'minmax(0, 1fr) var(--outline-width)',
     })
+    declarations('.document-stage', { 'grid-area': '1 / 1' })
     declarations('.editor-outline--drawer', {
-      width: 'min(var(--outline-width), calc(100vw - 24px))',
+      width: 'min(220px, calc(100% - 24px))',
     })
     declarations('.editor-outline', { background: 'var(--surface-outline)' })
     declarations('.editor-outline__header', {
       'min-height': '3.25em',
-      'border-bottom': '1px solid var(--context-line)',
+      'flex-wrap': 'wrap',
     })
     declarations('.editor-outline__item', { position: 'relative', 'min-height': '2.307692em' })
     declarations('.editor-outline__item--active::before', {
@@ -403,7 +406,7 @@ describe('application shell foundation', () => {
       overflow: 'hidden',
     })
     declarations('.outline-inline-layer', {
-      'grid-area': '1 / 1',
+      'grid-area': '1 / 2',
       'grid-template-rows': 'minmax(0, 1fr)',
       'min-height': '0',
     })
@@ -429,11 +432,11 @@ describe('application shell foundation', () => {
     })
     declarations('.editor-outline--drawer', {
       'background-color': 'var(--surface-outline)',
-      'border-left': '1px solid var(--line)',
-      'box-shadow': 'var(--shadow-floating)',
+      border: '1px solid var(--line)',
+      'box-shadow': 'var(--shadow-sm)',
       'z-index': '1',
     })
-    declarations('.outline-backdrop', { 'z-index': '0', background: 'rgb(0 0 0 / 1.5%)' })
+    declarations('.outline-drawer-layer', { 'pointer-events': 'none', inset: '0' })
     declarations('.editor-outline--drawer .editor-outline__header', {
       color: 'var(--text-primary)',
     })
