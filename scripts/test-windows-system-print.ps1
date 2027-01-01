@@ -55,7 +55,31 @@ try {
  Wait-Observed {$null -ne (Product-Button $h 'Read')} 'Read control ready'
  $phase='read'
  Product-Click $h 'Read' "$Output/clicks.jsonl"
- Wait-Observed {@(Product-Elements $h | Where-Object {$_.Current.Name -eq 'Mermaid'}).Count -gt 0} 'Read Mermaid frame published'
+ # The card header can be visible while its iframe is below the scrollport.
+ # WebView2 then exposes the document to UIA without the SVG text children.
+ $diagram=@{frame=$null}
+ Wait-Observed {
+  $diagram.frame=Product-Elements $h | Where-Object {$_.Current.ControlType -eq [Windows.Automation.ControlType]::Document -and $_.Current.Name -eq 'Mermaid'} | Select-Object -First 1
+  return $null -ne $diagram.frame
+ } 'Read Mermaid frame published'
+ $frame=$diagram.frame
+ $bounds=$frame.Current.BoundingRectangle
+ $walker=[Windows.Automation.TreeWalker]::ControlViewWalker
+ $scroll=$null
+ for($parent=$walker.GetParent($frame);$parent;$parent=$walker.GetParent($parent)) {
+  if($parent.TryGetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern,[ref]$scroll) -and $scroll.Current.VerticallyScrollable){break}
+ }
+ if($parent) {
+  $viewport=$parent.Current.BoundingRectangle
+  if($frame.Current.IsOffscreen -or $bounds.Height -le 0 -or $bounds.Bottom -gt $viewport.Bottom) {
+   Print-Event 'reveal-diagram' @{frameTop=$bounds.Top;viewportBottom=$viewport.Bottom;method='scroll-parent'}
+   $scroll.Scroll([Windows.Automation.ScrollAmount]::NoAmount,[Windows.Automation.ScrollAmount]::LargeIncrement)
+  }
+ } elseif($frame.TryGetCurrentPattern([Windows.Automation.ScrollItemPattern]::Pattern,[ref]$scroll)) {
+  Print-Event 'reveal-diagram' @{frameTop=$bounds.Top;method='scroll-item'}
+  $scroll.ScrollIntoView()
+ }
+ Print-Event 'diagram-position' @{before=$bounds.ToString();after=$frame.Current.BoundingRectangle.ToString();offscreen=$frame.Current.IsOffscreen}
  Wait-Observed {$labels=@(Product-Elements $h | Where-Object {$_.Current.ControlType -eq [Windows.Automation.ControlType]::Text} | ForEach-Object {$_.Current.Name});$labels -contains 'Start' -and $labels -contains 'End'} 'Read Mermaid SVG labels loaded'
  Print-Evidence 'read'
  Print-Event 'read-captured' 'Review screenshot separately; accessible frame alone does not prove SVG fits'
