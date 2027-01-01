@@ -20,12 +20,12 @@ function Await-Ui([string]$What,[scriptblock]$Check) {
     }while((Now-Ms) -lt $limit)
     throw "Not observed: $What"
 }
-function Named([string]$Label) {
+function Named([string]$Label,$Root=$script:window) {
     $byName=[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty,$Label)
-    $script:window.FindAll([Windows.Automation.TreeScope]::Descendants,$byName)
+    $Root.FindAll([Windows.Automation.TreeScope]::Descendants,$byName)
 }
-function Control([string]$Label) {
-    foreach($e in (Named $Label)){
+function Control([string]$Label,$Root=$script:window) {
+    foreach($e in (Named $Label $Root)){
         $info=$e.Current
         if($info.ControlType -eq [Windows.Automation.ControlType]::Button -and $info.IsEnabled -and -not $info.IsOffscreen){return $e}
     }
@@ -85,7 +85,14 @@ function Start-Main([string]$Label) {
     $script:h=[IntPtr]::new($observed.Handle)
     $script:window=[Windows.Automation.AutomationElement]::FromHandle($script:h)
     Product-Foreground $script:h
-    $button=Await-Ui 'home action' {Control 'New document'}
+    # A temporary toolbar button has the same name and can take focus during
+    # session restore. Only the completed home region owns the measured action.
+    $button=Await-Ui 'home action' {
+        foreach($region in (Named 'Recent')){
+            $action=Control 'New document' $region
+            if($action){return $action}
+        }
+    }
     Foreground-Field $button
     $ready=Now-Ms
     Assert-Check (@(Tabs-Now).Count -eq 0) 'Unexpected restored tab'

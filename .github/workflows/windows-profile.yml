@@ -58,6 +58,8 @@ jobs:
         with:
           targets: x86_64-pc-windows-msvc
       - run: npm ci
+      - name: Verify the historical workload before building
+        run: node scripts/windows-profile/test-fixtures.mjs
       - name: Build and verify ordinary NSIS before measuring
         shell: pwsh
         run: ./scripts/build-windows-nsis.ps1 -Output "$env:RUNNER_TEMP/profile-package"

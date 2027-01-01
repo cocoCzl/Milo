@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { createHash } from 'node:crypto'
+import { verifyManifest } from './manifest.mjs'
 const dir = process.argv[2]
 const read = async (name) => (await readFile(join(dir, name), 'utf8')).replace(/^\uFEFF/, '')
 const lines = async (name) =>
@@ -12,10 +12,7 @@ const lines = async (name) =>
     .map((line) => JSON.parse(line))
 const report = JSON.parse(await read('report.json'))
 assert(report.complete && report.collectorOk && report.features === '[]')
-const manifest = createHash('sha256')
-  .update(await read('fixtures.json'))
-  .digest('hex')
-assert.equal(manifest, '56daf8fd96f3b56727ab6cc74d7f69c36298ec68cda83005710a8737e73e9219')
+const manifest = await verifyManifest(join(dir, 'fixtures.json'))
 const events = await lines('events.jsonl')
 const samples = await lines('samples.jsonl')
 const roles = await lines('roles.jsonl')

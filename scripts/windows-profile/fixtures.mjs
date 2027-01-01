@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { samples } from '../performanceSamples.mjs'
+import { verifyManifest } from './manifest.mjs'
 
 const [, , root, manifest] = process.argv
 if (!root || !manifest) throw new Error('Expected a fresh fixture directory and manifest path')
@@ -27,7 +28,8 @@ for (const language of ['', 'javascript']) {
   const block = '```' + language + '\n' + code + '```\n\n'
   await emit((language || 'untyped') + '.md', '# Code\n\n' + block.repeat(6))
 }
-const png = await readFile(new URL('../../src-tauri/icons/icon.png', import.meta.url))
+// Frozen from 9d4930f:src-tauri/icons/icon.png, independent of future branding.
+const png = await readFile(new URL('./sample.png', import.meta.url))
 const table = '| Area | Status |\n| --- | --- |\n| Local | 42 |\n\n'
 const images = []
 for (let i = 0; i < 8; i++) {
@@ -43,3 +45,4 @@ await emit('pictures.md', mix('', true))
 await emit('mixed.md', mix('mermaid', true))
 await emit('save.md', 'SAVE_ORIGINAL')
 await writeFile(manifest, JSON.stringify(files, null, 2) + '\n', { flag: 'wx' })
+await verifyManifest(manifest)
